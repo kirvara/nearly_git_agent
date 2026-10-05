@@ -1,0 +1,22 @@
+# NearlyGitAgent — настройки Aider по умолчанию
+
+# Модель
+model: ollama/qwen2.5-coder:7b
+
+# Только diff (не весь файл)
+edit-format: diff
+
+# Без стриминга токенов (сразу результат)
+stream: false
+
+# Без предупреждений о модели
+show-model-warnings: false
+
+# Файл с правилами проекта
+read: CONVENTIONS.md
+
+# Карта репозитория — меньше контекста
+map-tokens: 1024
+
+# Не проверять обновления
+check-update: false

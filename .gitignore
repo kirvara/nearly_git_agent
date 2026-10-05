@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Aider (служебные файлы)
+.aider.chat.history.md
+.aider.input.history
+.aider.tags.cache.v3/
+.aider.cache/
+
+# Временные файлы
+*.log
+*.tmp
+*.bak
+
+# Данные агента
+*.db
+*.sqlite
+history.json
+conversations/
+
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store
