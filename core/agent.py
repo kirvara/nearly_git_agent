@@ -54,6 +54,12 @@ class Agent:
             return self.cmd_run(argument)
         elif command == 'обнови-коммит':
             return self.cmd_amend(argument)
+        elif command == 'git-статус':
+            return self.cmd_git_status()
+        elif command == 'git-лог':
+            return self.cmd_git_log(argument)
+        elif command == 'git-диф':
+            return self.cmd_git_diff()
         elif command == 'выход':
             self.running = False
             return 'До встречи!'
@@ -69,6 +75,9 @@ class Agent:
             '  измени <файл> <что>          — изменить файл (через Ollama)\n'
             '  запусти <команда>            — запустить shell-команду\n'
             '  обнови-коммит <текст>        — изменить сообщение последнего коммита\n'
+            '  git-статус                   — показать git status\n'
+            '  git-лог [N]                  — последние N коммитов (по умолчанию 10)\n'
+            '  git-диф                      — показать текущие изменения\n'
             '  выход                        — выйти из агента'
         )
 
@@ -131,4 +140,35 @@ class Agent:
         result = git_ops.amend_commit_message(argument, cwd=self.cwd)
         if result['success']:
             return 'Сообщение коммита обновлено'
+        return f"Ошибка: {result['stderr']}"
+
+    def cmd_git_status(self):
+        """Показать git status."""
+        result = git_ops.git_status(cwd=self.cwd)
+        if result['success']:
+            output = result['stdout'].strip()
+            return output if output else 'Изменений нет'
+        return f"Ошибка: {result['stderr']}"
+
+    def cmd_git_log(self, argument):
+        """Показать последние N коммитов."""
+        n = 10
+        if argument.strip():
+            try:
+                n = int(argument.strip())
+                if n < 1:
+                    n = 10
+            except ValueError:
+                return f'Неверное число: {argument}'
+        result = git_ops.git_log(n, cwd=self.cwd)
+        if result['success']:
+            return result['stdout'].strip()
+        return f"Ошибка: {result['stderr']}"
+
+    def cmd_git_diff(self):
+        """Показать текущие изменения."""
+        result = git_ops.git_diff(cwd=self.cwd)
+        if result['success']:
+            output = result['stdout'].strip()
+            return output if output else 'Изменений нет'
         return f"Ошибка: {result['stderr']}"
