@@ -3,9 +3,12 @@
 Модуль git-операций для NearlyGitAgent.
 
 Предоставляет функции:
-- amend_commit_message(new_message) — изменить сообщение последнего коммита
-- get_last_commit_message() — получить сообщение последнего коммита
 - has_commits() — проверить, есть ли коммиты в репозитории
+- get_last_commit_message() — получить сообщение последнего коммита
+- amend_commit_message() — изменить сообщение последнего коммита
+- git_status() — получить git status
+- git_log() — получить последние коммиты
+- git_diff() — получить текущие изменения
 """
 
 from core.shell_ops import run_command
@@ -78,3 +81,37 @@ def amend_commit_message(new_message, cwd=None):
 
     result = run_command(cmd, cwd=cwd)
     return result
+
+
+def git_status(cwd=None):
+    """
+    Получить git status (краткий формат).
+    
+    Возвращает:
+    - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
+    """
+    return run_command(['git', 'status', '--short'], cwd=cwd)
+
+
+def git_log(n=10, cwd=None):
+    """
+    Получить последние N коммитов.
+    
+    Параметры:
+    - n: количество коммитов
+    - cwd: рабочая директория
+    
+    Возвращает:
+    - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
+    """
+    return run_command(['git', 'log', f'-{n}', '--oneline'], cwd=cwd)
+
+
+def git_diff(cwd=None):
+    """
+    Получить текущие изменения (git diff).
+    
+    Возвращает:
+    - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
+    """
+    return run_command(['git', 'diff'], cwd=cwd)
