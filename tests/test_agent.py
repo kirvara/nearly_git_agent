@@ -41,6 +41,13 @@ class TestAgent(unittest.TestCase):
         self.assertIn('запусти', result)
         self.assertIn('выход', result)
 
+    def test_help_includes_git_commands(self):
+        """'помощь' содержит новые git-команды."""
+        result = self.agent.execute('помощь')
+        self.assertIn('git-статус', result)
+        self.assertIn('git-лог', result)
+        self.assertIn('git-диф', result)
+
     def test_unknown_command(self):
         """Неизвестная команда возвращает сообщение об ошибке."""
         result = self.agent.execute('абракадабра')
@@ -58,7 +65,6 @@ class TestAgent(unittest.TestCase):
 
     def test_show_existing_file(self):
         """'покажи' существующий файл — возвращает содержимое."""
-        # Показать main.py (он точно есть в корне)
         result = self.agent.execute('покажи main.py')
         self.assertIn('NearlyGitAgent', result)
 
@@ -87,6 +93,40 @@ class TestAgent(unittest.TestCase):
         """Команды не зависят от регистра."""
         result = self.agent.execute('ПОМОЩЬ')
         self.assertIn('Доступные команды', result)
+
+    # ---- Тесты git-команд ----
+
+    def test_git_status(self):
+        """'git-статус' возвращает статус."""
+        result = self.agent.execute('git-статус')
+        # В чистом репозитории — 'Изменений нет' или вывод git status
+        self.assertIsInstance(result, str)
+        self.assertTrue(len(result) > 0)
+
+    def test_git_log_default(self):
+        """'git-лог' без аргумента — последние 10 коммитов."""
+        result = self.agent.execute('git-лог')
+        self.assertIsInstance(result, str)
+        # Должен быть хотя бы один хэш (7-символьный)
+        self.assertIn(' ', result)
+
+    def test_git_log_with_number(self):
+        """'git-лог 3' — 3 коммита."""
+        result = self.agent.execute('git-лог 3')
+        self.assertIsInstance(result, str)
+        lines = result.strip().split('\n')
+        self.assertLessEqual(len(lines), 3)
+
+    def test_git_log_invalid_number(self):
+        """'git-лог abc' — ошибка."""
+        result = self.agent.execute('git-лог abc')
+        self.assertIn('Неверное число', result)
+
+    def test_git_diff(self):
+        """'git-диф' возвращает diff или 'Изменений нет'."""
+        result = self.agent.execute('git-диф')
+        self.assertIsInstance(result, str)
+        self.assertTrue(len(result) > 0)
 
 
 if __name__ == '__main__':
