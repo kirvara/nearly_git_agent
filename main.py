@@ -3,6 +3,10 @@
 NearlyGitAgent — точка входа.
 
 Русский ИИ-агент для работы с кодом через локальную модель Ollama.
+
+Запуск:
+- python main.py          — консольный режим
+- python main.py --gui    — графический режим (Tkinter)
 """
 
 import sys
@@ -29,7 +33,7 @@ def check_ollama():
         print('Запустите Ollama в отдельном окне:')
         print('   1. Откройте второе окно cmd')
         print('   2. Выполните: ollama serve')
-        print('   3. Или запустите ollama.bat из папки проекта')
+        print('   3. Или запустите start_ollama.bat из папки проекта')
         print()
         input('Нажмите Enter для выхода...')
         return False
@@ -55,13 +59,20 @@ def check_ollama():
 
 
 def main():
-    """Запуск агента."""
+    """Запуск агента (консоль или GUI)."""
+    use_gui = '--gui' in sys.argv
+
     try:
         if not check_ollama():
             return
 
         agent = Agent()
-        run_console(agent)
+
+        if use_gui:
+            from ui.gui import run_gui
+            run_gui(agent)
+        else:
+            run_console(agent)
     except Exception as e:
         print(f'Критическая ошибка: {e}')
         import traceback

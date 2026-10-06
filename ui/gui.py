@@ -1,0 +1,660 @@
+# -*- coding: utf-8 -*-
+"""
+Графический интерфейс NearlyGitAgent (Tkinter).
+
+Главное окно с вкладками:
+- Консоль — ввод команд
+- Тесты — запуск тестов
+- Git — git-операции
+- Файлы — работа с файлами
+- Настройки — параметры
+
+Горячие клавиши (английская раскладка):
+  Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+F, F3, Shift+F3, Escape
+Индикатор раскладки показывает текущий язык ввода (ENG/РУС).
+"""
+
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+import ctypes
+
+
+# ==================== Определение раскладки ====================
+
+def get_keyboard_layout():
+    """
+    Определить текущую раскладку клавиатуры (Windows).
+    Возвращает: 'ENG', 'РУС' или '???'
+    """
+    try:
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        thread_id = user32.GetWindowThreadProcessId(hwnd, None)
+        layout = user32.GetKeyboardLayout(thread_id)
+        lang_id = layout & 0xFFFF
+
+        langs = {
+            0x0409: 'ENG',   # English US
+            0x0809: 'ENG',   # English UK
+            0x0419: 'РУС',   # Russian
+            0x0422: 'УКР',   # Ukrainian
+            0x0423: 'БЕЛ',   # Belarusian
+            0x040C: 'FRA',   # French
+            0x0407: 'DEU',   # German
+        }
+        return langs.get(lang_id, '???')
+    except Exception:
+        return '???'
+
+
+class NearlyGitAgentGUI:
+    """Главное окно GUI NearlyGitAgent."""
+
+    def __init__(self, root, agent):
+        """
+        Инициализация GUI.
+        
+        Параметры:
+        - root: главное окно Tk
+        - agent: экземпляр Agent
+        """
+        self.root = root
+        self.agent = agent
+
+        self.root.title('NearlyGitAgent v0.2')
+        self.root.geometry('1200x800')
+        self.root.configure(bg='#ecf0f1')
+
+        # Стиль
+        style = ttk.Style()
+        style.theme_use('clam')
+
+        # Состояние поиска
+        self.find_visible = False
+        self.find_query = ''
+
+        # Меню
+        self.create_menu()
+
+        # Вкладки
+        self.create_notebook()
+
+        # Статус-бар
+        self.status_bar = tk.Label(
+            root,
+            text='Готов',
+            bd=1,
+            relief=tk.SUNKEN,
+            anchor=tk.W,
+            bg='#ecf0f1',
+            font=('Segoe UI', 9)
+        )
+        self.status_bar.pack(side=tk.BOTTOM, fill=tk.X)
+
+        # ==================== Глобальные горячие клавиши (англ.) ====================
+        self.root.bind('<Control-f>', lambda e: self.show_find_panel())
+        self.root.bind('<F3>', lambda e: self.find_next())
+        self.root.bind('<Shift-F3>', lambda e: self.find_prev())
+        self.root.bind('<Escape>', lambda e: self.hide_find_panel())
+
+        # Закрытие
+        self.root.protocol('WM_DELETE_WINDOW', self.on_closing)
+
+        # Запустить индикатор раскладки
+        self.update_layout_indicator()
+
+    def update_layout_indicator(self):
+        """Обновить индикатор раскладки клавиатуры."""
+        layout = get_keyboard_layout()
+
+        if layout == 'ENG':
+            color = '#2ecc71'   # зелёный
+        elif layout == 'РУС':
+            color = '#e74c3c'   # красный
+        else:
+            color = '#ecf0f1'   # белый
+
+        try:
+            self.layout_dot.config(fg=color)
+            self.layout_label.config(text=layout)
+        except (tk.TclError, AttributeError):
+            return  # окно закрыто или виджеты не созданы
+
+        # Проверить через 300 мс
+        self.root.after(300, self.update_layout_indicator)
+
+    def create_menu(self):
+        """Создать главное меню."""
+        menubar = tk.Menu(self.root)
+        self.root.config(menu=menubar)
+
+        # Файл
+        file_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label='Файл', menu=file_menu)
+        file_menu.add_command(label='Выход', command=self.on_closing)
+
+        # Правка
+        edit_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label='Правка', menu=edit_menu)
+        edit_menu.add_command(label='Вырезать', command=self.edit_cut, accelerator='Ctrl+X')
+        edit_menu.add_command(label='Копировать', command=self.edit_copy, accelerator='Ctrl+C')
+        edit_menu.add_command(label='Вставить', command=self.edit_paste, accelerator='Ctrl+V')
+        edit_menu.add_separator()
+        edit_menu.add_command(label='Выделить всё', command=self.edit_select_all, accelerator='Ctrl+A')
+        edit_menu.add_separator()
+        edit_menu.add_command(label='Найти в выводе', command=self.show_find_panel, accelerator='Ctrl+F')
+        edit_menu.add_command(label='Найти далее', command=self.find_next, accelerator='F3')
+        edit_menu.add_command(label='Найти ранее', command=self.find_prev, accelerator='Shift+F3')
+
+        # Помощь
+        help_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label='Помощь', menu=help_menu)
+        help_menu.add_command(label='О программе', command=self.show_about)
+
+    def create_notebook(self):
+        """Создать вкладки."""
+        self.notebook = ttk.Notebook(self.root)
+        self.notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+
+        # Вкладка 1: Консоль
+        self.tab_console = tk.Frame(self.notebook, bg='#ecf0f1')
+        self.notebook.add(self.tab_console, text='Консоль')
+        self.build_console_tab()
+
+        # Вкладка 2: Тесты
+        self.tab_tests = tk.Frame(self.notebook, bg='#ecf0f1')
+        self.notebook.add(self.tab_tests, text='Тесты')
+
+        # Вкладка 3: Git
+        self.tab_git = tk.Frame(self.notebook, bg='#ecf0f1')
+        self.notebook.add(self.tab_git, text='Git')
+
+        # Вкладка 4: Файлы
+        self.tab_files = tk.Frame(self.notebook, bg='#ecf0f1')
+        self.notebook.add(self.tab_files, text='Файлы')
+
+        # Вкладка 5: Настройки
+        self.tab_settings = tk.Frame(self.notebook, bg='#ecf0f1')
+        self.notebook.add(self.tab_settings, text='Настройки')
+
+    def build_console_tab(self):
+        """Построить вкладку 'Консоль'."""
+        # ==================== Панель ввода команды ====================
+        input_frame = tk.Frame(self.tab_console, bg='#34495e', height=50)
+        input_frame.pack(fill=tk.X)
+        input_frame.pack_propagate(False)
+
+        # Индикатор раскладки (кружок + текст)
+        self.layout_dot = tk.Label(
+            input_frame,
+            text='●',
+            font=('Segoe UI', 16),
+            bg='#34495e',
+            fg='#2ecc71'
+        )
+        self.layout_dot.pack(side=tk.LEFT, padx=(10, 2))
+
+        self.layout_label = tk.Label(
+            input_frame,
+            text='ENG',
+            font=('Segoe UI', 9, 'bold'),
+            bg='#34495e',
+            fg='white',
+            width=4,
+            anchor=tk.W
+        )
+        self.layout_label.pack(side=tk.LEFT, padx=(0, 10))
+
+        # Метка ">"
+        tk.Label(
+            input_frame,
+            text='>',
+            font=('Consolas', 12, 'bold'),
+            bg='#34495e',
+            fg='#2ecc71'
+        ).pack(side=tk.LEFT, padx=(0, 5))
+
+        # Поле ввода
+        self.console_input = tk.Entry(
+            input_frame,
+            font=('Consolas', 11),
+            bg='#ecf0f1',
+            fg='#2c3e50'
+        )
+        self.console_input.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5, pady=10)
+
+        # Привязки поля ввода (англ. раскладка)
+        self.console_input.bind('<Return>', lambda e: self.execute_console_command())
+        self.console_input.bind('<Button-3>', self.show_input_menu)
+        self.console_input.bind('<Control-v>', lambda e: self.paste_to_input())
+        self.console_input.bind('<Control-c>', lambda e: self.copy_from_input())
+        self.console_input.bind('<Control-x>', lambda e: self.cut_from_input())
+        self.console_input.bind('<Control-a>', lambda e: self.select_all_input())
+
+        # Кнопка "Выполнить"
+        tk.Button(
+            input_frame,
+            text='Выполнить',
+            command=self.execute_console_command,
+            bg='#27ae60',
+            fg='white',
+            font=('Segoe UI', 10, 'bold'),
+            padx=15,
+            bd=0,
+            activebackground='#229954',
+            activeforeground='white'
+        ).pack(side=tk.RIGHT, padx=10)
+
+        # ==================== Контейнер вывода ====================
+        output_container = tk.Frame(self.tab_console, bg='#2c3e50')
+        output_container.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
+
+        # ==================== Панель поиска (скрыта) ====================
+        self.find_frame = tk.Frame(output_container, bg='#34495e', height=40)
+        self.find_frame.pack_propagate(False)
+
+        tk.Label(
+            self.find_frame,
+            text='Поиск:',
+            font=('Segoe UI', 10),
+            bg='#34495e',
+            fg='white'
+        ).pack(side=tk.LEFT, padx=(10, 5))
+
+        self.find_entry = tk.Entry(
+            self.find_frame,
+            font=('Consolas', 10),
+            bg='#ecf0f1',
+            fg='#2c3e50',
+            width=30
+        )
+        self.find_entry.pack(side=tk.LEFT, padx=5, pady=5)
+        self.find_entry.bind('<Return>', lambda e: self.find_next())
+
+        tk.Button(
+            self.find_frame,
+            text='Далее',
+            command=self.find_next,
+            bg='#3498db',
+            fg='white',
+            font=('Segoe UI', 9),
+            bd=0,
+            padx=10
+        ).pack(side=tk.LEFT, padx=3)
+
+        tk.Button(
+            self.find_frame,
+            text='Ранее',
+            command=self.find_prev,
+            bg='#3498db',
+            fg='white',
+            font=('Segoe UI', 9),
+            bd=0,
+            padx=10
+        ).pack(side=tk.LEFT, padx=3)
+
+        tk.Button(
+            self.find_frame,
+            text='Закрыть',
+            command=self.hide_find_panel,
+            bg='#95a5a6',
+            fg='white',
+            font=('Segoe UI', 9),
+            bd=0,
+            padx=10
+        ).pack(side=tk.LEFT, padx=3)
+
+        # ==================== Основная область (текст + скролл) ====================
+        main_frame = tk.Frame(output_container, bg='#2c3e50')
+        main_frame.pack(fill=tk.BOTH, expand=True)
+
+        # Текст (слева)
+        self.console_output = tk.Text(
+            main_frame,
+            font=('Consolas', 10),
+            wrap=tk.WORD,
+            bg='#2c3e50',
+            fg='#ecf0f1',
+            insertbackground='white',
+            padx=8,
+            pady=8,
+            bd=0,
+            highlightthickness=0
+        )
+        self.console_output.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        # Привязки области вывода (англ. раскладка)
+        self.console_output.bind('<Button-3>', self.show_output_menu)
+        self.console_output.bind('<Control-c>', lambda e: self.copy_from_output())
+        self.console_output.bind('<Control-a>', lambda e: self.select_all_output())
+
+        # Панель скролла (справа, ширина 32px)
+        scroll_frame = tk.Frame(main_frame, bg='#34495e', width=32)
+        scroll_frame.pack(side=tk.RIGHT, fill=tk.Y)
+        scroll_frame.pack_propagate(False)
+
+        # Кнопка ⬆ (в начале)
+        tk.Button(
+            scroll_frame,
+            text='⬆',
+            command=self.scroll_to_top,
+            bg='#34495e',
+            fg='white',
+            font=('Segoe UI', 14, 'bold'),
+            bd=0,
+            relief=tk.FLAT,
+            activebackground='#2c3e50',
+            activeforeground='white',
+            cursor='hand2'
+        ).pack(side=tk.TOP, fill=tk.X)
+
+        # Ползунок (по центру)
+        scrollbar = ttk.Scrollbar(
+            scroll_frame,
+            orient=tk.VERTICAL,
+            command=self.console_output.yview
+        )
+        scrollbar.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+        self.console_output.config(yscrollcommand=scrollbar.set)
+
+        # Кнопка ⬇ (в конце)
+        tk.Button(
+            scroll_frame,
+            text='⬇',
+            command=self.scroll_to_bottom,
+            bg='#34495e',
+            fg='white',
+            font=('Segoe UI', 14, 'bold'),
+            bd=0,
+            relief=tk.FLAT,
+            activebackground='#2c3e50',
+            activeforeground='white',
+            cursor='hand2'
+        ).pack(side=tk.BOTTOM, fill=tk.X)
+
+        # Приветствие
+        self.console_output.insert(tk.END, 'NearlyGitAgent GUI v0.2\n')
+        self.console_output.insert(tk.END, '=' * 50 + '\n')
+        self.console_output.insert(tk.END, 'Введите команду (например: помощь)\n')
+        self.console_output.insert(tk.END, 'Ctrl+F — поиск, F3 — далее, Shift+F3 — ранее\n')
+        self.console_output.insert(tk.END, 'Индикатор раскладки слева (ENG — зелёный, РУС — красный)\n')
+        self.console_output.insert(tk.END, 'Горячие клавиши работают в английской раскладке\n\n')
+        self.console_output.config(state=tk.DISABLED)
+
+        # Теги для подсветки поиска
+        self.console_output.tag_config('find_all', background='#f39c12', foreground='#2c3e50')
+        self.console_output.tag_config('find_current', background='#e74c3c', foreground='white')
+
+    # ==================== Скролл в начало/конец ====================
+
+    def scroll_to_top(self):
+        """Прокрутить в начало вывода."""
+        self.console_output.see('1.0')
+        self.console_output.yview_moveto(0)
+
+    def scroll_to_bottom(self):
+        """Прокрутить в конец вывода."""
+        self.console_output.see(tk.END)
+        self.console_output.yview_moveto(1.0)
+
+    # ==================== Поиск в выводе ====================
+
+    def show_find_panel(self):
+        """Показать панель поиска."""
+        if not self.find_visible:
+            self.find_frame.pack(fill=tk.X, before=self.console_output.master)
+            self.find_visible = True
+        self.find_entry.focus_set()
+        self.find_entry.select_range(0, tk.END)
+        return 'break'
+
+    def hide_find_panel(self):
+        """Скрыть панель поиска."""
+        if self.find_visible:
+            self.find_frame.pack_forget()
+            self.find_visible = False
+        self.console_output.tag_remove('find_all', '1.0', tk.END)
+        self.console_output.tag_remove('find_current', '1.0', tk.END)
+        return 'break'
+
+    def highlight_all(self, query):
+        """Подсветить все вхождения запроса."""
+        self.console_output.tag_remove('find_all', '1.0', tk.END)
+        self.console_output.tag_remove('find_current', '1.0', tk.END)
+        if not query:
+            return 0
+        count = 0
+        start = '1.0'
+        while True:
+            pos = self.console_output.search(query, start, stopindex=tk.END, nocase=True)
+            if not pos:
+                break
+            end = f'{pos}+{len(query)}c'
+            self.console_output.tag_add('find_all', pos, end)
+            start = end
+            count += 1
+        return count
+
+    def find_next(self):
+        """Найти следующее вхождение."""
+        query = self.find_entry.get().strip()
+        if not query:
+            return 'break'
+        self.find_query = query
+        count = self.highlight_all(query)
+        pos = self.console_output.search(query, tk.INSERT, stopindex=tk.END, nocase=True)
+        if not pos:
+            pos = self.console_output.search(query, '1.0', stopindex=tk.END, nocase=True)
+        if pos:
+            end = f'{pos}+{len(query)}c'
+            self.console_output.tag_remove('find_current', '1.0', tk.END)
+            self.console_output.tag_add('find_current', pos, end)
+            self.console_output.mark_set(tk.INSERT, end)
+            self.console_output.see(pos)
+            self.status_bar.config(text=f'Найдено: {count} вхождений "{query}"')
+        else:
+            self.status_bar.config(text=f'Не найдено: "{query}"')
+        return 'break'
+
+    def find_prev(self):
+        """Найти предыдущее вхождение."""
+        query = self.find_entry.get().strip()
+        if not query:
+            return 'break'
+        self.find_query = query
+        count = self.highlight_all(query)
+        pos = self.console_output.search(query, tk.INSERT, stopindex='1.0', backwards=True, nocase=True)
+        if not pos:
+            pos = self.console_output.search(query, tk.END, stopindex='1.0', backwards=True, nocase=True)
+        if pos:
+            end = f'{pos}+{len(query)}c'
+            self.console_output.tag_remove('find_current', '1.0', tk.END)
+            self.console_output.tag_add('find_current', pos, end)
+            self.console_output.mark_set(tk.INSERT, pos)
+            self.console_output.see(pos)
+            self.status_bar.config(text=f'Найдено: {count} вхождений "{query}"')
+        else:
+            self.status_bar.config(text=f'Не найдено: "{query}"')
+        return 'break'
+
+    # ==================== Контекстные меню ====================
+
+    def show_input_menu(self, event):
+        """Показать контекстное меню (правый клик) для поля ввода."""
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label='Вырезать', command=self.cut_from_input)
+        menu.add_command(label='Копировать', command=self.copy_from_input)
+        menu.add_command(label='Вставить', command=self.paste_to_input)
+        menu.add_separator()
+        menu.add_command(label='Выделить всё', command=self.select_all_input)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def show_output_menu(self, event):
+        """Показать контекстное меню (правый клик) для области вывода."""
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label='Копировать', command=self.copy_from_output)
+        menu.add_command(label='Выделить всё', command=self.select_all_output)
+        menu.add_separator()
+        menu.add_command(label='Найти в выводе', command=self.show_find_panel)
+        menu.add_separator()
+        menu.add_command(label='В начало', command=self.scroll_to_top)
+        menu.add_command(label='В конец', command=self.scroll_to_bottom)
+        menu.add_separator()
+        menu.add_command(label='Очистить вывод', command=self.clear_output)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    # ==================== Действия с полем ввода ====================
+
+    def paste_to_input(self):
+        """Вставить из буфера обмена в поле ввода."""
+        try:
+            text = self.root.clipboard_get()
+            self.console_input.insert(tk.INSERT, text)
+        except tk.TclError:
+            pass
+        return 'break'
+
+    def copy_from_input(self):
+        """Копировать выделенное из поля ввода."""
+        try:
+            if self.console_input.selection_present():
+                text = self.console_input.selection_get()
+                self.root.clipboard_clear()
+                self.root.clipboard_append(text)
+        except tk.TclError:
+            pass
+        return 'break'
+
+    def cut_from_input(self):
+        """Вырезать выделенное из поля ввода."""
+        try:
+            if self.console_input.selection_present():
+                text = self.console_input.selection_get()
+                self.root.clipboard_clear()
+                self.root.clipboard_append(text)
+                self.console_input.delete(tk.SEL_FIRST, tk.SEL_LAST)
+        except tk.TclError:
+            pass
+        return 'break'
+
+    def select_all_input(self):
+        """Выделить всё в поле ввода."""
+        self.console_input.select_range(0, tk.END)
+        self.console_input.icursor(tk.END)
+        return 'break'
+
+    # ==================== Действия с областью вывода ====================
+
+    def copy_from_output(self):
+        """Копировать выделенное из области вывода."""
+        try:
+            if self.console_output.tag_ranges(tk.SEL):
+                text = self.console_output.get(tk.SEL_FIRST, tk.SEL_LAST)
+                self.root.clipboard_clear()
+                self.root.clipboard_append(text)
+        except tk.TclError:
+            pass
+        return 'break'
+
+    def select_all_output(self):
+        """Выделить всё в области вывода."""
+        self.console_output.tag_add(tk.SEL, '1.0', tk.END)
+        self.console_output.mark_set(tk.INSERT, '1.0')
+        self.console_output.see(tk.INSERT)
+        return 'break'
+
+    def clear_output(self):
+        """Очистить область вывода."""
+        self.console_output.config(state=tk.NORMAL)
+        self.console_output.delete('1.0', tk.END)
+        self.console_output.config(state=tk.DISABLED)
+
+    # ==================== Меню Правка ====================
+
+    def edit_cut(self):
+        focused = self.root.focus_get()
+        if focused == self.console_input:
+            self.cut_from_input()
+
+    def edit_copy(self):
+        focused = self.root.focus_get()
+        if focused == self.console_input:
+            self.copy_from_input()
+        elif focused == self.console_output:
+            self.copy_from_output()
+
+    def edit_paste(self):
+        focused = self.root.focus_get()
+        if focused == self.console_input:
+            self.paste_to_input()
+
+    def edit_select_all(self):
+        focused = self.root.focus_get()
+        if focused == self.console_input:
+            self.select_all_input()
+        elif focused == self.console_output:
+            self.select_all_output()
+
+    # ==================== Выполнение команд ====================
+
+    def execute_console_command(self):
+        """Выполнить команду в консоли."""
+        command = self.console_input.get().strip()
+        if not command:
+            return
+
+        self.console_input.delete(0, tk.END)
+
+        self.console_output.config(state=tk.NORMAL)
+        self.console_output.insert(tk.END, f'> {command}\n')
+
+        try:
+            result = self.agent.execute(command)
+            self.console_output.insert(tk.END, f'{result}\n\n')
+        except Exception as e:
+            self.console_output.insert(tk.END, f'ОШИБКА: {e}\n\n')
+
+        self.console_output.see(tk.END)
+        self.console_output.config(state=tk.DISABLED)
+
+        if not self.agent.running:
+            self.on_closing()
+
+    def show_about(self):
+        """О программе."""
+        messagebox.showinfo(
+            'О программе',
+            'NearlyGitAgent v0.2\n\n'
+            'Русскоязычный ИИ-агент для работы с кодом.\n'
+            'Локальная модель через Ollama.\n\n'
+            'Индикатор раскладки (слева от поля ввода):\n'
+            '  ● зелёный — ENG\n'
+            '  ● красный — РУС\n\n'
+            'Горячие клавиши (англ. раскладка):\n'
+            '  Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A\n'
+            '  Ctrl+F — поиск в выводе\n'
+            '  F3 — далее, Shift+F3 — ранее\n'
+            '  Escape — закрыть поиск'
+        )
+
+    def on_closing(self):
+        """Закрытие окна."""
+        self.root.destroy()
+
+
+def run_gui(agent):
+    """
+    Запустить GUI.
+    
+    Параметры:
+    - agent: экземпляр Agent
+    """
+    root = tk.Tk()
+    app = NearlyGitAgentGUI(root, agent)
+    root.mainloop()
