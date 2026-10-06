@@ -1,94 +1,53 @@
-Задачи для Aider — NearlyGitAgent
-Что уже сделано (не трогать)
-core/file_ops.py — 9 тестов
+Задачи для NearlyGitAgent
 
-core/shell_ops.py — 6 тестов
+Что сделано
 
-core/git_ops.py — 6 тестов
+- core/file_ops.py — 9 тестов
+- core/shell_ops.py — 6 тестов
+- core/git_ops.py — 6+3 функций, 6 тестов
+- core/agent.py — 9 команд, 19 тестов
+- core/ollama_client.py — тестов нет
+- ui/console.py — работает
+- main.py — с проверкой Ollama
+- README.md — создан
+- check.bat, run.bat, start_ollama.bat
+- tests/test_ollama_client.py — 10 тестов
 
-core/agent.py — 13 тестов
 
-core/ollama_client.py — тестов нет
-
-ui/console.py — работает
-
-main.py — работает
-
-Всего: 34 теста, все проходят.
+Всего: 50 тестов, все проходят.
 
 Запуск тестов:
 python tests\run_tests.py
 
-Задачи для Aider (по приоритету)
-Приоритет 1: Простые
-Создать README.md
+Задачи (приоритет)
 
-Краткое описание проекта
+Приоритет 1: Простые - сделаны
 
-Установка (pip install не требуется — только stdlib)
-
-Требования: Ollama + qwen2.5-coder:7b
-
-Запуск: python main.py
-
-Список 6 команд
-
-Пример работы
-
-Создать .gitignore-обновление (если нужно)
+- README.md — сделано
+- git-статус, git-лог, git-диф — сделаны
 
 Приоритет 2: Средние
-Создать tests/test_ollama_client.py
 
-Тесты: check_connection(), list_models(), chat()
 
-chat() — сложно тестировать (требует Ollama) — использовать mock или skip
-
-check_connection() и list_models() — работают, если Ollama запущен
-
-Добавить команду git-статус
-
-В core/git_ops.py: функция git_status()
-
-В core/agent.py: команда "git-статус"
-
-Тесты в tests/test_git_ops.py и tests/test_agent.py
+  - check_connection() — работает без модели
+  - list_models() — возвращает список
+  - chat() — сложно тестировать, использовать mock или skip
 
 Приоритет 3: Дополнительные
-Добавить команду git-лог
 
-В core/git_ops.py: функция git_log(n=10)
-
-В core/agent.py: команда "git-лог"
-
-Добавить команду git-диф
-
-В core/git_ops.py: функция git_diff()
-
-В core/agent.py: команда "git-диф"
-
-## Будущие улучшения (после MVP)
-
-- Расширить команду `покажи <файл>`:
-  - `покажи <файл> N` — первые N строк
-  - `покажи <файл> X Y` — строки с X по Y
-  - Формат вывода: номер строки + содержимое
-
+- Команда «покажи N строк» (покажи файл N, покажи файл X Y)
+- Команда «найди <текст>» — поиск по файлам
+- Команда «удали <файл>» — удаление файла
 
 Ограничения
-НЕ менять core/file_ops.py
 
-НЕ менять core/shell_ops.py
-
-НЕ менять тесты, которые проходят
-
-Каждое изменение — отдельный коммит
-
-Тесты — unittest (не pytest)
-
-Русский язык в интерфейсе
+- НЕ менять работающие модули без необходимости
+- Каждое изменение — отдельный коммит
+- Тесты — unittest (не pytest)
+- Русский язык в интерфейсе
 
 Формат коммитов
+
 feat(область): краткое описание
 
 Тело 300-350 символов.
