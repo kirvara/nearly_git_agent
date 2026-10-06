@@ -12,12 +12,54 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core.agent import Agent
+from core.ollama_client import check_connection, list_models
 from ui.console import run_console
+
+
+def check_ollama():
+    """Проверить доступность Ollama. Вывести сообщение, если нет."""
+    print('Проверяю Ollama...')
+
+    if not check_connection():
+        print()
+        print('=' * 60)
+        print('  ОШИБКА: Ollama не запущена!')
+        print('=' * 60)
+        print()
+        print('Запустите Ollama в отдельном окне:')
+        print('   1. Откройте второе окно cmd')
+        print('   2. Выполните: ollama serve')
+        print('   3. Или запустите ollama.bat из папки проекта')
+        print()
+        input('Нажмите Enter для выхода...')
+        return False
+
+    models = list_models()
+    if 'qwen2.5-coder:7b' not in models:
+        print()
+        print('=' * 60)
+        print('  ВНИМАНИЕ: модель qwen2.5-coder:7b не найдена!')
+        print('=' * 60)
+        print()
+        print('Доступные модели:', models if models else '(нет)')
+        print()
+        print('Установите модель:')
+        print('   ollama pull qwen2.5-coder:7b')
+        print()
+        input('Нажмите Enter для выхода...')
+        return False
+
+    print('Ollama доступна. Модель: qwen2.5-coder:7b')
+    print()
+    return True
 
 
 def main():
     """Запуск агента."""
     try:
+        if not check_ollama():
+            return
+
         agent = Agent()
         run_console(agent)
     except Exception as e:
