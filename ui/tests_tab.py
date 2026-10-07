@@ -17,6 +17,8 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
+from ui.spinner import start_spinner, stop_spinner
+
 
 def build_tests_tab(gui):
     """Построить вкладку «Тесты» внутри gui.tab_tests."""
@@ -87,7 +89,9 @@ def build_tests_tab(gui):
         text='Готов',
         font=('Segoe UI', 10, 'bold'),
         bg='#34495e',
-        fg='#ecf0f1'
+        fg='#ecf0f1',
+        anchor='w',
+        width=18
     )
     status.pack(side=tk.RIGHT, padx=15)
 
@@ -168,7 +172,6 @@ def build_tests_tab(gui):
     gui.tests_module_var = module_var
     gui.tests_module_combo = combo
 
-
     # Контекстное меню и горячие клавиши для области вывода
     from ui.text_helpers import attach_context_menu, attach_copy_select_bindings
     attach_context_menu(
@@ -191,7 +194,7 @@ def _run_tests_async(gui):
     """Запустить тесты в отдельном потоке."""
     module = gui.tests_module_var.get()
     gui.tests_run_btn.config(state=tk.DISABLED, text='⏳ Идёт...')
-    gui.tests_status.config(text='Выполняется...', fg='#f39c12')
+    start_spinner(gui.tests_status, 'Выполняется', color='#f39c12')
 
     _clear_tests_output(gui)
     out = gui.tests_output
@@ -249,10 +252,10 @@ def _show_test_result(gui, output, returncode):
 
     if returncode == 0:
         out.insert(tk.END, 'ВСЕ ТЕСТЫ ПРОЙДЕНЫ\n', 'ok')
-        gui.tests_status.config(text='OK', fg='#2ecc71')
+        stop_spinner(gui.tests_status, text='OK', color='#2ecc71')
     else:
         out.insert(tk.END, f'ТЕСТЫ ПРОВАЛЕНЫ (код {returncode})\n', 'fail')
-        gui.tests_status.config(text='FAILED', fg='#e74c3c')
+        stop_spinner(gui.tests_status, text='FAILED', color='#e74c3c')
 
     out.see(tk.END)
     out.config(state=tk.DISABLED)
