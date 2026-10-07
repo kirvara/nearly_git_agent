@@ -16,35 +16,8 @@
 
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-import ctypes
 
-
-# ==================== Определение раскладки ====================
-
-def get_keyboard_layout():
-    """
-    Определить текущую раскладку клавиатуры (Windows).
-    Возвращает: 'ENG', 'РУС' или '???'
-    """
-    try:
-        user32 = ctypes.windll.user32
-        hwnd = user32.GetForegroundWindow()
-        thread_id = user32.GetWindowThreadProcessId(hwnd, None)
-        layout = user32.GetKeyboardLayout(thread_id)
-        lang_id = layout & 0xFFFF
-
-        langs = {
-            0x0409: 'ENG',   # English US
-            0x0809: 'ENG',   # English UK
-            0x0419: 'РУС',   # Russian
-            0x0422: 'УКР',   # Ukrainian
-            0x0423: 'БЕЛ',   # Belarusian
-            0x040C: 'FRA',   # French
-            0x0407: 'DEU',   # German
-        }
-        return langs.get(lang_id, '???')
-    except Exception:
-        return '???'
+from ui.layout import get_keyboard_layout, attach_layout_indicator
 
 
 class NearlyGitAgentGUI:
@@ -99,29 +72,6 @@ class NearlyGitAgentGUI:
 
         # Закрытие
         self.root.protocol('WM_DELETE_WINDOW', self.on_closing)
-
-        # Запустить индикатор раскладки
-        self.update_layout_indicator()
-
-    def update_layout_indicator(self):
-        """Обновить индикатор раскладки клавиатуры."""
-        layout = get_keyboard_layout()
-
-        if layout == 'ENG':
-            color = '#2ecc71'   # зелёный
-        elif layout == 'РУС':
-            color = '#e74c3c'   # красный
-        else:
-            color = '#ecf0f1'   # белый
-
-        try:
-            self.layout_dot.config(fg=color)
-            self.layout_label.config(text=layout)
-        except (tk.TclError, AttributeError):
-            return  # окно закрыто или виджеты не созданы
-
-        # Проверить через 300 мс
-        self.root.after(300, self.update_layout_indicator)
 
     def create_menu(self):
         """Создать главное меню."""
@@ -188,26 +138,8 @@ class NearlyGitAgentGUI:
         input_frame.pack(fill=tk.X)
         input_frame.pack_propagate(False)
 
-        # Индикатор раскладки (кружок + текст)
-        self.layout_dot = tk.Label(
-            input_frame,
-            text='●',
-            font=('Segoe UI', 16),
-            bg='#34495e',
-            fg='#2ecc71'
-        )
-        self.layout_dot.pack(side=tk.LEFT, padx=(10, 2))
-
-        self.layout_label = tk.Label(
-            input_frame,
-            text='ENG',
-            font=('Segoe UI', 9, 'bold'),
-            bg='#34495e',
-            fg='white',
-            width=4,
-            anchor=tk.W
-        )
-        self.layout_label.pack(side=tk.LEFT, padx=(0, 10))
+        # Индикатор раскладки (● ENG/РУС)
+        attach_layout_indicator(input_frame, self)
 
         # Метка ">"
         tk.Label(
