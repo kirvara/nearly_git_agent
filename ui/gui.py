@@ -164,6 +164,8 @@ class NearlyGitAgentGUI:
         # Вкладка 2: Тесты
         self.tab_tests = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_tests, text='Тесты')
+        from ui.tests_tab import build_tests_tab
+        build_tests_tab(self)
 
         # Вкладка 3: Git
         self.tab_git = tk.Frame(self.notebook, bg='#ecf0f1')
