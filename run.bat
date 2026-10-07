@@ -1,6 +1,7 @@
 @echo off
 chcp 65001 >nul
 cd /d D:\ai_workspace\projects\nearly_git_agent
+title NearlyGitAgent — GUI
 
 echo ============================================
 echo  ЗАПУСК NEARLYGITAGENT (GUI)
