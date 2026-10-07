@@ -9,6 +9,8 @@
 - git_status() — получить git status
 - git_log() — получить последние коммиты
 - git_diff() — получить текущие изменения
+- git_commit() — создать коммит
+- detect_scope() — определить область коммита по изменённым файлам
 """
 
 from core.shell_ops import run_command
@@ -115,3 +117,97 @@ def git_diff(cwd=None):
     - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
     """
     return run_command(['git', 'diff'], cwd=cwd)
+
+
+def git_commit(subject, body='', cwd=None):
+    """
+    Создать коммит со всеми текущими изменениями.
+
+    Делает git add -A, затем git commit -m subject [-m body].
+    Если body пустое — коммит без тела.
+
+    Параметры:
+    - subject: заголовок коммита (первая строка, до 72 символов)
+    - body: тело коммита (опционально, развёрнутое описание)
+    - cwd: рабочая директория
+
+    Возвращает:
+    - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
+    """
+    # Сначала добавляем все изменения
+    add_result = run_command(['git', 'add', '-A'], cwd=cwd)
+    if not add_result['success']:
+        return {
+            'success': False,
+            'stdout': add_result.get('stdout', ''),
+            'stderr': 'git add -A не удался: ' + add_result.get('stderr', ''),
+            'returncode': add_result.get('returncode', -1)
+        }
+
+    # Затем коммит
+    cmd = ['git', 'commit', '-m', subject]
+    if body:
+        cmd.extend(['-m', body])
+
+    return run_command(cmd, cwd=cwd)
+
+
+def detect_scope(cwd=None):
+    """
+    Определить область коммита по изменённым файлам.
+
+    Правила (первое совпадение по списку изменённых путей):
+    - ui/*           → gui
+    - core/agent.py  → agent
+    - core/git_ops.py→ git
+    - core/file_ops.py → files
+    - core/shell_ops.py → shell
+    - core/*         → core
+    - tests/*        → tests
+    - *.bat          → bat
+    - *.md           → docs
+
+    Возвращает:
+    - строку с областью или '' (пусто), если определить не удалось
+    """
+    result = run_command(['git', 'status', '--porcelain'], cwd=cwd)
+    if not result['success']:
+        return ''
+
+    paths = []
+    for line in result['stdout'].splitlines():
+        # Формат: ' M path' или '?? path' и т.п.
+        if len(line) > 3:
+            path = line[3:].strip()
+            # Убираем кавычки, если путь в кавычках (git так делает для не-ASCII)
+            path = path.strip('"')
+            paths.append(path.replace('\\', '/'))
+
+    if not paths:
+        return ''
+
+    rules = [
+        ('ui/', 'gui'),
+        ('core/agent.py', 'agent'),
+        ('core/git_ops.py', 'git'),
+        ('core/file_ops.py', 'files'),
+        ('core/shell_ops.py', 'shell'),
+        ('core/', 'core'),
+        ('tests/', 'tests'),
+        ('.bat', 'bat'),
+        ('.md', 'docs'),
+    ]
+
+    for prefix, scope in rules:
+        for p in paths:
+            if prefix.endswith('/'):
+                if p.startswith(prefix):
+                    return scope
+            elif prefix.startswith('.'):
+                if p.endswith(prefix):
+                    return scope
+            else:
+                if p == prefix:
+                    return scope
+
+    return ''

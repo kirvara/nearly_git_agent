@@ -12,7 +12,13 @@ import shutil
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.git_ops import has_commits, get_last_commit_message, amend_commit_message
+from core.git_ops import (
+    has_commits,
+    get_last_commit_message,
+    amend_commit_message,
+    git_commit,
+    detect_scope,
+)
 
 
 class TestGitOps(unittest.TestCase):
@@ -91,6 +97,70 @@ class TestGitOps(unittest.TestCase):
         result = amend_commit_message('new message', cwd=self.temp_dir)
         self.assertFalse(result['success'])
         self.assertIn('Нет коммитов', result['stderr'])
+
+    def test_git_commit_creates_commit(self):
+        """git_commit создаёт коммит с заголовком."""
+        # Создать файл и добавить его (git add -A внутри git_commit)
+        test_file = os.path.join(self.temp_dir, 'new.txt')
+        with open(test_file, 'w', encoding='utf-8') as f:
+            f.write('data')
+
+        result = git_commit('feat: new commit', cwd=self.temp_dir)
+        self.assertTrue(result['success'])
+        msg = get_last_commit_message(cwd=self.temp_dir)
+        self.assertIn('feat: new commit', msg)
+
+    def test_git_commit_with_body(self):
+        """git_commit с телом — тело сохраняется."""
+        test_file = os.path.join(self.temp_dir, 'new.txt')
+        with open(test_file, 'w', encoding='utf-8') as f:
+            f.write('data')
+
+        result = git_commit('feat: with body', body='Развёрнутое описание.', cwd=self.temp_dir)
+        self.assertTrue(result['success'])
+        msg = get_last_commit_message(cwd=self.temp_dir)
+        self.assertIn('feat: with body', msg)
+        self.assertIn('Развёрнутое описание', msg)
+
+    def test_git_commit_empty_repo_nothing_to_commit(self):
+        """git_commit без изменений — ошибка (нечего коммитить)."""
+        # В пустом репозитории без изменений git_commit не создаст коммит
+        result = git_commit('feat: empty', cwd=self.temp_dir)
+        self.assertFalse(result['success'])
+
+    def test_detect_scope_ui(self):
+        """detect_scope: изменение в ui/ → 'gui'."""
+        ui_dir = os.path.join(self.temp_dir, 'ui')
+        os.makedirs(ui_dir, exist_ok=True)
+        with open(os.path.join(ui_dir, 'gui.py'), 'w', encoding='utf-8') as f:
+            f.write('x')
+
+        scope = detect_scope(cwd=self.temp_dir)
+        self.assertEqual(scope, 'gui')
+
+    def test_detect_scope_tests(self):
+        """detect_scope: изменение в tests/ → 'tests'."""
+        tests_dir = os.path.join(self.temp_dir, 'tests')
+        os.makedirs(tests_dir, exist_ok=True)
+        with open(os.path.join(tests_dir, 'test_x.py'), 'w', encoding='utf-8') as f:
+            f.write('x')
+
+        scope = detect_scope(cwd=self.temp_dir)
+        self.assertEqual(scope, 'tests')
+
+    def test_detect_scope_bat(self):
+        """detect_scope: изменение *.bat → 'bat'."""
+        with open(os.path.join(self.temp_dir, 'run.bat'), 'w', encoding='utf-8') as f:
+            f.write('echo')
+
+        scope = detect_scope(cwd=self.temp_dir)
+        self.assertEqual(scope, 'bat')
+
+    def test_detect_scope_empty(self):
+        """detect_scope: нет изменений — пустая строка."""
+        # Пустой репозиторий, ничего не менялось
+        scope = detect_scope(cwd=self.temp_dir)
+        self.assertEqual(scope, '')
 
 
 if __name__ == '__main__':
