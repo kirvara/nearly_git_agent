@@ -6,6 +6,7 @@
 import unittest
 import os
 import sys
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -48,6 +49,11 @@ class TestAgent(unittest.TestCase):
         self.assertIn('git-лог', result)
         self.assertIn('git-диф', result)
 
+    def test_help_includes_open_command(self):
+        """'помощь' содержит команду 'открой'."""
+        result = self.agent.execute('помощь')
+        self.assertIn('открой', result)
+
     def test_unknown_command(self):
         """Неизвестная команда возвращает сообщение об ошибке."""
         result = self.agent.execute('абракадабра')
@@ -67,6 +73,26 @@ class TestAgent(unittest.TestCase):
         """'покажи' существующий файл — возвращает содержимое."""
         result = self.agent.execute('покажи main.py')
         self.assertIn('NearlyGitAgent', result)
+
+    def test_open_without_argument(self):
+        """'открой' без аргумента — подсказка."""
+        result = self.agent.execute('открой')
+        self.assertIn('Использование', result)
+
+    def test_open_nonexistent_file(self):
+        """'открой' несуществующий файл — ошибка."""
+        result = self.agent.execute('открой этот_файл_не_существует_12345.txt')
+        self.assertIn('Файл не найден', result)
+
+    def test_open_existing_file_starts_notepad(self):
+        """'открой' существующий файл — запускает notepad (Popen замокан)."""
+        with patch('core.agent.subprocess.Popen') as mock_popen:
+            result = self.agent.execute('открой main.py')
+        self.assertIn('Открываю', result)
+        mock_popen.assert_called_once()
+        args = mock_popen.call_args[0][0]
+        self.assertEqual(args[0], 'notepad')
+        self.assertEqual(args[1], 'main.py')
 
     def test_run_without_argument(self):
         """'запусти' без аргумента — подсказка."""

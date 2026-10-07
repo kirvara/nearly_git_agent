@@ -9,6 +9,8 @@
 - git_ops — git-операции
 """
 
+import subprocess
+
 from core import file_ops
 from core import shell_ops
 from core import ollama_client
@@ -48,6 +50,8 @@ class Agent:
             return self.cmd_help()
         elif command == 'покажи':
             return self.cmd_show(argument)
+        elif command == 'открой':
+            return self.cmd_open(argument)
         elif command == 'измени':
             return self.cmd_edit(argument)
         elif command == 'запусти':
@@ -72,6 +76,7 @@ class Agent:
             'Доступные команды:\n'
             '  помощь                       — этот список\n'
             '  покажи <файл>                — показать содержимое файла\n'
+            '  открой <файл>                — открыть файл в Блокноте\n'
             '  измени <файл> <что>          — изменить файл (через Ollama)\n'
             '  запусти <команда>            — запустить shell-команду\n'
             '  обнови-коммит <текст>        — изменить сообщение последнего коммита\n'
@@ -89,6 +94,18 @@ class Agent:
         if content is None:
             return f'Не удалось прочитать файл: {argument}'
         return content
+
+    def cmd_open(self, argument):
+        """Открыть файл в Блокноте."""
+        if not argument:
+            return 'Использование: открой <файл>'
+        if not file_ops.file_exists(argument):
+            return f'Файл не найден: {argument}'
+        try:
+            subprocess.Popen(['notepad', argument])
+            return f'Открываю: {argument}'
+        except Exception as e:
+            return f'Ошибка запуска Блокнота: {e}'
 
     def cmd_edit(self, argument):
         """Изменить файл через Ollama."""
