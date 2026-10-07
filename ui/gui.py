@@ -170,6 +170,8 @@ class NearlyGitAgentGUI:
         # Вкладка 3: Git
         self.tab_git = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_git, text='Git')
+        from ui.git_tab import build_git_tab
+        build_git_tab(self)
 
         # Вкладка 4: Файлы
         self.tab_files = tk.Frame(self.notebook, bg='#ecf0f1')
