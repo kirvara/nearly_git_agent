@@ -64,6 +64,8 @@ class Agent:
             return self.cmd_git_log(argument)
         elif command == 'git-диф':
             return self.cmd_git_diff()
+        elif command == 'коммит':
+            return self.cmd_commit(argument)
         elif command == 'выход':
             self.running = False
             return 'До встречи!'
@@ -83,6 +85,7 @@ class Agent:
             '  git-статус                   — показать git status\n'
             '  git-лог [N]                  — последние N коммитов (по умолчанию 10)\n'
             '  git-диф                      — показать текущие изменения\n'
+            '  коммит <текст>               — создать коммит со всеми изменениями\n'
             '  выход                        — выйти из агента'
         )
 
@@ -188,4 +191,13 @@ class Agent:
         if result['success']:
             output = result['stdout'].strip()
             return output if output else 'Изменений нет'
+        return f"Ошибка: {result['stderr']}"
+
+    def cmd_commit(self, argument):
+        """Создать коммит со всеми изменениями."""
+        if not argument:
+            return 'Использование: коммит <текст>'
+        result = git_ops.git_commit(argument, cwd=self.cwd)
+        if result['success']:
+            return result['stdout'].strip() or 'Коммит создан'
         return f"Ошибка: {result['stderr']}"

@@ -54,6 +54,11 @@ class TestAgent(unittest.TestCase):
         result = self.agent.execute('помощь')
         self.assertIn('открой', result)
 
+    def test_help_includes_commit_command(self):
+        """'помощь' содержит команду 'коммит'."""
+        result = self.agent.execute('помощь')
+        self.assertIn('коммит', result)
+
     def test_unknown_command(self):
         """Неизвестная команда возвращает сообщение об ошибке."""
         result = self.agent.execute('абракадабра')
@@ -153,6 +158,38 @@ class TestAgent(unittest.TestCase):
         result = self.agent.execute('git-диф')
         self.assertIsInstance(result, str)
         self.assertTrue(len(result) > 0)
+
+    # ---- Тесты команды коммит ----
+
+    def test_commit_without_argument(self):
+        """'коммит' без аргумента — подсказка."""
+        result = self.agent.execute('коммит')
+        self.assertIn('Использование', result)
+
+    def test_commit_calls_git_ops(self):
+        """'коммит <текст>' вызывает git_ops.git_commit (замокан)."""
+        with patch('core.agent.git_ops.git_commit') as mock_commit:
+            mock_commit.return_value = {
+                'success': True,
+                'stdout': '[master abc1234] feat: test',
+                'stderr': '',
+                'returncode': 0
+            }
+            result = self.agent.execute('коммит feat: test')
+        mock_commit.assert_called_once()
+        self.assertIn('feat: test', result)
+
+    def test_commit_error(self):
+        """'коммит' с ошибкой git — сообщение об ошибке."""
+        with patch('core.agent.git_ops.git_commit') as mock_commit:
+            mock_commit.return_value = {
+                'success': False,
+                'stdout': '',
+                'stderr': 'nothing to commit',
+                'returncode': 1
+            }
+            result = self.agent.execute('коммит feat: test')
+        self.assertIn('Ошибка', result)
 
 
 if __name__ == '__main__':
