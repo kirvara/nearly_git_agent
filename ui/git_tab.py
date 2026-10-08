@@ -226,16 +226,15 @@ def build_git_tab(gui):
     commit_btn = tk.Button(
         row2,
         text='Создать',
-        command=lambda: _stub_commit(gui),
-        bg='#95a5a6',
+        command=lambda: _do_commit(gui),
+        bg='#27ae60',
         fg='white',
         font=('Segoe UI', 10, 'bold'),
         padx=15,
         bd=0,
-        activebackground='#7f8c8d',
+        activebackground='#229954',
         activeforeground='white',
-        cursor='hand2',
-        state=tk.DISABLED
+        cursor='hand2'
     )
     commit_btn.pack(side=tk.RIGHT, padx=(10, 0), anchor='s')
 
@@ -338,7 +337,7 @@ def build_git_tab(gui):
     output.insert(tk.END, 'Кнопки: Статус / Лог / Диф.\n', 'dim')
     output.insert(tk.END, 'Панель коммита: Тип / Область / Заголовок / Тело.\n', 'dim')
     output.insert(tk.END, '«✨ Сгенерировать» — заполняет поля через Ollama.\n', 'dim')
-    output.insert(tk.END, 'Кнопка «Создать» — активируется на шаге 3e.\n\n', 'dim')
+    output.insert(tk.END, '«Создать» — коммитит все изменения.\n\n', 'dim')
     output.config(state=tk.DISABLED)
 
     # Сохраняем ссылки на виджеты в gui
@@ -419,15 +418,6 @@ def _show_git_result(gui, result):
         stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
     else:
         stop_spinner(gui.git_status, text='Готов', color='#2ecc71')
-
-
-def _stub_commit(gui):
-    """Заглушка кнопки «Создать» — шаг 3e."""
-    out = gui.git_output
-    out.config(state=tk.NORMAL)
-    out.insert(tk.END, '\n[сборка CC и вызов git_commit — шаг 3e]\n', 'dim')
-    out.see(tk.END)
-    out.config(state=tk.DISABLED)
 
 
 def _generate_commit(gui):
@@ -535,4 +525,96 @@ def _show_generate_error(gui, message):
     out.config(state=tk.DISABLED)
 
     stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
+    gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
+
+
+def _build_cc_message(gui):
+    """Собрать CC-строку из полей: 'type(scope): subject'.
+
+    Если subject пуст — вернуть None.
+    """
+    subject = gui.git_commit_subject_var.get().strip()
+    if not subject:
+        return None
+
+    ctype = gui.git_commit_type_var.get().strip() or 'chore'
+    scope = gui.git_commit_scope_var.get().strip()
+
+    if scope:
+        header = f'{ctype}({scope}): {subject}'
+    else:
+        header = f'{ctype}: {subject}'
+
+    # Тело
+    body = gui.git_commit_body_text.get('1.0', tk.END).strip()
+
+    if body:
+        return f'{header}\n\n{body}'
+    return header
+
+
+def _do_commit(gui):
+    """Создать коммит со всеми изменениями.
+
+    Собирает CC-строку, вызывает agent.execute('коммит ...') в потоке.
+    После успеха очищает поля.
+    """
+    import threading
+    from tkinter import messagebox
+
+    # Собираем CC
+    cc_message = _build_cc_message(gui)
+    if cc_message is None:
+        messagebox.showwarning('Предупреждение', 'Введите заголовок коммита')
+        return
+
+    # Блокируем кнопки
+    gui.git_commit_btn.config(state=tk.DISABLED, text='⏳ Коммит...')
+    gui.git_generate_btn.config(state=tk.DISABLED)
+    start_spinner(gui.git_status, 'Коммит', color='#27ae60')
+
+    _clear_git_output(gui)
+    out = gui.git_output
+    out.config(state=tk.NORMAL)
+    out.insert(tk.END, 'Создание коммита...\n', 'info')
+    out.insert(tk.END, '-' * 50 + '\n', 'dim')
+    out.insert(tk.END, cc_message + '\n', 'dim')
+    out.insert(tk.END, '-' * 50 + '\n', 'dim')
+    out.config(state=tk.DISABLED)
+
+    def worker():
+        try:
+            # Экранируем кавычки для передачи в команду
+            result = gui.agent.execute(f'коммит {cc_message}')
+        except Exception as e:
+            result = f'ОШИБКА: {e}'
+        gui.root.after(0, _on_commit_done, gui, result)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def _on_commit_done(gui, result):
+    """Обработка результата коммита."""
+    out = gui.git_output
+    out.config(state=tk.NORMAL)
+    out.insert(tk.END, result + '\n')
+    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
+    out.see(tk.END)
+    out.config(state=tk.DISABLED)
+
+    is_error = result.startswith('Ошибка') or result.startswith('ОШИБКА')
+
+    if is_error:
+        stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
+        gui.git_status.config(text='Ошибка')
+    else:
+        stop_spinner(gui.git_status, text='Готов', color='#2ecc71')
+        # Очищаем поля
+        gui.git_commit_subject_var.set('')
+        gui.git_commit_scope_var.set('')
+        gui.git_commit_body_text.delete('1.0', tk.END)
+        gui.git_commit_type_var.set('feat')
+
+    # Разблокируем кнопки
+    gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
     gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')

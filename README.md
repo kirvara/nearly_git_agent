@@ -46,3 +46,4 @@ nearlygitagent> покажи файл main.py
 Содержимое файла main.py:
 ...
 ```
+ 
