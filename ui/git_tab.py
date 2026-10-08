@@ -207,6 +207,22 @@ def build_git_tab(gui):
     )
     commit_body_counter.pack(side=tk.LEFT)
 
+    # Кнопка «✨ Сгенерировать» — заполняет поля через Ollama
+    generate_btn = tk.Button(
+        row2,
+        text='✨ Сгенерировать',
+        command=lambda: _generate_commit(gui),
+        bg='#9b59b6',
+        fg='white',
+        font=('Segoe UI', 10, 'bold'),
+        padx=15,
+        bd=0,
+        activebackground='#8e44ad',
+        activeforeground='white',
+        cursor='hand2'
+    )
+    generate_btn.pack(side=tk.RIGHT, padx=(10, 5), anchor='s')
+
     commit_btn = tk.Button(
         row2,
         text='Создать',
@@ -321,7 +337,8 @@ def build_git_tab(gui):
     output.insert(tk.END, '=' * 50 + '\n', 'dim')
     output.insert(tk.END, 'Кнопки: Статус / Лог / Диф.\n', 'dim')
     output.insert(tk.END, 'Панель коммита: Тип / Область / Заголовок / Тело.\n', 'dim')
-    output.insert(tk.END, 'Кнопка «Создать» — активируется на шаге 2c-2.\n\n', 'dim')
+    output.insert(tk.END, '«✨ Сгенерировать» — заполняет поля через Ollama.\n', 'dim')
+    output.insert(tk.END, 'Кнопка «Создать» — активируется на шаге 3e.\n\n', 'dim')
     output.config(state=tk.DISABLED)
 
     # Сохраняем ссылки на виджеты в gui
@@ -335,6 +352,7 @@ def build_git_tab(gui):
     gui.git_commit_subject_counter = commit_subject_counter
     gui.git_commit_body_counter = commit_body_counter
     gui.git_commit_btn = commit_btn
+    gui.git_generate_btn = generate_btn
 
     # Контекстное меню и горячие клавиши
     attach_context_menu(
@@ -404,9 +422,117 @@ def _show_git_result(gui, result):
 
 
 def _stub_commit(gui):
-    """Заглушка кнопки «Создать» — шаг 2c-2."""
+    """Заглушка кнопки «Создать» — шаг 3e."""
     out = gui.git_output
     out.config(state=tk.NORMAL)
-    out.insert(tk.END, '\n[сборка CC и вызов git_commit — шаг 2c-2]\n', 'dim')
+    out.insert(tk.END, '\n[сборка CC и вызов git_commit — шаг 3e]\n', 'dim')
     out.see(tk.END)
     out.config(state=tk.DISABLED)
+
+
+def _generate_commit(gui):
+    """Сгенерировать CC-коммит через Ollama по текущему git diff.
+
+    Заполняет поля Тип / Область / Заголовок / Тело.
+    Объяснение diff выводит в область вывода.
+    """
+    import threading
+    from core import git_ops, ollama_client, commit_helper
+
+    # Блокируем кнопку и запускаем спиннер
+    gui.git_generate_btn.config(state=tk.DISABLED, text='⏳ Генерация...')
+    start_spinner(gui.git_status, 'Генерация', color='#9b59b6')
+
+    _clear_git_output(gui)
+    out = gui.git_output
+    out.config(state=tk.NORMAL)
+    out.insert(tk.END, 'Запрос к Ollama для генерации коммита...\n', 'info')
+    out.insert(tk.END, '-' * 50 + '\n', 'dim')
+    out.config(state=tk.DISABLED)
+
+    def worker():
+        # 1. Взять diff
+        try:
+            diff_result = git_ops.git_diff(cwd=gui.agent.cwd)
+        except Exception as e:
+            gui.root.after(0, _show_generate_error, gui, f'Ошибка git diff: {e}')
+            return
+
+        if not diff_result.get('success'):
+            gui.root.after(0, _show_generate_error, gui,
+                           f"Ошибка git diff: {diff_result.get('stderr', '')}")
+            return
+
+        diff_text = (diff_result.get('stdout') or '').strip()
+        if not diff_text:
+            gui.root.after(0, _show_generate_error, gui, 'Изменений нет — нечего коммитить')
+            return
+
+        # 2. Ollama
+        try:
+            raw = ollama_client.generate_commit_proposal(diff_text)
+        except Exception as e:
+            gui.root.after(0, _show_generate_error, gui, f'Ошибка Ollama: {e}')
+            return
+
+        if raw is None:
+            gui.root.after(0, _show_generate_error, gui, 'Ollama не ответила')
+            return
+
+        # 3. Парсинг
+        try:
+            parsed = commit_helper.parse_commit_proposal(raw)
+        except Exception as e:
+            gui.root.after(0, _show_generate_error, gui, f'Ошибка парсинга: {e}')
+            return
+
+        # 4. Обновить UI в главном потоке
+        gui.root.after(0, _apply_generated_commit, gui, parsed)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def _apply_generated_commit(gui, parsed):
+    """Применить разобранный ответ модели: заполнить поля, показать объяснение."""
+    # Заполняем поля
+    if parsed.get('type'):
+        gui.git_commit_type_var.set(parsed['type'])
+    gui.git_commit_scope_var.set(parsed.get('scope', ''))
+    gui.git_commit_subject_var.set(parsed.get('subject', ''))
+
+    body = parsed.get('body', '')
+    gui.git_commit_body_text.delete('1.0', tk.END)
+    if body:
+        gui.git_commit_body_text.insert('1.0', body)
+
+    # Выводим объяснение
+    out = gui.git_output
+    out.config(state=tk.NORMAL)
+    out.insert(tk.END, 'Предложение коммита:\n', 'info')
+    if parsed.get('subject_full'):
+        out.insert(tk.END, f"  {parsed['subject_full']}\n", 'ok')
+    if body:
+        out.insert(tk.END, '\nТело:\n', 'info')
+        out.insert(tk.END, body + '\n')
+    if parsed.get('explanation'):
+        out.insert(tk.END, '\nОбъяснение diff:\n', 'info')
+        out.insert(tk.END, parsed['explanation'] + '\n')
+    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
+    out.see(tk.END)
+    out.config(state=tk.DISABLED)
+
+    stop_spinner(gui.git_status, text='Готово', color='#2ecc71')
+    gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
+
+
+def _show_generate_error(gui, message):
+    """Показать ошибку генерации."""
+    out = gui.git_output
+    out.config(state=tk.NORMAL)
+    out.insert(tk.END, message + '\n', 'fail')
+    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
+    out.see(tk.END)
+    out.config(state=tk.DISABLED)
+
+    stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
+    gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
