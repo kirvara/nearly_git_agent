@@ -59,6 +59,11 @@ class TestAgent(unittest.TestCase):
         result = self.agent.execute('помощь')
         self.assertIn('коммит', result)
 
+    def test_help_includes_propose_commit_command(self):
+        """'помощь' содержит команду 'предложи-коммит'."""
+        result = self.agent.execute('помощь')
+        self.assertIn('предложи-коммит', result)
+
     def test_unknown_command(self):
         """Неизвестная команда возвращает сообщение об ошибке."""
         result = self.agent.execute('абракадабра')
@@ -190,6 +195,58 @@ class TestAgent(unittest.TestCase):
             }
             result = self.agent.execute('коммит feat: test')
         self.assertIn('Ошибка', result)
+
+    # ---- Тесты команды предложи-коммит ----
+
+    def test_propose_commit_no_changes(self):
+        """'предложи-коммит' без изменений — 'Изменений нет'."""
+        with patch('core.agent.git_ops.git_diff') as mock_diff:
+            mock_diff.return_value = {
+                'success': True,
+                'stdout': '',
+                'stderr': '',
+                'returncode': 0
+            }
+            result = self.agent.execute('предложи-коммит')
+        self.assertIn('Изменений нет', result)
+
+    def test_propose_commit_ollama_error(self):
+        """'предложи-коммит' с недоступной Ollama — ошибка."""
+        with patch('core.agent.git_ops.git_diff') as mock_diff, \
+             patch('core.agent.ollama_client.generate_commit_proposal') as mock_gen:
+            mock_diff.return_value = {
+                'success': True,
+                'stdout': 'diff --git a/x b/x\n...',
+                'stderr': '',
+                'returncode': 0
+            }
+            mock_gen.return_value = None
+            result = self.agent.execute('предложи-коммит')
+        self.assertIn('Ошибка', result)
+
+    def test_propose_commit_success(self):
+        """'предложи-коммит' с успешным ответом — собирает текст."""
+        model_response = (
+            "TYPE: feat\n"
+            "SCOPE: gui\n"
+            "SUBJECT: новая кнопка\n"
+            "BODY: Добавлена кнопка.\n"
+            "EXPLANATION: Изменения в ui/gui.py.\n"
+        )
+        with patch('core.agent.git_ops.git_diff') as mock_diff, \
+             patch('core.agent.ollama_client.generate_commit_proposal') as mock_gen:
+            mock_diff.return_value = {
+                'success': True,
+                'stdout': 'diff --git a/x b/x\n...',
+                'stderr': '',
+                'returncode': 0
+            }
+            mock_gen.return_value = model_response
+            result = self.agent.execute('предложи-коммит')
+        self.assertIn('Предложение коммита', result)
+        self.assertIn('feat(gui): новая кнопка', result)
+        self.assertIn('Добавлена кнопка', result)
+        self.assertIn('Изменения в ui/gui.py', result)
 
 
 if __name__ == '__main__':

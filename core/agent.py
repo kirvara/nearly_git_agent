@@ -7,6 +7,7 @@
 - shell_ops — запуск команд
 - ollama_client — запросы к модели
 - git_ops — git-операции
+- commit_helper — разбор ответа модели на поля коммита
 """
 
 import subprocess
@@ -15,6 +16,7 @@ from core import file_ops
 from core import shell_ops
 from core import ollama_client
 from core import git_ops
+from core import commit_helper
 
 
 class Agent:
@@ -66,6 +68,8 @@ class Agent:
             return self.cmd_git_diff()
         elif command == 'коммит':
             return self.cmd_commit(argument)
+        elif command == 'предложи-коммит':
+            return self.cmd_propose_commit()
         elif command == 'выход':
             self.running = False
             return 'До встречи!'
@@ -86,6 +90,7 @@ class Agent:
             '  git-лог [N]                  — последние N коммитов (по умолчанию 10)\n'
             '  git-диф                      — показать текущие изменения\n'
             '  коммит <текст>               — создать коммит со всеми изменениями\n'
+            '  предложи-коммит              — сгенерировать CC-сообщение через Ollama\n'
             '  выход                        — выйти из агента'
         )
 
@@ -201,3 +206,50 @@ class Agent:
         if result['success']:
             return result['stdout'].strip() or 'Коммит создан'
         return f"Ошибка: {result['stderr']}"
+
+    def cmd_propose_commit(self):
+        """Сгенерировать предложение коммита через Ollama по текущему diff."""
+        # 1. Взять diff
+        diff_result = git_ops.git_diff(cwd=self.cwd)
+        if not diff_result['success']:
+            return f"Ошибка git diff: {diff_result['stderr']}"
+
+        diff_text = diff_result['stdout'].strip()
+        if not diff_text:
+            return 'Изменений нет — нечего коммитить'
+
+        # 2. Отправить в Ollama
+        raw = ollama_client.generate_commit_proposal(diff_text)
+        if raw is None:
+            return 'Ошибка при обращении к Ollama'
+
+        # 3. Разобрать ответ
+        parsed = commit_helper.parse_commit_proposal(raw)
+
+        # 4. Собрать читаемый текст
+        subject_full = parsed.get('subject_full', '').strip()
+        body = parsed.get('body', '').strip()
+        explanation = parsed.get('explanation', '').strip()
+
+        if not subject_full:
+            return (
+                'Модель вернула ответ в неожиданном формате:\n\n'
+                + raw
+            )
+
+        lines = ['Предложение коммита:', '']
+        lines.append(f'Заголовок: {subject_full}')
+        lines.append('')
+        if body:
+            lines.append('Тело:')
+            lines.append(body)
+        else:
+            lines.append('Тело: (пусто)')
+        lines.append('')
+        if explanation:
+            lines.append('Объяснение diff:')
+            lines.append(explanation)
+        else:
+            lines.append('Объяснение diff: (пусто)')
+
+        return '\n'.join(lines)
