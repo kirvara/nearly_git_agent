@@ -18,6 +18,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
 from ui.layout import get_keyboard_layout, attach_layout_indicator
+from core import settings as app_settings
 
 
 class NearlyGitAgentGUI:
@@ -46,13 +47,10 @@ class NearlyGitAgentGUI:
         self.find_visible = False
         self.find_query = ''
 
-        # Меню
-        self.create_menu()
+        # Настройки — загружаем до UI, чтобы вкладки видели их
+        self.settings_data, settings_restored = app_settings.ensure_settings_file()
 
-        # Вкладки
-        self.create_notebook()
-
-        # Статус-бар
+        # Статус-бар (создаём раньше вкладок — вкладки могут обращаться)
         self.status_bar = tk.Label(
             root,
             text='Готов',
@@ -64,6 +62,12 @@ class NearlyGitAgentGUI:
         )
         self.status_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
+        # Меню
+        self.create_menu()
+
+        # Вкладки
+        self.create_notebook()
+
         # ==================== Глобальные горячие клавиши (англ.) ====================
         self.root.bind('<Control-f>', lambda e: self.show_find_panel())
         self.root.bind('<F3>', lambda e: self.find_next())
@@ -72,6 +76,39 @@ class NearlyGitAgentGUI:
 
         # Закрытие
         self.root.protocol('WM_DELETE_WINDOW', self.on_closing)
+
+        # Запустить индикатор раскладки
+        self.update_layout_indicator()
+
+        # Если настройки были восстановлены — сообщить
+        if settings_restored:
+            self.notify(
+                'Файл настроек отсутствовал или был повреждён.\n'
+                'Восстановлены настройки по умолчанию.'
+            )
+
+    def notify(self, message, kind='info'):
+        """Показать уведомление в соответствии с настройками.
+
+        Параметры:
+        - message: текст сообщения
+        - kind: 'info' | 'warning' | 'error' (для messagebox)
+        """
+        # Статус-бар
+        if self.settings_data.get('notify_statusbar', True):
+            try:
+                self.status_bar.config(text=message)
+            except tk.TclError:
+                pass
+
+        # Всплывающее окно
+        if self.settings_data.get('notify_messagebox', True):
+            if kind == 'error':
+                messagebox.showerror('Ошибка', message)
+            elif kind == 'warning':
+                messagebox.showwarning('Внимание', message)
+            else:
+                messagebox.showinfo('Информация', message)
 
     def create_menu(self):
         """Создать главное меню."""
@@ -130,6 +167,8 @@ class NearlyGitAgentGUI:
         # Вкладка 5: Настройки
         self.tab_settings = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_settings, text='Настройки')
+        from ui.settings_tab import build_settings_tab
+        build_settings_tab(self)
 
     def build_console_tab(self):
         """Построить вкладку 'Консоль'."""
@@ -320,6 +359,16 @@ class NearlyGitAgentGUI:
         # Теги для подсветки поиска
         self.console_output.tag_config('find_all', background='#f39c12', foreground='#2c3e50')
         self.console_output.tag_config('find_current', background='#e74c3c', foreground='white')
+
+    def update_layout_indicator(self):
+        """Обновить индикатор раскладки клавиатуры.
+
+        Примечание: индикатор создаётся через attach_layout_indicator.
+        Здесь только цикл обновления не нужен — он внутри функции.
+        """
+        # Метод оставлен для совместимости — цикл обновления
+        # запускается внутри attach_layout_indicator.
+        pass
 
     # ==================== Скролл в начало/конец ====================
 
