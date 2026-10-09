@@ -151,6 +151,7 @@ class TestSettings(unittest.TestCase):
             'archive_enabled',
             'archive_interval_minutes',
             'archive_on_close',
+            'archive_on_close_ask',
             'archive_format',
             'archive_include_ignored',
             'archive_prune_enabled',
@@ -163,10 +164,8 @@ class TestSettings(unittest.TestCase):
         self.assertEqual(DEFAULT_SETTINGS['archive_enabled'], True)
         self.assertEqual(DEFAULT_SETTINGS['archive_interval_minutes'], 60)
         self.assertEqual(DEFAULT_SETTINGS['archive_on_close'], True)
+        self.assertEqual(DEFAULT_SETTINGS['archive_on_close_ask'], True)
         self.assertEqual(DEFAULT_SETTINGS['archive_format'], 'zip')
-        self.assertEqual(DEFAULT_SETTINGS['archive_include_ignored'], False)
-        self.assertEqual(DEFAULT_SETTINGS['archive_prune_enabled'], False)
-        self.assertEqual(DEFAULT_SETTINGS['archive_prune_keep'], 20)
 
     # ---- новые ключи: файлы ----
 

@@ -33,6 +33,7 @@ DEFAULT_SETTINGS = {
     'archive_enabled': True,
     'archive_interval_minutes': 60,
     'archive_on_close': True,
+    'archive_on_close_ask': True,
     'archive_format': 'zip',
     'archive_include_ignored': False,
     'archive_prune_enabled': False,
