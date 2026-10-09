@@ -118,33 +118,45 @@ def git_diff(cwd=None):
     """
     return run_command(['git', 'diff'], cwd=cwd)
 
-
-def git_commit(subject, body='', cwd=None):
+def git_commit(subject, body='', files=None, cwd=None):
     """
-    Создать коммит со всеми текущими изменениями.
-
-    Делает git add -A, затем git commit -m subject [-m body].
-    Если body пустое — коммит без тела.
+    Создать коммит.
 
     Параметры:
     - subject: заголовок коммита (первая строка, до 72 символов)
     - body: тело коммита (опционально, развёрнутое описание)
+    - files: список файлов для выборочного коммита.
+      Если None — коммитятся все изменения (git add -A).
+      Если список — добавляются только указанные файлы (git add <файлы>).
     - cwd: рабочая директория
 
     Возвращает:
     - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
     """
-    # Сначала добавляем все изменения
-    add_result = run_command(['git', 'add', '-A'], cwd=cwd)
+    # Добавляем изменения
+    if files is None:
+        add_result = run_command(['git', 'add', '-A'], cwd=cwd)
+        add_err = 'git add -A не удался: '
+    else:
+        if not files:
+            return {
+                'success': False,
+                'stdout': '',
+                'stderr': 'Список файлов пуст — нечего коммитить',
+                'returncode': -1,
+            }
+        add_result = run_command(['git', 'add'] + list(files), cwd=cwd)
+        add_err = 'git add не удался: '
+
     if not add_result['success']:
         return {
             'success': False,
             'stdout': add_result.get('stdout', ''),
-            'stderr': 'git add -A не удался: ' + add_result.get('stderr', ''),
-            'returncode': add_result.get('returncode', -1)
+            'stderr': add_err + add_result.get('stderr', ''),
+            'returncode': add_result.get('returncode', -1),
         }
 
-    # Затем коммит
+    # Коммит
     cmd = ['git', 'commit', '-m', subject]
     if body:
         cmd.extend(['-m', body])

@@ -128,6 +128,78 @@ class TestGitOps(unittest.TestCase):
         result = git_commit('feat: empty', cwd=self.temp_dir)
         self.assertFalse(result['success'])
 
+    def test_git_commit_selected_files(self):
+        """git_commit с files — коммитит только указанные файлы."""
+        # Создаём два файла
+        file1 = os.path.join(self.temp_dir, 'one.txt')
+        file2 = os.path.join(self.temp_dir, 'two.txt')
+        with open(file1, 'w', encoding='utf-8') as f:
+            f.write('one')
+        with open(file2, 'w', encoding='utf-8') as f:
+            f.write('two')
+
+        # Коммитим только первый
+        result = git_commit('feat: only one', files=['one.txt'], cwd=self.temp_dir)
+        self.assertTrue(result['success'])
+
+        # Проверяем, что закоммичен только one.txt
+        proc = subprocess.run(
+            ['git', 'show', '--name-only', '--pretty=format:'],
+            cwd=self.temp_dir, capture_output=True, text=True, encoding='utf-8'
+        )
+        committed_files = [line for line in proc.stdout.splitlines() if line.strip()]
+        self.assertIn('one.txt', committed_files)
+        self.assertNotIn('two.txt', committed_files)
+
+        # two.txt остался незакоммиченным
+        proc2 = subprocess.run(
+            ['git', 'status', '--porcelain'],
+            cwd=self.temp_dir, capture_output=True, text=True, encoding='utf-8'
+        )
+        self.assertIn('two.txt', proc2.stdout)
+
+    def test_git_commit_empty_files_list(self):
+        """git_commit с пустым списком files — ошибка."""
+        result = git_commit('feat: empty', files=[], cwd=self.temp_dir)
+        self.assertFalse(result['success'])
+        self.assertIn('пуст', result['stderr'].lower())
+
+    def test_git_commit_multiple_files(self):
+        """git_commit с несколькими файлами — все попадают в коммит."""
+        for name in ('a.txt', 'b.txt', 'c.txt'):
+            path = os.path.join(self.temp_dir, name)
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(name)
+
+        result = git_commit('feat: three', files=['a.txt', 'b.txt', 'c.txt'], cwd=self.temp_dir)
+        self.assertTrue(result['success'])
+
+        proc = subprocess.run(
+            ['git', 'show', '--name-only', '--pretty=format:'],
+            cwd=self.temp_dir, capture_output=True, text=True, encoding='utf-8'
+        )
+        for name in ('a.txt', 'b.txt', 'c.txt'):
+            self.assertIn(name, proc.stdout)
+
+    def test_git_commit_none_keeps_add_all(self):
+        """git_commit без files (None) — работает как раньше (git add -A)."""
+        file1 = os.path.join(self.temp_dir, 'x.txt')
+        file2 = os.path.join(self.temp_dir, 'y.txt')
+        with open(file1, 'w', encoding='utf-8') as f:
+            f.write('x')
+        with open(file2, 'w', encoding='utf-8') as f:
+            f.write('y')
+
+        result = git_commit('feat: both', cwd=self.temp_dir)
+        self.assertTrue(result['success'])
+
+        proc = subprocess.run(
+            ['git', 'show', '--name-only', '--pretty=format:'],
+            cwd=self.temp_dir, capture_output=True, text=True, encoding='utf-8'
+        )
+        self.assertIn('x.txt', proc.stdout)
+        self.assertIn('y.txt', proc.stdout)
+
     def test_detect_scope_ui(self):
         """detect_scope: изменение в ui/ → 'gui'."""
         ui_dir = os.path.join(self.temp_dir, 'ui')
