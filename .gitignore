@@ -30,3 +30,6 @@ conversations/
 Thumbs.db
 .DS_Store
 .aider*
+
+# Пользовательские настройки
+settings.json

@@ -243,16 +243,15 @@ def build_git_tab(gui):
         n = len(commit_subject_var.get())
         commit_subject_counter.config(text=f'{n}/50')
         if n > 72:
-            commit_subject_counter.config(fg='#e74c3c')  # красный
+            commit_subject_counter.config(fg='#e74c3c')
         elif n > 50:
-            commit_subject_counter.config(fg='#f39c12')  # жёлтый
+            commit_subject_counter.config(fg='#f39c12')
         else:
-            commit_subject_counter.config(fg='#95a5a6')  # серый
+            commit_subject_counter.config(fg='#95a5a6')
 
     commit_subject_var.trace_add('write', _update_subject_counter)
 
     def _update_body_counter(event=None):
-        # Длина текущей строки (где курсор)
         try:
             idx = commit_body_text.index(tk.INSERT)
             line = idx.split('.')[0]
@@ -337,7 +336,7 @@ def build_git_tab(gui):
     output.insert(tk.END, 'Кнопки: Статус / Лог / Диф.\n', 'dim')
     output.insert(tk.END, 'Панель коммита: Тип / Область / Заголовок / Тело.\n', 'dim')
     output.insert(tk.END, '«✨ Сгенерировать» — заполняет поля через Ollama.\n', 'dim')
-    output.insert(tk.END, '«Создать» — коммитит все изменения.\n\n', 'dim')
+    output.insert(tk.END, '«Создать» — коммитит изменения (с подтверждением или без — см. Настройки).\n\n', 'dim')
     output.config(state=tk.DISABLED)
 
     # Сохраняем ссылки на виджеты в gui
@@ -412,7 +411,6 @@ def _show_git_result(gui, result):
     out.see(tk.END)
     out.config(state=tk.DISABLED)
 
-    # Простейшая оценка: ошибка или нет
     is_error = result.startswith('Ошибка') or result.startswith('ОШИБКА')
     if is_error:
         stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
@@ -421,15 +419,10 @@ def _show_git_result(gui, result):
 
 
 def _generate_commit(gui):
-    """Сгенерировать CC-коммит через Ollama по текущему git diff.
-
-    Заполняет поля Тип / Область / Заголовок / Тело.
-    Объяснение diff выводит в область вывода.
-    """
+    """Сгенерировать CC-коммит через Ollama по текущему git diff."""
     import threading
     from core import git_ops, ollama_client, commit_helper
 
-    # Блокируем кнопку и запускаем спиннер
     gui.git_generate_btn.config(state=tk.DISABLED, text='⏳ Генерация...')
     start_spinner(gui.git_status, 'Генерация', color='#9b59b6')
 
@@ -441,7 +434,6 @@ def _generate_commit(gui):
     out.config(state=tk.DISABLED)
 
     def worker():
-        # 1. Взять diff
         try:
             diff_result = git_ops.git_diff(cwd=gui.agent.cwd)
         except Exception as e:
@@ -458,7 +450,6 @@ def _generate_commit(gui):
             gui.root.after(0, _show_generate_error, gui, 'Изменений нет — нечего коммитить')
             return
 
-        # 2. Ollama
         try:
             raw = ollama_client.generate_commit_proposal(diff_text)
         except Exception as e:
@@ -469,14 +460,12 @@ def _generate_commit(gui):
             gui.root.after(0, _show_generate_error, gui, 'Ollama не ответила')
             return
 
-        # 3. Парсинг
         try:
             parsed = commit_helper.parse_commit_proposal(raw)
         except Exception as e:
             gui.root.after(0, _show_generate_error, gui, f'Ошибка парсинга: {e}')
             return
 
-        # 4. Обновить UI в главном потоке
         gui.root.after(0, _apply_generated_commit, gui, parsed)
 
     threading.Thread(target=worker, daemon=True).start()
@@ -484,7 +473,6 @@ def _generate_commit(gui):
 
 def _apply_generated_commit(gui, parsed):
     """Применить разобранный ответ модели: заполнить поля, показать объяснение."""
-    # Заполняем поля
     if parsed.get('type'):
         gui.git_commit_type_var.set(parsed['type'])
     gui.git_commit_scope_var.set(parsed.get('scope', ''))
@@ -495,7 +483,6 @@ def _apply_generated_commit(gui, parsed):
     if body:
         gui.git_commit_body_text.insert('1.0', body)
 
-    # Выводим объяснение
     out = gui.git_output
     out.config(state=tk.NORMAL)
     out.insert(tk.END, 'Предложение коммита:\n', 'info')
@@ -529,10 +516,7 @@ def _show_generate_error(gui, message):
 
 
 def _build_cc_message(gui):
-    """Собрать CC-строку из полей: 'type(scope): subject'.
-
-    Если subject пуст — вернуть None.
-    """
+    """Собрать CC-строку из полей: 'type(scope): subject'."""
     subject = gui.git_commit_subject_var.get().strip()
     if not subject:
         return None
@@ -545,7 +529,6 @@ def _build_cc_message(gui):
     else:
         header = f'{ctype}: {subject}'
 
-    # Тело
     body = gui.git_commit_body_text.get('1.0', tk.END).strip()
 
     if body:
@@ -554,10 +537,11 @@ def _build_cc_message(gui):
 
 
 def _do_commit(gui):
-    """Создать коммит со всеми изменениями.
+    """Создать коммит.
 
-    Собирает CC-строку, вызывает agent.execute('коммит ...') в потоке.
-    После успеха очищает поля.
+    Если в настройках включено «Подтверждать перед коммитом» —
+    показывает диалог с чек-боксами выбора файлов.
+    Иначе — коммитит все изменения (git add -A).
     """
     import threading
     from tkinter import messagebox
@@ -567,6 +551,21 @@ def _do_commit(gui):
     if cc_message is None:
         messagebox.showwarning('Предупреждение', 'Введите заголовок коммита')
         return
+
+    # Проверяем настройку — нужно ли подтверждение
+    files = None  # None = git add -A
+    if gui.settings_data.get('confirm_before_commit', False):
+        files = _ask_files_for_commit(gui)
+        if files is None:
+            # Пользователь отменил
+            gui.status_bar.config(text='Коммит отменён')
+            return
+        if not files:
+            messagebox.showwarning(
+                'Предупреждение',
+                'Не выбрано ни одного файла для коммита'
+            )
+            return
 
     # Блокируем кнопки
     gui.git_commit_btn.config(state=tk.DISABLED, text='⏳ Коммит...')
@@ -579,42 +578,232 @@ def _do_commit(gui):
     out.insert(tk.END, 'Создание коммита...\n', 'info')
     out.insert(tk.END, '-' * 50 + '\n', 'dim')
     out.insert(tk.END, cc_message + '\n', 'dim')
+    if files is not None:
+        out.insert(tk.END, 'Файлы: ' + ', '.join(files) + '\n', 'dim')
+    else:
+        out.insert(tk.END, 'Файлы: все изменения (git add -A)\n', 'dim')
     out.insert(tk.END, '-' * 50 + '\n', 'dim')
     out.config(state=tk.DISABLED)
 
+    # Разбор CC на заголовок и тело
+    lines = cc_message.split('\n', 1)
+    header = lines[0]
+    body = lines[1].strip() if len(lines) > 1 else ''
+
     def worker():
+        from core import git_ops
         try:
-            # Экранируем кавычки для передачи в команду
-            result = gui.agent.execute(f'коммит {cc_message}')
+            result = git_ops.git_commit(
+                header,
+                body=body,
+                files=files,
+                cwd=gui.agent.cwd,
+            )
         except Exception as e:
-            result = f'ОШИБКА: {e}'
-        gui.root.after(0, _on_commit_done, gui, result)
+            result = {
+                'success': False,
+                'stdout': '',
+                'stderr': f'ОШИБКА: {e}',
+                'returncode': -1,
+            }
+        gui.root.after(0, _on_commit_result, gui, result)
 
     threading.Thread(target=worker, daemon=True).start()
 
 
-def _on_commit_done(gui, result):
-    """Обработка результата коммита."""
+def _on_commit_result(gui, result):
+    """Обработка результата коммита (result — dict от git_ops.git_commit)."""
     out = gui.git_output
     out.config(state=tk.NORMAL)
-    out.insert(tk.END, result + '\n')
+
+    if result.get('success'):
+        stdout = (result.get('stdout') or '').strip()
+        if stdout:
+            out.insert(tk.END, stdout + '\n', 'ok')
+        out.insert(tk.END, 'Коммит создан.\n', 'ok')
+    else:
+        stderr = (result.get('stderr') or '').strip()
+        out.insert(tk.END, stderr or 'Ошибка коммита', 'fail')
+
     out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
     out.see(tk.END)
     out.config(state=tk.DISABLED)
 
-    is_error = result.startswith('Ошибка') or result.startswith('ОШИБКА')
-
-    if is_error:
-        stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
-        gui.git_status.config(text='Ошибка')
-    else:
+    if result.get('success'):
         stop_spinner(gui.git_status, text='Готов', color='#2ecc71')
         # Очищаем поля
         gui.git_commit_subject_var.set('')
         gui.git_commit_scope_var.set('')
         gui.git_commit_body_text.delete('1.0', tk.END)
         gui.git_commit_type_var.set('feat')
+    else:
+        stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
 
     # Разблокируем кнопки
     gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
     gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
+
+
+def _ask_files_for_commit(gui):
+    """Диалог выбора файлов для коммита.
+
+    Показывает список изменённых файлов с чек-боксами (справа от имени).
+    По умолчанию все отмечены.
+
+    Возвращает:
+    - список выбранных файлов (list[str]) — если пользователь нажал «Коммит»
+    - None — если отменил
+    - [] — если ничего не выбрано
+    """
+    from core import git_ops
+    from tkinter import messagebox
+
+    # Получить список изменённых файлов
+    status_result = git_ops.run_command(['git', 'status', '--porcelain'], cwd=gui.agent.cwd)
+    if not status_result.get('success'):
+        messagebox.showerror('Ошибка', 'Не удалось получить список файлов')
+        return None
+
+    raw = (status_result.get('stdout') or '')
+    files = []
+    for line in raw.splitlines():
+        if len(line) > 3:
+            path = line[3:].strip().strip('"')
+            files.append(path)
+
+    if not files:
+        messagebox.showinfo('Информация', 'Нет изменений для коммита')
+        return None
+
+    # Создать диалог
+    dialog = tk.Toplevel(gui.root)
+    dialog.title('Подтверждение коммита')
+    dialog.geometry('600x400')
+    dialog.transient(gui.root)
+    dialog.grab_set()
+    dialog.configure(bg='#ecf0f1')
+
+    tk.Label(
+        dialog,
+        text='Выберите файлы для коммита:',
+        font=('Segoe UI', 10, 'bold'),
+        bg='#ecf0f1',
+    ).pack(anchor='w', padx=10, pady=(10, 5))
+
+    # Область со списком чек-боксов
+    scroll_frame = tk.Frame(dialog, bg='#ecf0f1')
+    scroll_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
+
+    canvas = tk.Canvas(scroll_frame, bg='#ecf0f1', highlightthickness=0)
+    scrollbar = ttk.Scrollbar(scroll_frame, orient=tk.VERTICAL, command=canvas.yview)
+    canvas.configure(yscrollcommand=scrollbar.set)
+
+    inner = tk.Frame(canvas, bg='#ecf0f1')
+    canvas.create_window((0, 0), window=inner, anchor='nw')
+
+    inner.bind(
+        '<Configure>',
+        lambda e: canvas.configure(scrollregion=canvas.bbox('all'))
+    )
+
+    canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+    scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+
+    # Чек-боксы: имя слева, галочка справа
+    vars_list = []
+    for path in files:
+        row = tk.Frame(inner, bg='#ecf0f1')
+        row.pack(fill=tk.X, anchor='w', pady=1)
+
+        var = tk.BooleanVar(value=True)
+
+        tk.Label(
+            row,
+            text=path,
+            font=('Consolas', 10),
+            bg='#ecf0f1',
+            anchor='w',
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        tk.Checkbutton(
+            row,
+            variable=var,
+            bg='#ecf0f1',
+        ).pack(side=tk.RIGHT)
+
+        vars_list.append((path, var))
+
+    # Кнопки
+    btn_frame = tk.Frame(dialog, bg='#ecf0f1')
+    btn_frame.pack(fill=tk.X, padx=10, pady=10)
+
+    result_holder = {'files': None}
+
+    def on_commit():
+        selected = [p for p, v in vars_list if v.get()]
+        result_holder['files'] = selected
+        dialog.destroy()
+
+    def on_cancel():
+        result_holder['files'] = None
+        dialog.destroy()
+
+    tk.Button(
+        btn_frame,
+        text='Отмена',
+        command=on_cancel,
+        bg='#95a5a6',
+        fg='white',
+        font=('Segoe UI', 10),
+        padx=15,
+        bd=0,
+        cursor='hand2',
+    ).pack(side=tk.RIGHT, padx=5)
+
+    tk.Button(
+        btn_frame,
+        text='Коммит',
+        command=on_commit,
+        bg='#27ae60',
+        fg='white',
+        font=('Segoe UI', 10, 'bold'),
+        padx=15,
+        bd=0,
+        cursor='hand2',
+    ).pack(side=tk.RIGHT, padx=5)
+
+    def select_all():
+        for _, v in vars_list:
+            v.set(True)
+
+    def select_none():
+        for _, v in vars_list:
+            v.set(False)
+
+    tk.Button(
+        btn_frame,
+        text='Все',
+        command=select_all,
+        bg='#3498db',
+        fg='white',
+        font=('Segoe UI', 10),
+        padx=10,
+        bd=0,
+        cursor='hand2',
+    ).pack(side=tk.LEFT, padx=2)
+
+    tk.Button(
+        btn_frame,
+        text='Ничего',
+        command=select_none,
+        bg='#3498db',
+        fg='white',
+        font=('Segoe UI', 10),
+        padx=10,
+        bd=0,
+        cursor='hand2',
+    ).pack(side=tk.LEFT, padx=2)
+
+    dialog.wait_window()
+
+    return result_holder['files']
