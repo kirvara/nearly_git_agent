@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.agent import Agent
 from core.ollama_client import check_connection, list_models
 from ui.console import run_console
-
+from core.single_instance import acquire_lock
 
 def check_ollama():
     """Проверить доступность Ollama. Вывести сообщение, если нет."""
@@ -69,6 +69,11 @@ def main():
         agent = Agent()
 
         if use_gui:
+            project_root = os.path.dirname(os.path.abspath(__file__))
+            if not acquire_lock(project_root):
+                print('Программа уже запущена.')
+                input('Нажмите Enter для выхода...')
+                return
             from ui.gui import run_gui
             run_gui(agent)
         else:
