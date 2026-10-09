@@ -22,10 +22,33 @@ import os
 
 # Значения по умолчанию
 DEFAULT_SETTINGS = {
+    # --- Коммит ---
     'confirm_before_commit': False,
+
+    # --- Уведомления ---
     'notify_statusbar': True,
     'notify_messagebox': True,
+
+    # --- Архив ---
+    'archive_enabled': True,
+    'archive_interval_minutes': 60,
+    'archive_on_close': True,
+    'archive_format': 'zip',
+    'archive_include_ignored': False,
+    'archive_prune_enabled': False,
+    'archive_prune_keep': 20,
+
+    # --- Файлы ---
+    'files_show_hidden': False,
+    'files_expand_level': 1,
+
+    # --- Служебное (в UI не показывать) ---
+    'last_archive_time': 0,
 }
+
+
+# Ключи, которые не показываются в UI (служебные)
+SERVICE_KEYS = {'last_archive_time'}
 
 
 def get_settings_path(root=None):

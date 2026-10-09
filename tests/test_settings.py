@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.settings import (
     DEFAULT_SETTINGS,
+    SERVICE_KEYS,
     get_settings_path,
     load_settings,
     save_settings,
@@ -141,6 +142,82 @@ class TestSettings(unittest.TestCase):
             json.dump([1, 2, 3], f)
         data, restored = ensure_settings_file(self.path)
         self.assertTrue(restored)
+
+    # ---- новые ключи: архив ----
+
+    def test_default_has_archive_keys(self):
+        """В DEFAULT_SETTINGS есть все ключи архива."""
+        for key in (
+            'archive_enabled',
+            'archive_interval_minutes',
+            'archive_on_close',
+            'archive_format',
+            'archive_include_ignored',
+            'archive_prune_enabled',
+            'archive_prune_keep',
+        ):
+            self.assertIn(key, DEFAULT_SETTINGS)
+
+    def test_default_archive_values(self):
+        """Значения архива по умолчанию — ожидаемые."""
+        self.assertEqual(DEFAULT_SETTINGS['archive_enabled'], True)
+        self.assertEqual(DEFAULT_SETTINGS['archive_interval_minutes'], 60)
+        self.assertEqual(DEFAULT_SETTINGS['archive_on_close'], True)
+        self.assertEqual(DEFAULT_SETTINGS['archive_format'], 'zip')
+        self.assertEqual(DEFAULT_SETTINGS['archive_include_ignored'], False)
+        self.assertEqual(DEFAULT_SETTINGS['archive_prune_enabled'], False)
+        self.assertEqual(DEFAULT_SETTINGS['archive_prune_keep'], 20)
+
+    # ---- новые ключи: файлы ----
+
+    def test_default_has_files_keys(self):
+        """В DEFAULT_SETTINGS есть ключи вкладки «Файлы»."""
+        self.assertIn('files_show_hidden', DEFAULT_SETTINGS)
+        self.assertIn('files_expand_level', DEFAULT_SETTINGS)
+
+    def test_default_files_values(self):
+        """Значения ключей «Файлы» по умолчанию."""
+        self.assertEqual(DEFAULT_SETTINGS['files_show_hidden'], False)
+        self.assertEqual(DEFAULT_SETTINGS['files_expand_level'], 1)
+
+    # ---- служебные ключи ----
+
+    def test_last_archive_time_default_zero(self):
+        """last_archive_time по умолчанию — 0."""
+        self.assertEqual(DEFAULT_SETTINGS['last_archive_time'], 0)
+
+    def test_service_keys_contains_last_archive_time(self):
+        """last_archive_time в SERVICE_KEYS."""
+        self.assertIn('last_archive_time', SERVICE_KEYS)
+
+    # ---- миграция: файл без новых ключей ----
+
+    def test_load_old_file_gets_new_keys(self):
+        """Старый settings.json без новых ключей — дополняется умолчаниями."""
+        with open(self.path, 'w', encoding='utf-8') as f:
+            json.dump({'confirm_before_commit': True}, f)
+
+        data = load_settings(self.path)
+        self.assertEqual(data['confirm_before_commit'], True)   # старое
+        self.assertEqual(data['archive_enabled'], True)         # новое
+        self.assertEqual(data['files_expand_level'], 1)         # новое
+        self.assertEqual(data['last_archive_time'], 0)          # служебное
+
+    def test_ensure_old_file_adds_new_keys(self):
+        """ensure_settings_file дополняет старый файл новыми ключами."""
+        with open(self.path, 'w', encoding='utf-8') as f:
+            json.dump({'confirm_before_commit': True}, f)
+
+        data, restored = ensure_settings_file(self.path)
+        self.assertFalse(restored)                              # не восстановлен
+        self.assertEqual(data['archive_enabled'], True)
+        self.assertEqual(data['files_show_hidden'], False)
+
+        # Файл на диске тоже дополнен
+        with open(self.path, 'r', encoding='utf-8') as f:
+            saved = json.load(f)
+        self.assertIn('archive_enabled', saved)
+        self.assertIn('files_expand_level', saved)
 
 
 if __name__ == '__main__':
