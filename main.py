@@ -66,10 +66,11 @@ def main():
         if not check_ollama():
             return
 
-        agent = Agent()
+        # Рабочая директория — корень проекта (где лежит main.py)
+        project_root = os.path.dirname(os.path.abspath(__file__))
+        agent = Agent(cwd=project_root)
 
         if use_gui:
-            project_root = os.path.dirname(os.path.abspath(__file__))
             if not acquire_lock(project_root):
                 print('Программа уже запущена.')
                 input('Нажмите Enter для выхода...')
