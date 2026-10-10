@@ -14,6 +14,7 @@ import unittest
 import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -23,6 +24,7 @@ from core.archive import (  # noqa: E402
     ArchiveReason,
     Archiver,
     collect_changed_files,
+    copy_to_cloud,
     should_archive,
 )
 from core.files import ChangedFile  # noqa: E402
@@ -227,6 +229,67 @@ class TestPruneArchives(unittest.TestCase):
         self.assertTrue((self.archives_dir / "notes.txt").exists())
 
 
+class TestPruneArchivesFull(unittest.TestCase):
+    """prune_archives не должен трогать full-*.zip."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.archiver = Archiver(self.root)
+        self.archives_dir = self.root / ARCHIVES_DIRNAME
+        self.archives_dir.mkdir(parents=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _make_archive(self, name: str):
+        (self.archives_dir / name).write_bytes(b"PK")
+
+    def test_full_archives_not_touched(self):
+        """keep_count=1 — удаляются только старые delta, full целы."""
+        self._make_archive("delta-2026-10-01_100000.zip")
+        self._make_archive("delta-2026-10-02_100000.zip")
+        self._make_archive("delta-2026-10-03_100000.zip")
+        self._make_archive("full-2026-10-01_100000.zip")
+        self._make_archive("full-2026-10-02_100000.zip")
+
+        removed = self.archiver.prune_archives(1)
+        self.assertEqual(removed, 2)
+
+        remaining = sorted(p.name for p in self.archives_dir.glob("*.zip"))
+        self.assertEqual(remaining, [
+            "delta-2026-10-03_100000.zip",
+            "full-2026-10-01_100000.zip",
+            "full-2026-10-02_100000.zip",
+        ])
+
+    def test_keep_zero_keeps_full(self):
+        """keep_count=0 — все delta удалены, все full целы."""
+        self._make_archive("delta-2026-10-01_100000.zip")
+        self._make_archive("delta-2026-10-02_100000.zip")
+        self._make_archive("full-2026-10-01_100000.zip")
+
+        removed = self.archiver.prune_archives(0)
+        self.assertEqual(removed, 2)
+
+        remaining = sorted(p.name for p in self.archives_dir.glob("*.zip"))
+        self.assertEqual(remaining, ["full-2026-10-01_100000.zip"])
+
+    def test_only_full_archives_removed_zero(self):
+        """Только full-архивы в папке — prune ничего не удаляет."""
+        self._make_archive("full-2026-10-01_100000.zip")
+        self._make_archive("full-2026-10-02_100000.zip")
+
+        removed = self.archiver.prune_archives(0)
+        self.assertEqual(removed, 0)
+
+        remaining = sorted(p.name for p in self.archives_dir.glob("*.zip"))
+        self.assertEqual(remaining, [
+            "full-2026-10-01_100000.zip",
+            "full-2026-10-02_100000.zip",
+        ])
+
+
 class TestListArchives(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -265,6 +328,73 @@ class TestCreateFullArchive(unittest.TestCase):
                 archiver.create_full_archive(ArchiveReason.MANUAL)
         finally:
             tmp.cleanup()
+
+
+class TestCopyToCloud(unittest.TestCase):
+    """Тесты copy_to_cloud()."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.src_dir = self.root / "archives"
+        self.src_dir.mkdir()
+        self.cloud_dir = self.root / "cloud"
+        self.cloud_dir.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _make_archive(self, name: str = "delta-2026-10-10_120000.zip") -> Path:
+        p = self.src_dir / name
+        p.write_bytes(b"PK\x03\x04 fake zip")
+        return p
+
+    def test_success(self):
+        """Успешное копирование: ok=True, путь в облаке, файл на месте."""
+        src = self._make_archive()
+        result = copy_to_cloud(src, self.cloud_dir)
+        self.assertTrue(result.ok)
+        self.assertIsNone(result.error)
+        self.assertEqual(result.path, self.cloud_dir / src.name)
+        self.assertTrue((self.cloud_dir / src.name).is_file())
+
+    def test_source_missing(self):
+        """Исходного архива нет — source_missing."""
+        missing = self.src_dir / "delta-2026-10-10_999999.zip"
+        result = copy_to_cloud(missing, self.cloud_dir)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error, "source_missing")
+        self.assertIsNotNone(result.message)
+        self.assertIn("не найден", result.message)
+
+    def test_cloud_dir_missing(self):
+        """Папки облака нет — cloud_dir_missing."""
+        src = self._make_archive()
+        nonexistent = self.root / "no_such_dir"
+        result = copy_to_cloud(src, nonexistent)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error, "cloud_dir_missing")
+        self.assertIn("не найдена", result.message)
+
+    def test_os_error(self):
+        """OSError при копировании — os_error."""
+        src = self._make_archive()
+        with patch("core.archive.shutil.copy2",
+                   side_effect=OSError("disk full")):
+            result = copy_to_cloud(src, self.cloud_dir)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error, "os_error")
+        self.assertIn("disk full", result.message)
+
+    def test_overwrites_existing(self):
+        """Существующий файл в облаке перезаписывается молча."""
+        src = self._make_archive()
+        existing = self.cloud_dir / src.name
+        existing.write_bytes(b"old content")
+
+        result = copy_to_cloud(src, self.cloud_dir)
+        self.assertTrue(result.ok)
+        self.assertEqual(existing.read_bytes(), src.read_bytes())
 
 
 class TestShouldArchive(unittest.TestCase):

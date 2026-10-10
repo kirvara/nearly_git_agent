@@ -4,22 +4,27 @@
 всё это в GUI. Здесь только логика:
 - создание delta-архива изменённых файлов,
 - скелет полного архива (на будущее),
-- ротация старых архивов,
+- ротация старых delta-архивов,
+- копирование архива в облако,
 - единая точка should_archive() для трёх триггеров.
 
 Ключевые решения:
 - Архивы в <project_root>/archives/.
 - Формат zip. Имя delta-YYYY-MM-DD_HHMMSS.zip — лексикографически
   совпадает с хронологическим порядком.
+- Полные архивы full-*.zip не ротируются автоматически: их создаёт
+  пользователь перед опасными правками, они ценнее дельта.
 - manifest.json ВНУТРИ архива: причина, timestamp, файлы, git_status.
 - should_archive(files, settings, now) — список файлов передаётся снаружи.
-- prune_archives вызывается ПОСЛЕ успешного создания нового архива.
+- prune_archives вызывается ПОСЛЕ успешного создания нового архива
+  и удаляет только delta-*.zip.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime
@@ -35,6 +40,7 @@ from core.files import ChangedFile, get_changed_files
 
 ARCHIVES_DIRNAME = "archives"
 MANIFEST_NAME = "manifest.json"
+DELTA_PREFIX = "delta-"
 
 
 class ArchiveReason(str, Enum):
@@ -55,6 +61,28 @@ class ManifestFile:
     path: str
     size: int | None      # None, если файл отсутствует (удалён)
     status: str | None = None   # git-статус, если известен ('M', 'D', '??', ...)
+
+
+# ---------------------------------------------------------------------------
+# Dataclass результата копирования в облако
+# ---------------------------------------------------------------------------
+
+@dataclass
+class CloudCopyResult:
+    """Результат copy_to_cloud().
+
+    Несёт только факт: что произошло. Решение «повторять или нет»
+    принимает слой журнала (см. следующий шаг).
+
+    error — категория:
+      - 'source_missing'   — архива нет по указанному пути;
+      - 'cloud_dir_missing' — папки в облаке нет;
+      - 'os_error'         — сбой ОС при копировании.
+    """
+    ok: bool
+    path: Path | None = None
+    error: str | None = None
+    message: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -94,7 +122,7 @@ class Archiver:
         timestamp_iso = now.strftime("%Y-%m-%dT%H:%M:%S")
 
         self.archives_dir.mkdir(parents=True, exist_ok=True)
-        archive_path = self.archives_dir / f"delta-{timestamp_compact}.zip"
+        archive_path = self.archives_dir / f"{DELTA_PREFIX}{timestamp_compact}.zip"
 
         manifest_files: list[ManifestFile] = []
         written = 0
@@ -155,7 +183,11 @@ class Archiver:
         )
 
     def prune_archives(self, keep_count: int) -> int:
-        """Удалить старые архивы, оставить keep_count самых новых.
+        """Удалить старые delta-архивы, оставить keep_count самых новых.
+
+        Ротируются ТОЛЬКО delta-*.zip. Полные архивы full-*.zip
+        не трогаются: их создаёт пользователь перед опасными правками,
+        они ценнее дельта и не должны смываться автоматикой.
 
         Сортировка по имени (delta-YYYY-MM-DD_HHMMSS.zip сортируется
         лексикографически = хронологически). Fallback на mtime,
@@ -168,7 +200,10 @@ class Archiver:
         if not self.archives_dir.is_dir():
             return 0
 
-        archives = [p for p in self.archives_dir.glob("*.zip") if p.is_file()]
+        archives = [
+            p for p in self.archives_dir.glob(f"{DELTA_PREFIX}*.zip")
+            if p.is_file()
+        ]
         if len(archives) <= keep_count:
             return 0
 
@@ -203,6 +238,59 @@ class Archiver:
         except OSError:
             mtime = 0.0
         return (path.name, mtime)
+
+
+# ---------------------------------------------------------------------------
+# Копирование архива в облако
+# ---------------------------------------------------------------------------
+
+def copy_to_cloud(
+    archive_path: str | os.PathLike,
+    cloud_dir: str | os.PathLike,
+) -> CloudCopyResult:
+    """Скопировать архив в облачную папку.
+
+    Возвращает CloudCopyResult с фактом: ok / путь / категория ошибки /
+    человекочитаемое сообщение. Решение «повторять или нет» принимает
+    слой журнала.
+
+    Поведение:
+    - файла нет  → error='source_missing';
+    - папки нет  → error='cloud_dir_missing';
+    - сбой ОС    → error='os_error';
+    - успех      → ok=True, path = куда скопировано.
+
+    Перезапись существующего файла в облаке — без вопросов
+    (shutil.copy2 перезаписывает молча).
+    """
+    src = Path(archive_path)
+    dst_dir = Path(cloud_dir)
+
+    if not src.is_file():
+        return CloudCopyResult(
+            ok=False,
+            error='source_missing',
+            message=f'Архив не найден: {src}',
+        )
+
+    if not dst_dir.is_dir():
+        return CloudCopyResult(
+            ok=False,
+            error='cloud_dir_missing',
+            message=f'Папка облака не найдена: {dst_dir}',
+        )
+
+    dst = dst_dir / src.name
+    try:
+        shutil.copy2(src, dst)
+    except OSError as exc:
+        return CloudCopyResult(
+            ok=False,
+            error='os_error',
+            message=f'Не удалось скопировать архив: {exc}',
+        )
+
+    return CloudCopyResult(ok=True, path=dst)
 
 
 # ---------------------------------------------------------------------------
