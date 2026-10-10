@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """Журнал неудачных попыток архивации.
 
-Хранит только НЕУДАЧНЫЕ попытки — чтобы при следующем запуске
+Хранит НЕУДАЧНЫЕ попытки — чтобы при следующем запуске
 программа могла предложить пользователю повторить.
 
-Успешные попытки в журнал не пишутся.
+Успешные попытки закрывают предыдущие неудачи: помечают их
+resolved=True с временем resolved_at. Сами записи не удаляются —
+остаётся история: была неудача тогда-то, закрыта тогда-то.
+При запуске GUI показывает только незакрытые (resolved=False).
 
 Файл данных: <project_root>/archives/.journal.json
 Точка в начале имени, чтобы не мешать glob("*.zip") в ротации.
@@ -16,6 +19,7 @@
 - Битый журнал не ломает программу: load_journal вернёт [].
 - Лимит записей задаётся снаружи (journal_max_entries в настройках).
 - Запись удаляется по уникальному ключу started_at.
+- mark_resolved закрывает ВСЕ незакрытые записи одним успехом.
 """
 
 from __future__ import annotations
@@ -44,6 +48,8 @@ class JournalEntry:
     cloud_error: str | None = None
     cloud_message: str | None = None
     completed: bool = False
+    resolved: bool = False
+    resolved_at: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -166,9 +172,33 @@ def clear_journal(project_root: str | os.PathLike) -> None:
         pass
 
 
+def mark_resolved(
+    project_root: str | os.PathLike,
+    resolved_at: str,
+) -> int:
+    """Пометить все незакрытые неудачи как resolved.
+
+    Вызывается после успешной архивации. Возвращает количество
+    закрытых записей. Если закрывать нечего — 0, файл не трогается.
+    """
+    entries = load_journal(project_root)
+    count = 0
+    for e in entries:
+        if not e.resolved:
+            e.resolved = True
+            e.resolved_at = resolved_at
+            count += 1
+    if count > 0:
+        save_journal(project_root, entries)
+    return count
+
+
 def pending_entries(project_root: str | os.PathLike) -> list[JournalEntry]:
-    """Записи с completed=False — незавершённые попытки.
+    """Записи, требующие внимания: не завершены и не закрыты.
 
     Их показывает GUI при запуске.
     """
-    return [e for e in load_journal(project_root) if not e.completed]
+    return [
+        e for e in load_journal(project_root)
+        if not e.completed and not e.resolved
+    ]
