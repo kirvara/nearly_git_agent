@@ -167,6 +167,31 @@ class TestSettings(unittest.TestCase):
         self.assertEqual(DEFAULT_SETTINGS['archive_on_close_ask'], True)
         self.assertEqual(DEFAULT_SETTINGS['archive_format'], 'zip')
 
+    # ---- новые ключи: облако ----
+
+    def test_default_has_cloud_keys(self):
+        """В DEFAULT_SETTINGS есть ключи облака."""
+        self.assertIn('cloud_enabled', DEFAULT_SETTINGS)
+        self.assertIn('cloud_dir', DEFAULT_SETTINGS)
+
+    def test_default_cloud_values(self):
+        """Значения ключей облака по умолчанию."""
+        self.assertEqual(DEFAULT_SETTINGS['cloud_enabled'], False)
+        self.assertEqual(
+            DEFAULT_SETTINGS['cloud_dir'],
+            r'C:\Users\W\Yandex.Disk',
+        )
+
+    # ---- новые ключи: журнал ----
+
+    def test_default_has_journal_key(self):
+        """В DEFAULT_SETTINGS есть ключ journal_max_entries."""
+        self.assertIn('journal_max_entries', DEFAULT_SETTINGS)
+
+    def test_default_journal_value(self):
+        """journal_max_entries по умолчанию — 20."""
+        self.assertEqual(DEFAULT_SETTINGS['journal_max_entries'], 20)
+
     # ---- новые ключи: файлы ----
 
     def test_default_has_files_keys(self):
@@ -189,6 +214,15 @@ class TestSettings(unittest.TestCase):
         """last_archive_time в SERVICE_KEYS."""
         self.assertIn('last_archive_time', SERVICE_KEYS)
 
+    def test_service_keys_not_contains_cloud_keys(self):
+        """Ключи облака — пользовательские, не служебные."""
+        self.assertNotIn('cloud_enabled', SERVICE_KEYS)
+        self.assertNotIn('cloud_dir', SERVICE_KEYS)
+
+    def test_service_keys_not_contains_journal_key(self):
+        """journal_max_entries — пользовательский, не служебный."""
+        self.assertNotIn('journal_max_entries', SERVICE_KEYS)
+
     # ---- миграция: файл без новых ключей ----
 
     def test_load_old_file_gets_new_keys(self):
@@ -202,6 +236,23 @@ class TestSettings(unittest.TestCase):
         self.assertEqual(data['files_expand_level'], 1)         # новое
         self.assertEqual(data['last_archive_time'], 0)          # служебное
 
+    def test_load_old_file_gets_cloud_keys(self):
+        """Старый файл без облачных ключей — дополняется."""
+        with open(self.path, 'w', encoding='utf-8') as f:
+            json.dump({'confirm_before_commit': True}, f)
+
+        data = load_settings(self.path)
+        self.assertEqual(data['cloud_enabled'], False)
+        self.assertEqual(data['cloud_dir'], r'C:\Users\W\Yandex.Disk')
+
+    def test_load_old_file_gets_journal_key(self):
+        """Старый файл без journal_max_entries — дополняется."""
+        with open(self.path, 'w', encoding='utf-8') as f:
+            json.dump({'confirm_before_commit': True}, f)
+
+        data = load_settings(self.path)
+        self.assertEqual(data['journal_max_entries'], 20)
+
     def test_ensure_old_file_adds_new_keys(self):
         """ensure_settings_file дополняет старый файл новыми ключами."""
         with open(self.path, 'w', encoding='utf-8') as f:
@@ -210,13 +261,15 @@ class TestSettings(unittest.TestCase):
         data, restored = ensure_settings_file(self.path)
         self.assertFalse(restored)                              # не восстановлен
         self.assertEqual(data['archive_enabled'], True)
-        self.assertEqual(data['files_show_hidden'], False)
+        self.assertEqual(data['cloud_enabled'], False)
+        self.assertEqual(data['journal_max_entries'], 20)
 
         # Файл на диске тоже дополнен
         with open(self.path, 'r', encoding='utf-8') as f:
             saved = json.load(f)
         self.assertIn('archive_enabled', saved)
-        self.assertIn('files_expand_level', saved)
+        self.assertIn('cloud_enabled', saved)
+        self.assertIn('journal_max_entries', saved)
 
 
 if __name__ == '__main__':

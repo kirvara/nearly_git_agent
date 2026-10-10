@@ -39,6 +39,13 @@ DEFAULT_SETTINGS = {
     'archive_prune_enabled': False,
     'archive_prune_keep': 20,
 
+    # --- Облако ---
+    'cloud_enabled': False,
+    'cloud_dir': r'C:\Users\W\Yandex.Disk',
+
+    # --- Журнал неудачных попыток ---
+    'journal_max_entries': 20,
+
     # --- Файлы ---
     'files_show_hidden': False,
     'files_expand_level': 1,
