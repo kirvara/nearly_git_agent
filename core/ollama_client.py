@@ -204,8 +204,12 @@ def _launch_serve() -> bool:
 def _model_matches(available: list, target: str) -> bool:
     """Проверить, что модель target присутствует среди available."""
     for name in available:
-        if name == target or name.startswith(target + ':'):
+        if name == target:
             return True
+        if name.startswith(target) and len(name) > len(target):
+            next_char = name[len(target)]
+            if next_char in ('-', ':'):
+                return True
     return False
 
 

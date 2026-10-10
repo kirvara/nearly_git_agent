@@ -74,5 +74,51 @@ class TestOllamaClient(unittest.TestCase):
         self.assertEqual(ollama_client.OLLAMA_URL, 'http://localhost:11434')
 
 
+class TestHelpers(unittest.TestCase):
+    """Тесты вспомогательных функций ensure_ollama."""
+
+    def test_parse_host_port_with_port(self):
+        """_parse_host_port разбирает URL с портом."""
+        host, port = ollama_client._parse_host_port('http://localhost:11434')
+        self.assertEqual(host, 'localhost')
+        self.assertEqual(port, 11434)
+
+    def test_parse_host_port_without_port(self):
+        """_parse_host_port использует порт 80 по умолчанию."""
+        host, port = ollama_client._parse_host_port('http://localhost')
+        self.assertEqual(host, 'localhost')
+        self.assertEqual(port, 80)
+
+    def test_parse_host_port_ip(self):
+        """_parse_host_port работает с IP-адресом."""
+        host, port = ollama_client._parse_host_port('http://127.0.0.1:11434')
+        self.assertEqual(host, '127.0.0.1')
+        self.assertEqual(port, 11434)
+
+    def test_model_matches_exact(self):
+        """_model_matches находит точное совпадение."""
+        self.assertTrue(
+            ollama_client._model_matches(['qwen2.5-coder:7b'], 'qwen2.5-coder:7b')
+        )
+
+    def test_model_matches_prefix(self):
+        """_model_matches находит модель по префиксу с тегом."""
+        self.assertTrue(
+            ollama_client._model_matches(
+                ['qwen2.5-coder:7b-instruct-q4_K_M'], 'qwen2.5-coder:7b'
+            )
+        )
+
+    def test_model_matches_absent(self):
+        """_model_matches возвращает False, если модели нет."""
+        self.assertFalse(
+            ollama_client._model_matches(['llama3:8b'], 'qwen2.5-coder:7b')
+        )
+
+    def test_model_matches_empty_list(self):
+        """_model_matches возвращает False на пустом списке."""
+        self.assertFalse(ollama_client._model_matches([], 'qwen2.5-coder:7b'))
+
+
 if __name__ == '__main__':
     unittest.main()
