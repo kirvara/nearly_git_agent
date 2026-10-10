@@ -120,5 +120,156 @@ class TestHelpers(unittest.TestCase):
         self.assertFalse(ollama_client._model_matches([], 'qwen2.5-coder:7b'))
 
 
+class TestEnsureOllama(unittest.TestCase):
+    """Тесты ensure_ollama с моками зависимостей."""
+
+    def _patch_all(self, check_conn, models, on_path=True,
+                   port_in_use=False, launch_ok=True):
+        """Собрать набор патчей для ensure_ollama."""
+        return [
+            patch.object(ollama_client, 'check_connection',
+                         return_value=check_conn),
+            patch.object(ollama_client, 'list_models',
+                         return_value=models),
+            patch.object(ollama_client, '_ollama_on_path',
+                         return_value=on_path),
+            patch.object(ollama_client, '_port_in_use',
+                         return_value=port_in_use),
+            patch.object(ollama_client, '_launch_serve',
+                         return_value=launch_ok),
+        ]
+
+    def test_already_running_model_present(self):
+        """Сервер работает, модель есть — ready=True."""
+        patches = self._patch_all(
+            check_conn=True, models=['qwen2.5-coder:7b']
+        )
+        for p in patches:
+            p.start()
+        try:
+            status = ollama_client.ensure_ollama()
+            self.assertTrue(status.ready)
+            self.assertTrue(status.already_running)
+            self.assertFalse(status.started_by_us)
+            self.assertTrue(status.model_present)
+            self.assertIsNone(status.reason)
+        finally:
+            for p in patches:
+                p.stop()
+
+    def test_already_running_model_missing(self):
+        """Сервер работает, модели нет — ready=False."""
+        patches = self._patch_all(
+            check_conn=True, models=['llama3:8b']
+        )
+        for p in patches:
+            p.start()
+        try:
+            status = ollama_client.ensure_ollama()
+            self.assertFalse(status.ready)
+            self.assertTrue(status.already_running)
+            self.assertFalse(status.model_present)
+            self.assertIn('not pulled', status.reason)
+        finally:
+            for p in patches:
+                p.stop()
+
+    def test_auto_start_disabled(self):
+        """auto_start=False, сервер молчит — ready=False."""
+        patches = self._patch_all(check_conn=False, models=[])
+        for p in patches:
+            p.start()
+        try:
+            status = ollama_client.ensure_ollama(auto_start=False)
+            self.assertFalse(status.ready)
+            self.assertFalse(status.already_running)
+            self.assertIn('auto_start disabled', status.reason)
+        finally:
+            for p in patches:
+                p.stop()
+
+    def test_ollama_not_on_path(self):
+        """ollama не в PATH — ready=False."""
+        patches = self._patch_all(
+            check_conn=False, models=[], on_path=False
+        )
+        for p in patches:
+            p.start()
+        try:
+            status = ollama_client.ensure_ollama()
+            self.assertFalse(status.ready)
+            self.assertIn('not found on PATH', status.reason)
+        finally:
+            for p in patches:
+                p.stop()
+
+    def test_port_in_use_but_no_http(self):
+        """Порт занят, HTTP молчит — подозрение на зависший процесс."""
+        patches = self._patch_all(
+            check_conn=False, models=[], port_in_use=True
+        )
+        for p in patches:
+            p.start()
+        try:
+            status = ollama_client.ensure_ollama()
+            self.assertFalse(status.ready)
+            self.assertIn('port 11434', status.reason)
+            self.assertIn('taskkill', status.reason)
+        finally:
+            for p in patches:
+                p.stop()
+
+    def test_launch_serve_failed(self):
+        """_launch_serve не удался — ready=False."""
+        patches = self._patch_all(
+            check_conn=False, models=[], launch_ok=False
+        )
+        for p in patches:
+            p.start()
+        try:
+            status = ollama_client.ensure_ollama()
+            self.assertFalse(status.ready)
+            self.assertIn('failed to launch', status.reason)
+        finally:
+            for p in patches:
+                p.stop()
+
+    def test_started_by_us_success(self):
+        """_launch_serve удался, сервер поднялся с первого опроса."""
+        with patch.object(ollama_client, 'check_connection',
+                          side_effect=[False, True]), \
+             patch.object(ollama_client, 'list_models',
+                          return_value=['qwen2.5-coder:7b']), \
+             patch.object(ollama_client, '_ollama_on_path',
+                          return_value=True), \
+             patch.object(ollama_client, '_port_in_use',
+                          return_value=False), \
+             patch.object(ollama_client, '_launch_serve',
+                          return_value=True):
+            status = ollama_client.ensure_ollama()
+            self.assertTrue(status.ready)
+            self.assertFalse(status.already_running)
+            self.assertTrue(status.started_by_us)
+            self.assertTrue(status.model_present)
+
+    def test_started_by_us_timeout(self):
+        """_launch_serve удался, но сервер не поднялся за таймаут."""
+        with patch.object(ollama_client, 'check_connection',
+                          return_value=False), \
+             patch.object(ollama_client, 'list_models',
+                          return_value=[]), \
+             patch.object(ollama_client, '_ollama_on_path',
+                          return_value=True), \
+             patch.object(ollama_client, '_port_in_use',
+                          return_value=False), \
+             patch.object(ollama_client, '_launch_serve',
+                          return_value=True), \
+             patch('time.sleep', return_value=None):
+            status = ollama_client.ensure_ollama(start_timeout=0.1)
+            self.assertFalse(status.ready)
+            self.assertTrue(status.started_by_us)
+            self.assertIn('did not become ready', status.reason)
+
+
 if __name__ == '__main__':
     unittest.main()
