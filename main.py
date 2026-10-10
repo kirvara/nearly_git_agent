@@ -16,46 +16,67 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core.agent import Agent
-from core.ollama_client import check_connection, list_models
+from core.ollama_client import ensure_ollama, DEFAULT_MODEL
 from ui.console import run_console
 from core.single_instance import acquire_lock
 
-def check_ollama():
-    """Проверить доступность Ollama. Вывести сообщение, если нет."""
+
+def check_ollama(model=DEFAULT_MODEL):
+    """
+    Убедиться, что Ollama доступна и модель на месте.
+
+    Пытается автоматически запустить `ollama serve`, если сервер не отвечает.
+    Возвращает True, если можно продолжать работу.
+    """
     print('Проверяю Ollama...')
 
-    if not check_connection():
-        print()
-        print('=' * 60)
-        print('  ОШИБКА: Ollama не запущена!')
-        print('=' * 60)
-        print()
-        print('Запустите Ollama в отдельном окне:')
-        print('   1. Откройте второе окно cmd')
-        print('   2. Выполните: ollama serve')
-        print('   3. Или запустите start_ollama.bat из папки проекта')
-        print()
-        input('Нажмите Enter для выхода...')
-        return False
+    status = ensure_ollama(model=model)
 
-    models = list_models()
-    if 'qwen2.5-coder:7b' not in models:
+    if status.ready:
+        if status.started_by_us:
+            print('Ollama была запущена автоматически.')
+        elif status.already_running:
+            print('Ollama уже работает.')
+        print(f'Ollama доступна. Модель: {model}')
         print()
+        return True
+
+    # Что-то не так — объясняем понятно
+    print()
+    print('=' * 60)
+    if status.reason and 'model' in status.reason:
+        print(f'  ВНИМАНИЕ: модель {model} не найдена!')
         print('=' * 60)
-        print('  ВНИМАНИЕ: модель qwen2.5-coder:7b не найдена!')
-        print('=' * 60)
-        print()
-        print('Доступные модели:', models if models else '(нет)')
         print()
         print('Установите модель:')
-        print('   ollama pull qwen2.5-coder:7b')
+        print(f'   ollama pull {model}')
+    elif status.reason and 'port 11434' in status.reason:
+        print('  ОШИБКА: порт Ollama занят зависшим процессом')
+        print('=' * 60)
         print()
-        input('Нажмите Enter для выхода...')
-        return False
+        print('Скорее всего, висит "ollama app.exe" из трея.')
+        print('Лечение:')
+        print('   taskkill /IM "ollama app.exe" /F')
+        print('   Затем перезапустите NearlyGitAgent.')
+    elif status.reason and 'not found on PATH' in status.reason:
+        print('  ОШИБКА: Ollama не установлена')
+        print('=' * 60)
+        print()
+        print('Скачайте и установите Ollama:')
+        print('   https://ollama.com/download')
+    else:
+        print('  ОШИБКА: Ollama недоступна')
+        print('=' * 60)
+        print()
+        if status.reason:
+            print(f'Причина: {status.reason}')
+        print()
+        print('Попробуйте вручную:')
+        print('   ollama serve')
 
-    print('Ollama доступна. Модель: qwen2.5-coder:7b')
     print()
-    return True
+    input('Нажмите Enter для выхода...')
+    return False
 
 
 def main():
