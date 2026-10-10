@@ -18,6 +18,8 @@
 - should_archive(files, settings, now) — список файлов передаётся снаружи.
 - prune_archives вызывается ПОСЛЕ успешного создания нового архива
   и удаляет только delta-*.zip.
+- create_delta_archive НЕ бросает исключений: возвращает ArchiveResult.
+  Ошибки ОС (диск, права, антивирус) попадают в error='os_error'.
 """
 
 from __future__ import annotations
@@ -64,6 +66,27 @@ class ManifestFile:
 
 
 # ---------------------------------------------------------------------------
+# Dataclass результата создания архива
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ArchiveResult:
+    """Результат create_delta_archive().
+
+    Несёт только факт: что произошло. Решение «записать в журнал»
+    принимает вызывающий код.
+
+    error — категория:
+      - 'empty_files' — список файлов пуст, архивировать нечего;
+      - 'os_error'    — сбой ОС при записи архива.
+    """
+    ok: bool
+    path: Path | None = None
+    error: str | None = None
+    message: str | None = None
+
+
+# ---------------------------------------------------------------------------
 # Dataclass результата копирования в облако
 # ---------------------------------------------------------------------------
 
@@ -72,7 +95,7 @@ class CloudCopyResult:
     """Результат copy_to_cloud().
 
     Несёт только факт: что произошло. Решение «повторять или нет»
-    принимает слой журнала (см. следующий шаг).
+    принимает слой журнала.
 
     error — категория:
       - 'source_missing'   — архива нет по указанному пути;
@@ -106,66 +129,82 @@ class Archiver:
         files: list[ChangedFile],
         reason: ArchiveReason,
         now: datetime | None = None,
-    ) -> Path:
+    ) -> ArchiveResult:
         """Создать zip-архив перечисленных файлов.
 
         files — список ChangedFile из get_changed_files().
-        Пустой список → ValueError (не создаём мусорных архивов).
+        Пустой список → ArchiveResult(ok=False, error='empty_files').
         Отсутствующие на диске файлы пропускаются, но фиксируются
         в манифесте с size=None (например, удалённые).
+
+        Ошибки ОС (диск, права, антивирус) → ArchiveResult(ok=False,
+        error='os_error'). Исключений не бросает.
         """
         if not files:
-            raise ValueError("Нечего архивировать: список файлов пуст")
+            return ArchiveResult(
+                ok=False,
+                error='empty_files',
+                message='Нечего архивировать: список файлов пуст',
+            )
 
         now = now or datetime.now()
         timestamp_compact = now.strftime("%Y-%m-%d_%H%M%S")
         timestamp_iso = now.strftime("%Y-%m-%dT%H:%M:%S")
 
-        self.archives_dir.mkdir(parents=True, exist_ok=True)
-        archive_path = self.archives_dir / f"{DELTA_PREFIX}{timestamp_compact}.zip"
-
-        manifest_files: list[ManifestFile] = []
-        written = 0
-
-        with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for cf in files:
-                rel = cf.rel_path.replace("\\", "/")
-                full = self.project_root / rel
-                if full.is_file():
-                    zf.write(full, arcname=rel)
-                    manifest_files.append(ManifestFile(
-                        path=rel,
-                        size=full.stat().st_size,
-                        status=cf.status,
-                    ))
-                    written += 1
-                else:
-                    # файл удалён или недоступен — фиксируем в манифесте
-                    manifest_files.append(ManifestFile(
-                        path=rel,
-                        size=None,
-                        status=cf.status,
-                    ))
-
-            manifest = {
-                "reason": reason.value,
-                "timestamp": timestamp_iso,
-                "files_count": written,
-                "files": [
-                    {
-                        "path": m.path,
-                        "size": m.size,
-                        "status": m.status,
-                    }
-                    for m in manifest_files
-                ],
-            }
-            zf.writestr(
-                MANIFEST_NAME,
-                json.dumps(manifest, ensure_ascii=False, indent=2),
+        try:
+            self.archives_dir.mkdir(parents=True, exist_ok=True)
+            archive_path = (
+                self.archives_dir / f"{DELTA_PREFIX}{timestamp_compact}.zip"
             )
 
-        return archive_path
+            manifest_files: list[ManifestFile] = []
+            written = 0
+
+            with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                for cf in files:
+                    rel = cf.rel_path.replace("\\", "/")
+                    full = self.project_root / rel
+                    if full.is_file():
+                        zf.write(full, arcname=rel)
+                        manifest_files.append(ManifestFile(
+                            path=rel,
+                            size=full.stat().st_size,
+                            status=cf.status,
+                        ))
+                        written += 1
+                    else:
+                        # файл удалён или недоступен — фиксируем в манифесте
+                        manifest_files.append(ManifestFile(
+                            path=rel,
+                            size=None,
+                            status=cf.status,
+                        ))
+
+                manifest = {
+                    "reason": reason.value,
+                    "timestamp": timestamp_iso,
+                    "files_count": written,
+                    "files": [
+                        {
+                            "path": m.path,
+                            "size": m.size,
+                            "status": m.status,
+                        }
+                        for m in manifest_files
+                    ],
+                }
+                zf.writestr(
+                    MANIFEST_NAME,
+                    json.dumps(manifest, ensure_ascii=False, indent=2),
+                )
+        except OSError as exc:
+            return ArchiveResult(
+                ok=False,
+                error='os_error',
+                message=f'Не удалось создать архив: {exc}',
+            )
+
+        return ArchiveResult(ok=True, path=archive_path)
 
     def create_full_archive(
         self,

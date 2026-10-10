@@ -56,9 +56,12 @@ class TestCreateDeltaArchive(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(content, encoding="utf-8")
 
-    def test_empty_files_raises(self):
-        with self.assertRaises(ValueError):
-            self.archiver.create_delta_archive([], ArchiveReason.MANUAL)
+    def test_empty_files_returns_error(self):
+        result = self.archiver.create_delta_archive([], ArchiveReason.MANUAL)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error, "empty_files")
+        self.assertIsNone(result.path)
+        self.assertIsNotNone(result.message)
 
     def test_creates_zip_and_dir(self):
         self._touch("a.txt")
@@ -66,10 +69,12 @@ class TestCreateDeltaArchive(unittest.TestCase):
             [ChangedFile(status="M", rel_path="a.txt")],
             ArchiveReason.MANUAL,
         )
-        self.assertTrue(result.exists())
-        self.assertEqual(result.parent.name, ARCHIVES_DIRNAME)
-        self.assertTrue(result.name.startswith("delta-"))
-        self.assertTrue(result.name.endswith(".zip"))
+        self.assertTrue(result.ok)
+        self.assertIsNone(result.error)
+        self.assertTrue(result.path.exists())
+        self.assertEqual(result.path.parent.name, ARCHIVES_DIRNAME)
+        self.assertTrue(result.path.name.startswith("delta-"))
+        self.assertTrue(result.path.name.endswith(".zip"))
 
     def test_archive_contains_file(self):
         self._touch("a.txt", "hello")
@@ -77,7 +82,7 @@ class TestCreateDeltaArchive(unittest.TestCase):
             [ChangedFile(status="M", rel_path="a.txt")],
             ArchiveReason.MANUAL,
         )
-        with zipfile.ZipFile(result) as zf:
+        with zipfile.ZipFile(result.path) as zf:
             names = zf.namelist()
             self.assertIn("a.txt", names)
             self.assertEqual(zf.read("a.txt").decode("utf-8"), "hello")
@@ -88,7 +93,7 @@ class TestCreateDeltaArchive(unittest.TestCase):
             [ChangedFile(status="M", rel_path="a.txt")],
             ArchiveReason.TIMER,
         )
-        with zipfile.ZipFile(result) as zf:
+        with zipfile.ZipFile(result.path) as zf:
             self.assertIn(MANIFEST_NAME, zf.namelist())
             manifest = json.loads(zf.read(MANIFEST_NAME).decode("utf-8"))
 
@@ -110,7 +115,7 @@ class TestCreateDeltaArchive(unittest.TestCase):
             ],
             ArchiveReason.MANUAL,
         )
-        with zipfile.ZipFile(result) as zf:
+        with zipfile.ZipFile(result.path) as zf:
             names = set(zf.namelist())
             self.assertIn("a.txt", names)
             self.assertIn("sub/b.txt", names)
@@ -127,7 +132,7 @@ class TestCreateDeltaArchive(unittest.TestCase):
             ],
             ArchiveReason.MANUAL,
         )
-        with zipfile.ZipFile(result) as zf:
+        with zipfile.ZipFile(result.path) as zf:
             names = zf.namelist()
             manifest = json.loads(zf.read(MANIFEST_NAME).decode("utf-8"))
 
@@ -144,7 +149,7 @@ class TestCreateDeltaArchive(unittest.TestCase):
             [ChangedFile(status="??", rel_path="файл.txt")],
             ArchiveReason.MANUAL,
         )
-        with zipfile.ZipFile(result) as zf:
+        with zipfile.ZipFile(result.path) as zf:
             manifest = json.loads(zf.read(MANIFEST_NAME).decode("utf-8"))
         self.assertEqual(manifest["files"][0]["path"], "файл.txt")
 
@@ -156,7 +161,7 @@ class TestCreateDeltaArchive(unittest.TestCase):
             ArchiveReason.MANUAL,
             now=fixed,
         )
-        self.assertIn("2026-10-10_081530", result.name)
+        self.assertIn("2026-10-10_081530", result.path.name)
 
     def test_creates_archives_dir_if_missing(self):
         self._touch("a.txt")
@@ -166,6 +171,31 @@ class TestCreateDeltaArchive(unittest.TestCase):
             ArchiveReason.MANUAL,
         )
         self.assertTrue((self.root / ARCHIVES_DIRNAME).is_dir())
+
+    def test_os_error_returns_result(self):
+        """OSError при записи архива → error='os_error'."""
+        self._touch("a.txt")
+        with patch("core.archive.zipfile.ZipFile",
+                   side_effect=OSError("disk full")):
+            result = self.archiver.create_delta_archive(
+                [ChangedFile(status="M", rel_path="a.txt")],
+                ArchiveReason.MANUAL,
+            )
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error, "os_error")
+        self.assertIn("disk full", result.message)
+
+    def test_os_error_on_mkdir(self):
+        """OSError при создании папки archives → error='os_error'."""
+        self._touch("a.txt")
+        with patch("core.archive.Path.mkdir",
+                   side_effect=OSError("permission denied")):
+            result = self.archiver.create_delta_archive(
+                [ChangedFile(status="M", rel_path="a.txt")],
+                ArchiveReason.MANUAL,
+            )
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error, "os_error")
 
 
 class TestPruneArchives(unittest.TestCase):
