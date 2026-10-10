@@ -1,0 +1,240 @@
+# -*- coding: utf-8 -*-
+"""Оркестрация архивации: диск → облако → журнал.
+
+Высокоуровневая операция. Связывает три модуля:
+- core.archive — создание архива, копирование в облако, ротация;
+- core.journal — запись неудач и закрытие их успехом;
+- core.settings — читает cloud_enabled, cloud_dir, journal_max_entries.
+
+Приоритет:
+- Сначала архив на диск. Если упал — облако не трогаем, пишем в журнал.
+- Если диск ок, но облако упало — пишем в журнал, но архив на диске цел.
+- Если оба ок — закрываем предыдущие неудачи через mark_resolved.
+
+Что НЕ делает этот модуль:
+- не показывает диалогов (это GUI);
+- не читает журнал для показа пользователю (это GUI);
+- не обновляет last_archive_time в настройках (это вызывающий код).
+
+Поле stage в результате говорит GUI, где остановились:
+- 'empty' — нечего архивировать;
+- 'pc'    — упал шаг создания архива;
+- 'cloud' — упал шаг копирования в облако;
+- 'done'  — всё прошло успешно.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from core.archive import (
+    ArchiveReason,
+    Archiver,
+    copy_to_cloud,
+)
+from core.files import ChangedFile
+from core.journal import JournalEntry, append_failure, mark_resolved
+
+
+# ---------------------------------------------------------------------------
+# Результат
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ArchiveFlowResult:
+    """Результат run_archive_flow()."""
+    ok: bool
+    stage: str = 'done'      # 'empty' | 'pc' | 'cloud' | 'done'
+    archive_path: Path | None = None
+    cloud_path: Path | None = None
+    pc_error: str | None = None
+    pc_message: str | None = None
+    cloud_attempted: bool = False
+    cloud_error: str | None = None
+    cloud_message: str | None = None
+    pruned: int = 0
+    journaled: bool = False
+    resolved_count: int = 0
+
+
+# ---------------------------------------------------------------------------
+# Основная функция
+# ---------------------------------------------------------------------------
+
+def run_archive_flow(
+    project_root: str | os.PathLike,
+    files: list[ChangedFile] | None,
+    reason: ArchiveReason,
+    settings: dict,
+    now: datetime | None = None,
+) -> ArchiveFlowResult:
+    """Создать архив, скопировать в облако, обновить журнал.
+
+    Параметры:
+    - project_root: корень проекта;
+    - files: список ChangedFile или None;
+    - reason: причина архивации;
+    - settings: словарь настроек;
+    - now: момент времени (для тестов), по умолчанию — datetime.now().
+
+    Возвращает ArchiveFlowResult. Исключений не бросает.
+    """
+    now = now or datetime.now()
+    now_iso = now.strftime('%Y-%m-%dT%H:%M:%S')
+
+    # Шаг 1: есть ли что архивировать
+    if files is None or not files:
+        return ArchiveFlowResult(
+            ok=False,
+            stage='empty',
+            pc_error='empty_files',
+            pc_message='Нечего архивировать: изменений нет',
+        )
+
+    # Шаг 2: создать архив на диск
+    archiver = Archiver(project_root)
+    archive_result = archiver.create_delta_archive(files, reason, now=now)
+
+    if not archive_result.ok:
+        _journal_pc_failure(
+            project_root, files, reason, settings, now_iso,
+            archive_result.error, archive_result.message,
+        )
+        return ArchiveFlowResult(
+            ok=False,
+            stage='pc',
+            pc_error=archive_result.error,
+            pc_message=archive_result.message,
+            journaled=True,
+        )
+
+    archive_path = archive_result.path
+
+    # Шаг 3: облако (если включено)
+    cloud_enabled = bool(settings.get('cloud_enabled', False))
+    cloud_path: Path | None = None
+    cloud_error: str | None = None
+    cloud_message: str | None = None
+
+    if cloud_enabled:
+        cloud_dir = settings.get('cloud_dir', '')
+        if not cloud_dir:
+            cloud_error = 'cloud_dir_missing'
+            cloud_message = 'Папка облака не задана в настройках'
+        else:
+            copy_result = copy_to_cloud(archive_path, cloud_dir)
+            if not copy_result.ok:
+                cloud_error = copy_result.error
+                cloud_message = copy_result.message
+
+        if cloud_error is not None:
+            _journal_cloud_failure(
+                project_root, files, reason, settings, now_iso,
+                archive_path, cloud_error, cloud_message,
+            )
+            return ArchiveFlowResult(
+                ok=False,
+                stage='cloud',
+                archive_path=archive_path,
+                cloud_attempted=True,
+                cloud_error=cloud_error,
+                cloud_message=cloud_message,
+                journaled=True,
+            )
+
+        cloud_path = copy_result.path
+
+    # Шаг 4: ротация дельта-архивов
+    pruned = 0
+    if settings.get('archive_prune_enabled', False):
+        keep = int(settings.get('archive_prune_keep', 20) or 0)
+        pruned = archiver.prune_archives(keep)
+
+    # Шаг 5: успех — закрыть предыдущие неудачи
+    resolved_count = mark_resolved(project_root, now_iso)
+
+    return ArchiveFlowResult(
+        ok=True,
+        stage='done',
+        archive_path=archive_path,
+        cloud_path=cloud_path,
+        cloud_attempted=cloud_enabled,
+        pruned=pruned,
+        resolved_count=resolved_count,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Внутреннее: запись неудач в журнал
+# ---------------------------------------------------------------------------
+
+def _files_to_journal(files: list[ChangedFile]) -> list[dict]:
+    """Сериализовать список файлов для журнала."""
+    return [
+        {'rel_path': cf.rel_path, 'status': cf.status}
+        for cf in files
+    ]
+
+
+def _journal_max_entries(settings: dict) -> int:
+    """Взять лимит записей из настроек."""
+    try:
+        return int(settings.get('journal_max_entries', 20))
+    except (TypeError, ValueError):
+        return 20
+
+
+def _journal_pc_failure(
+    project_root,
+    files: list[ChangedFile],
+    reason: ArchiveReason,
+    settings: dict,
+    now_iso: str,
+    pc_error: str | None,
+    pc_message: str | None,
+) -> None:
+    """Записать в журнал неудачу на этапе создания архива."""
+    entry = JournalEntry(
+        started_at=now_iso,
+        reason=reason.value,
+        files=_files_to_journal(files),
+        pc_ok=False,
+        pc_error=pc_error,
+        pc_message=pc_message,
+        cloud_attempted=False,
+        cloud_ok=None,
+        completed=False,
+        resolved=False,
+    )
+    append_failure(project_root, entry, _journal_max_entries(settings))
+
+
+def _journal_cloud_failure(
+    project_root,
+    files: list[ChangedFile],
+    reason: ArchiveReason,
+    settings: dict,
+    now_iso: str,
+    archive_path: Path,
+    cloud_error: str | None,
+    cloud_message: str | None,
+) -> None:
+    """Записать в журнал неудачу на этапе копирования в облако."""
+    entry = JournalEntry(
+        started_at=now_iso,
+        reason=reason.value,
+        files=_files_to_journal(files),
+        pc_ok=True,
+        pc_error=None,
+        pc_message=f'Архив создан: {archive_path.name}',
+        cloud_attempted=True,
+        cloud_ok=False,
+        cloud_error=cloud_error,
+        cloud_message=cloud_message,
+        completed=False,
+        resolved=False,
+    )
+    append_failure(project_root, entry, _journal_max_entries(settings))
