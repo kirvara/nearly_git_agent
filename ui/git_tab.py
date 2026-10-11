@@ -11,6 +11,10 @@
 
 Логика git — в core/git_ops.py. Кнопки вкладки вызывают те же
 функции, что и консольные команды агента (через agent.execute).
+
+Кнопка «Архив» — отдельная группа. Вызывает core.archive_flow.
+run_archive_flow в отдельном потоке: создаёт delta-архив,
+копирует в облако (если включено), пишет в журнал при неудаче.
 """
 
 import tkinter as tk
@@ -91,6 +95,28 @@ def build_git_tab(gui):
         values=('5', '10', '20', '50')
     )
     log_n_combo.pack(side=tk.LEFT)
+
+    # ==================== Разделитель и группа «Архив» ====================
+    # Тонкая вертикальная полоса визуально отделяет группу архивации
+    # от группы git-просмотра.
+    sep = tk.Frame(ctrl_frame, bg='#95a5a6', width=2, height=30)
+    sep.pack(side=tk.LEFT, padx=(20, 5))
+    sep.pack_propagate(False)
+
+    archive_btn = tk.Button(
+        ctrl_frame,
+        text='Архив',
+        command=lambda: _do_archive(gui),
+        bg='#27ae60',
+        fg='white',
+        font=('Segoe UI', 10, 'bold'),
+        padx=15,
+        bd=0,
+        activebackground='#229954',
+        activeforeground='white',
+        cursor='hand2'
+    )
+    archive_btn.pack(side=tk.LEFT, padx=5)
 
     # Статус со спиннером (справа)
     status = tk.Label(
@@ -333,10 +359,11 @@ def build_git_tab(gui):
 
     output.insert(tk.END, 'Вкладка «Git»\n', 'info')
     output.insert(tk.END, '=' * 50 + '\n', 'dim')
-    output.insert(tk.END, 'Кнопки: Статус / Лог / Диф.\n', 'dim')
+    output.insert(tk.END, 'Кнопки: Статус / Лог / Диф. Отдельно — Архив.\n', 'dim')
     output.insert(tk.END, 'Панель коммита: Тип / Область / Заголовок / Тело.\n', 'dim')
     output.insert(tk.END, '«✨ Сгенерировать» — заполняет поля через Ollama.\n', 'dim')
-    output.insert(tk.END, '«Создать» — коммитит изменения (с подтверждением или без — см. Настройки).\n\n', 'dim')
+    output.insert(tk.END, '«Создать» — коммитит изменения (с подтверждением или без — см. Настройки).\n', 'dim')
+    output.insert(tk.END, '«Архив» — создать delta-архив изменённых файлов, копировать в облако (см. Настройки).\n\n', 'dim')
     output.config(state=tk.DISABLED)
 
     # Сохраняем ссылки на виджеты в gui
@@ -351,6 +378,7 @@ def build_git_tab(gui):
     gui.git_commit_body_counter = commit_body_counter
     gui.git_commit_btn = commit_btn
     gui.git_generate_btn = generate_btn
+    gui.git_archive_btn = archive_btn
 
     # Контекстное меню и горячие клавиши
     attach_context_menu(
@@ -417,6 +445,196 @@ def _show_git_result(gui, result):
     else:
         stop_spinner(gui.git_status, text='Готов', color='#2ecc71')
 
+
+# ===========================================================================
+# Архивация
+# ===========================================================================
+
+def _do_archive(gui):
+    """Создать delta-архив изменённых файлов.
+
+    - get_changed_files → если пусто, сообщаем и выходим.
+    - run_archive_flow → диск, потом облако (если включено), журнал.
+    - При ok=True обновляем last_archive_time в settings.json.
+    - messagebox только при провале; успех — в выводе и статусе.
+    """
+    import threading
+    import time
+    from tkinter import messagebox
+
+    from core import settings as app_settings
+    from core.files import get_changed_files
+    from core.archive import ArchiveReason
+    from core.archive_flow import run_archive_flow
+
+    # Блокируем кнопку, показываем спиннер
+    gui.git_archive_btn.config(state=tk.DISABLED, text='⏳ Архив...')
+    start_spinner(gui.git_status, 'Архив', color='#27ae60')
+
+    _clear_git_output(gui)
+    out = gui.git_output
+    out.config(state=tk.NORMAL)
+    out.insert(tk.END, 'Архивация изменённых файлов...\n', 'info')
+    out.insert(tk.END, '-' * 50 + '\n', 'dim')
+    out.config(state=tk.DISABLED)
+
+    project_root = gui.agent.cwd or os.getcwd()
+    settings_snapshot = dict(gui.settings_data)
+
+    def worker():
+        try:
+            files = get_changed_files(project_root)
+        except Exception as e:
+            gui.root.after(0, _on_archive_error, gui, f'git status: {e}', None)
+            return
+
+        if not files:
+            gui.root.after(0, _on_archive_empty, gui)
+            return
+
+        try:
+            result = run_archive_flow(
+                project_root,
+                files,
+                ArchiveReason.MANUAL,
+                settings_snapshot,
+            )
+        except Exception as e:
+            gui.root.after(0, _on_archive_error, gui, f'flow: {e}', None)
+            return
+
+        gui.root.after(0, _on_archive_done, gui, result, files)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def _on_archive_empty(gui):
+    """Изменений нет — архивировать нечего."""
+    out = gui.git_output
+    out.config(state=tk.NORMAL)
+    out.insert(tk.END, 'Изменений нет — архивировать нечего.\n', 'dim')
+    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
+    out.see(tk.END)
+    out.config(state=tk.DISABLED)
+
+    stop_spinner(gui.git_status, text='Изменений нет', color='#95a5a6')
+    gui.git_archive_btn.config(state=tk.NORMAL, text='Архив')
+
+
+def _on_archive_error(gui, message, _unused):
+    """Ошибка на этапе получения списка файлов или запуска flow."""
+    from tkinter import messagebox
+
+    out = gui.git_output
+    out.config(state=tk.NORMAL)
+    out.insert(tk.END, f'ОШИБКА: {message}\n', 'fail')
+    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
+    out.see(tk.END)
+    out.config(state=tk.DISABLED)
+
+    stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
+    gui.git_archive_btn.config(state=tk.NORMAL, text='Архив')
+
+    messagebox.showerror('Ошибка архивации', message)
+
+
+def _on_archive_done(gui, result, files):
+    """Разобрать ArchiveFlowResult: показать в выводе, обновить статус, last_archive_time."""
+    import time
+    from tkinter import messagebox
+
+    from core import settings as app_settings
+
+    out = gui.git_output
+    out.config(state=tk.NORMAL)
+
+    total_files = len(files)
+
+    if result.stage == 'done':
+        out.insert(tk.END,
+                   f'✓ Архив создан: {result.archive_path.name}\n', 'ok')
+        out.insert(tk.END, f'  Файлов: {total_files}\n', 'dim')
+        if result.cloud_attempted:
+            if result.cloud_path is not None:
+                out.insert(tk.END,
+                           f'  Облако: {result.cloud_path}\n', 'ok')
+            else:
+                out.insert(tk.END, '  Облако: не удалось\n', 'fail')
+        else:
+            out.insert(tk.END, '  Облако: выключено\n', 'dim')
+        if result.pruned:
+            out.insert(tk.END,
+                       f'  Ротация: удалено {result.pruned}\n', 'dim')
+        if result.resolved_count:
+            out.insert(tk.END,
+                       f'  Закрыто прошлых неудач: {result.resolved_count}\n',
+                       'dim')
+        out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
+        out.see(tk.END)
+        out.config(state=tk.DISABLED)
+
+        # Обновляем last_archive_time
+        try:
+            gui.settings_data['last_archive_time'] = time.time()
+            app_settings.save_settings(gui.settings_data)
+        except Exception:
+            pass
+
+        stop_spinner(gui.git_status, text='✓ Архив создан', color='#2ecc71')
+
+    elif result.stage == 'pc':
+        out.insert(tk.END, '✗ Не удалось создать архив\n', 'fail')
+        if result.pc_message:
+            out.insert(tk.END, f'  {result.pc_message}\n', 'fail')
+        out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
+        out.see(tk.END)
+        out.config(state=tk.DISABLED)
+
+        stop_spinner(gui.git_status, text='✗ Ошибка', color='#e74c3c')
+
+        if result.pc_message:
+            messagebox.showerror('Ошибка архивации', result.pc_message)
+
+    elif result.stage == 'cloud':
+        out.insert(tk.END,
+                   f'⚠ Архив создан: {result.archive_path.name}\n', 'ok')
+        out.insert(tk.END, '  Но в облако не ушёл:\n', 'fail')
+        if result.cloud_message:
+            out.insert(tk.END, f'  {result.cloud_message}\n', 'fail')
+        out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
+        out.see(tk.END)
+        out.config(state=tk.DISABLED)
+
+        # Локальный архив есть — обновляем last_archive_time
+        try:
+            gui.settings_data['last_archive_time'] = time.time()
+            app_settings.save_settings(gui.settings_data)
+        except Exception:
+            pass
+
+        stop_spinner(gui.git_status, text='⚠ Облако', color='#f39c12')
+
+        msg = 'Архив создан на диске, но не скопирован в облако.'
+        if result.cloud_message:
+            msg += f'\n\n{result.cloud_message}'
+        messagebox.showwarning('Облако недоступно', msg)
+
+    else:
+        # stage == 'empty' — теоретически сюда не попадём (проверено выше),
+        # но на всякий случай.
+        out.insert(tk.END, 'Изменений нет.\n', 'dim')
+        out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
+        out.see(tk.END)
+        out.config(state=tk.DISABLED)
+
+        stop_spinner(gui.git_status, text='Изменений нет', color='#95a5a6')
+
+    gui.git_archive_btn.config(state=tk.NORMAL, text='Архив')
+
+
+# ===========================================================================
+# Генерация коммита
+# ===========================================================================
 
 def _generate_commit(gui):
     """Сгенерировать CC-коммит через Ollama по текущему git diff."""
