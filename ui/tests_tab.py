@@ -8,6 +8,9 @@
     self.tab_tests = tk.Frame(self.notebook, bg='#ecf0f1')
     self.notebook.add(self.tab_tests, text='Тесты')
     build_tests_tab(self)
+
+Долгие операции помечаются agent.busy_context('тесты') —
+таймер архивации не дёргает, пока идут тесты.
 """
 
 import os
@@ -152,7 +155,6 @@ def build_tests_tab(gui):
         cursor='hand2'
     ).pack(side=tk.BOTTOM, fill=tk.X)
 
-    # Теги
     output.tag_config('ok', foreground='#2ecc71')
     output.tag_config('fail', foreground='#e74c3c')
     output.tag_config('info', foreground='#3498db')
@@ -165,14 +167,12 @@ def build_tests_tab(gui):
     output.insert(tk.END, 'Остальные — отдельные модули через unittest.\n\n', 'dim')
     output.config(state=tk.DISABLED)
 
-    # Сохраняем ссылки на виджеты в gui
     gui.tests_output = output
     gui.tests_status = status
     gui.tests_run_btn = run_btn
     gui.tests_module_var = module_var
     gui.tests_module_combo = combo
 
-    # Контекстное меню и горячие клавиши для области вывода
     from ui.text_helpers import attach_context_menu, attach_copy_select_bindings
     attach_context_menu(
         output,
@@ -208,37 +208,42 @@ def _run_tests_async(gui):
 
 
 def _run_tests_worker(gui, module):
-    """Рабочий поток: запуск тестов через subprocess."""
-    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    """Рабочий поток: запуск тестов через subprocess.
 
-    if module == 'все':
-        cmd = ['python', os.path.join('tests', 'run_tests.py')]
-    else:
-        cmd = ['python', '-m', 'unittest', f'tests.{module}', '-v']
+    Помечается agent.busy_context('тесты') — таймер архивации
+    не дёргает, пока идут тесты.
+    """
+    with gui.agent.busy_context('тесты'):
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-    env = os.environ.copy()
-    env['PYTHONIOENCODING'] = 'utf-8'
-    env['PYTHONUTF8'] = '1'
+        if module == 'все':
+            cmd = ['python', os.path.join('tests', 'run_tests.py')]
+        else:
+            cmd = ['python', '-m', 'unittest', f'tests.{module}', '-v']
 
-    try:
-        proc = subprocess.run(
-            cmd,
-            cwd=project_root,
-            capture_output=True,
-            text=True,
-            encoding='utf-8',
-            errors='replace',
-            timeout=300,
-            env=env
-        )
-        output = (proc.stdout or '') + (proc.stderr or '')
-        returncode = proc.returncode
-    except subprocess.TimeoutExpired:
-        output = 'ТАЙМАУТ: тесты выполняются дольше 5 минут.\n'
-        returncode = -1
-    except Exception as e:
-        output = f'ОШИБКА запуска: {e}\n'
-        returncode = -1
+        env = os.environ.copy()
+        env['PYTHONIOENCODING'] = 'utf-8'
+        env['PYTHONUTF8'] = '1'
+
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=project_root,
+                capture_output=True,
+                text=True,
+                encoding='utf-8',
+                errors='replace',
+                timeout=300,
+                env=env
+            )
+            output = (proc.stdout or '') + (proc.stderr or '')
+            returncode = proc.returncode
+        except subprocess.TimeoutExpired:
+            output = 'ТАЙМАУТ: тесты выполняются дольше 5 минут.\n'
+            returncode = -1
+        except Exception as e:
+            output = f'ОШИБКА запуска: {e}\n'
+            returncode = -1
 
     gui.root.after(0, _show_test_result, gui, output, returncode)
 

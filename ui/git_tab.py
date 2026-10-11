@@ -15,6 +15,9 @@
 Кнопка «Архив» — отдельная группа. Вызывает core.archive_flow.
 run_archive_flow в отдельном потоке: создаёт delta-архив,
 копирует в облако (если включено), пишет в журнал при неудаче.
+
+Долгие операции помечаются agent.busy_context(...) — таймер
+архивации не дёргает, пока идёт другая работа.
 """
 
 import tkinter as tk
@@ -97,8 +100,6 @@ def build_git_tab(gui):
     log_n_combo.pack(side=tk.LEFT)
 
     # ==================== Разделитель и группа «Архив» ====================
-    # Тонкая вертикальная полоса визуально отделяет группу архивации
-    # от группы git-просмотра.
     sep = tk.Frame(ctrl_frame, bg='#95a5a6', width=2, height=30)
     sep.pack(side=tk.LEFT, padx=(20, 5))
     sep.pack_propagate(False)
@@ -201,7 +202,6 @@ def build_git_tab(gui):
     row2 = tk.Frame(commit_outer, bg='#34495e')
     row2.pack(fill=tk.X, padx=10, pady=(2, 8))
 
-    # Индикатор раскладки (● ENG/РУС)
     attach_layout_indicator(row2, gui, bg='#34495e')
 
     tk.Label(
@@ -233,7 +233,6 @@ def build_git_tab(gui):
     )
     commit_body_counter.pack(side=tk.LEFT)
 
-    # Кнопка «✨ Сгенерировать» — заполняет поля через Ollama
     generate_btn = tk.Button(
         row2,
         text='✨ Сгенерировать',
@@ -351,7 +350,6 @@ def build_git_tab(gui):
         cursor='hand2'
     ).pack(side=tk.BOTTOM, fill=tk.X)
 
-    # Теги
     output.tag_config('ok', foreground='#2ecc71')
     output.tag_config('fail', foreground='#e74c3c')
     output.tag_config('info', foreground='#3498db')
@@ -366,7 +364,6 @@ def build_git_tab(gui):
     output.insert(tk.END, '«Архив» — создать delta-архив изменённых файлов, копировать в облако (см. Настройки).\n\n', 'dim')
     output.config(state=tk.DISABLED)
 
-    # Сохраняем ссылки на виджеты в gui
     gui.git_output = output
     gui.git_status = status
     gui.git_log_n_var = log_n_var
@@ -380,7 +377,6 @@ def build_git_tab(gui):
     gui.git_generate_btn = generate_btn
     gui.git_archive_btn = archive_btn
 
-    # Контекстное меню и горячие клавиши
     attach_context_menu(
         output,
         gui.root,
@@ -407,7 +403,11 @@ def _clear_git_output(gui):
 
 
 def _run_git_op(gui, command, argument=''):
-    """Выполнить git-команду через agent.execute в отдельном потоке."""
+    """Выполнить git-команду через agent.execute в отдельном потоке.
+
+    Помечается agent.busy_context('git') — таймер архивации
+    не дёргает, пока идёт git-операция.
+    """
     import threading
 
     start_spinner(gui.git_status, 'Выполняется', color='#f39c12')
@@ -420,11 +420,12 @@ def _run_git_op(gui, command, argument=''):
     out.config(state=tk.DISABLED)
 
     def worker():
-        full_cmd = command + (' ' + argument if argument else '')
-        try:
-            result = gui.agent.execute(full_cmd)
-        except Exception as e:
-            result = f'ОШИБКА: {e}'
+        with gui.agent.busy_context('git'):
+            full_cmd = command + (' ' + argument if argument else '')
+            try:
+                result = gui.agent.execute(full_cmd)
+            except Exception as e:
+                result = f'ОШИБКА: {e}'
         gui.root.after(0, _show_git_result, gui, result)
 
     threading.Thread(target=worker, daemon=True).start()
@@ -457,17 +458,14 @@ def _do_archive(gui):
     - run_archive_flow → диск, потом облако (если включено), журнал.
     - При ok=True обновляем last_archive_time в settings.json.
     - messagebox только при провале; успех — в выводе и статусе.
+
+    Помечается agent.busy_context('архив') — таймер не дёргает.
     """
     import threading
-    import time
-    from tkinter import messagebox
-
-    from core import settings as app_settings
     from core.files import get_changed_files
     from core.archive import ArchiveReason
     from core.archive_flow import run_archive_flow
 
-    # Блокируем кнопку, показываем спиннер
     gui.git_archive_btn.config(state=tk.DISABLED, text='⏳ Архив...')
     start_spinner(gui.git_status, 'Архив', color='#27ae60')
 
@@ -482,26 +480,27 @@ def _do_archive(gui):
     settings_snapshot = dict(gui.settings_data)
 
     def worker():
-        try:
-            files = get_changed_files(project_root)
-        except Exception as e:
-            gui.root.after(0, _on_archive_error, gui, f'git status: {e}', None)
-            return
+        with gui.agent.busy_context('архив'):
+            try:
+                files = get_changed_files(project_root)
+            except Exception as e:
+                gui.root.after(0, _on_archive_error, gui, f'git status: {e}', None)
+                return
 
-        if not files:
-            gui.root.after(0, _on_archive_empty, gui)
-            return
+            if not files:
+                gui.root.after(0, _on_archive_empty, gui)
+                return
 
-        try:
-            result = run_archive_flow(
-                project_root,
-                files,
-                ArchiveReason.MANUAL,
-                settings_snapshot,
-            )
-        except Exception as e:
-            gui.root.after(0, _on_archive_error, gui, f'flow: {e}', None)
-            return
+            try:
+                result = run_archive_flow(
+                    project_root,
+                    files,
+                    ArchiveReason.MANUAL,
+                    settings_snapshot,
+                )
+            except Exception as e:
+                gui.root.after(0, _on_archive_error, gui, f'flow: {e}', None)
+                return
 
         gui.root.after(0, _on_archive_done, gui, result, files)
 
@@ -573,7 +572,6 @@ def _on_archive_done(gui, result, files):
         out.see(tk.END)
         out.config(state=tk.DISABLED)
 
-        # Обновляем last_archive_time
         try:
             gui.settings_data['last_archive_time'] = time.time()
             app_settings.save_settings(gui.settings_data)
@@ -605,7 +603,6 @@ def _on_archive_done(gui, result, files):
         out.see(tk.END)
         out.config(state=tk.DISABLED)
 
-        # Локальный архив есть — обновляем last_archive_time
         try:
             gui.settings_data['last_archive_time'] = time.time()
             app_settings.save_settings(gui.settings_data)
@@ -620,8 +617,6 @@ def _on_archive_done(gui, result, files):
         messagebox.showwarning('Облако недоступно', msg)
 
     else:
-        # stage == 'empty' — теоретически сюда не попадём (проверено выше),
-        # но на всякий случай.
         out.insert(tk.END, 'Изменений нет.\n', 'dim')
         out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
         out.see(tk.END)
@@ -637,7 +632,11 @@ def _on_archive_done(gui, result, files):
 # ===========================================================================
 
 def _generate_commit(gui):
-    """Сгенерировать CC-коммит через Ollama по текущему git diff."""
+    """Сгенерировать CC-коммит через Ollama по текущему git diff.
+
+    Помечается agent.busy_context('ollama') — таймер архивации
+    не дёргает, пока идёт запрос к модели.
+    """
     import threading
     from core import git_ops, ollama_client, commit_helper
 
@@ -652,37 +651,38 @@ def _generate_commit(gui):
     out.config(state=tk.DISABLED)
 
     def worker():
-        try:
-            diff_result = git_ops.git_diff(cwd=gui.agent.cwd)
-        except Exception as e:
-            gui.root.after(0, _show_generate_error, gui, f'Ошибка git diff: {e}')
-            return
+        with gui.agent.busy_context('ollama'):
+            try:
+                diff_result = git_ops.git_diff(cwd=gui.agent.cwd)
+            except Exception as e:
+                gui.root.after(0, _show_generate_error, gui, f'Ошибка git diff: {e}')
+                return
 
-        if not diff_result.get('success'):
-            gui.root.after(0, _show_generate_error, gui,
-                           f"Ошибка git diff: {diff_result.get('stderr', '')}")
-            return
+            if not diff_result.get('success'):
+                gui.root.after(0, _show_generate_error, gui,
+                               f"Ошибка git diff: {diff_result.get('stderr', '')}")
+                return
 
-        diff_text = (diff_result.get('stdout') or '').strip()
-        if not diff_text:
-            gui.root.after(0, _show_generate_error, gui, 'Изменений нет — нечего коммитить')
-            return
+            diff_text = (diff_result.get('stdout') or '').strip()
+            if not diff_text:
+                gui.root.after(0, _show_generate_error, gui, 'Изменений нет — нечего коммитить')
+                return
 
-        try:
-            raw = ollama_client.generate_commit_proposal(diff_text)
-        except Exception as e:
-            gui.root.after(0, _show_generate_error, gui, f'Ошибка Ollama: {e}')
-            return
+            try:
+                raw = ollama_client.generate_commit_proposal(diff_text)
+            except Exception as e:
+                gui.root.after(0, _show_generate_error, gui, f'Ошибка Ollama: {e}')
+                return
 
-        if raw is None:
-            gui.root.after(0, _show_generate_error, gui, 'Ollama не ответила')
-            return
+            if raw is None:
+                gui.root.after(0, _show_generate_error, gui, 'Ollama не ответила')
+                return
 
-        try:
-            parsed = commit_helper.parse_commit_proposal(raw)
-        except Exception as e:
-            gui.root.after(0, _show_generate_error, gui, f'Ошибка парсинга: {e}')
-            return
+            try:
+                parsed = commit_helper.parse_commit_proposal(raw)
+            except Exception as e:
+                gui.root.after(0, _show_generate_error, gui, f'Ошибка парсинга: {e}')
+                return
 
         gui.root.after(0, _apply_generated_commit, gui, parsed)
 
@@ -760,22 +760,23 @@ def _do_commit(gui):
     Если в настройках включено «Подтверждать перед коммитом» —
     показывает диалог с чек-боксами выбора файлов.
     Иначе — коммитит все изменения (git add -A).
+
+    Помечается agent.busy_context('коммит') — таймер не дёргает.
+    Модальный диалог выбора файлов выполняется ДО busy_context
+    (главный поток занят диалогом, root.after не тикает).
     """
     import threading
     from tkinter import messagebox
 
-    # Собираем CC
     cc_message = _build_cc_message(gui)
     if cc_message is None:
         messagebox.showwarning('Предупреждение', 'Введите заголовок коммита')
         return
 
-    # Проверяем настройку — нужно ли подтверждение
-    files = None  # None = git add -A
+    files = None
     if gui.settings_data.get('confirm_before_commit', False):
         files = _ask_files_for_commit(gui)
         if files is None:
-            # Пользователь отменил
             gui.status_bar.config(text='Коммит отменён')
             return
         if not files:
@@ -785,7 +786,6 @@ def _do_commit(gui):
             )
             return
 
-    # Блокируем кнопки
     gui.git_commit_btn.config(state=tk.DISABLED, text='⏳ Коммит...')
     gui.git_generate_btn.config(state=tk.DISABLED)
     start_spinner(gui.git_status, 'Коммит', color='#27ae60')
@@ -803,27 +803,27 @@ def _do_commit(gui):
     out.insert(tk.END, '-' * 50 + '\n', 'dim')
     out.config(state=tk.DISABLED)
 
-    # Разбор CC на заголовок и тело
     lines = cc_message.split('\n', 1)
     header = lines[0]
     body = lines[1].strip() if len(lines) > 1 else ''
 
     def worker():
-        from core import git_ops
-        try:
-            result = git_ops.git_commit(
-                header,
-                body=body,
-                files=files,
-                cwd=gui.agent.cwd,
-            )
-        except Exception as e:
-            result = {
-                'success': False,
-                'stdout': '',
-                'stderr': f'ОШИБКА: {e}',
-                'returncode': -1,
-            }
+        with gui.agent.busy_context('коммит'):
+            from core import git_ops
+            try:
+                result = git_ops.git_commit(
+                    header,
+                    body=body,
+                    files=files,
+                    cwd=gui.agent.cwd,
+                )
+            except Exception as e:
+                result = {
+                    'success': False,
+                    'stdout': '',
+                    'stderr': f'ОШИБКА: {e}',
+                    'returncode': -1,
+                }
         gui.root.after(0, _on_commit_result, gui, result)
 
     threading.Thread(target=worker, daemon=True).start()
@@ -849,7 +849,6 @@ def _on_commit_result(gui, result):
 
     if result.get('success'):
         stop_spinner(gui.git_status, text='Готов', color='#2ecc71')
-        # Очищаем поля
         gui.git_commit_subject_var.set('')
         gui.git_commit_scope_var.set('')
         gui.git_commit_body_text.delete('1.0', tk.END)
@@ -857,7 +856,6 @@ def _on_commit_result(gui, result):
     else:
         stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
 
-    # Разблокируем кнопки
     gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
     gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
 
@@ -876,7 +874,6 @@ def _ask_files_for_commit(gui):
     from core import git_ops
     from tkinter import messagebox
 
-    # Получить список изменённых файлов
     status_result = git_ops.run_command(['git', 'status', '--porcelain'], cwd=gui.agent.cwd)
     if not status_result.get('success'):
         messagebox.showerror('Ошибка', 'Не удалось получить список файлов')
@@ -893,7 +890,6 @@ def _ask_files_for_commit(gui):
         messagebox.showinfo('Информация', 'Нет изменений для коммита')
         return None
 
-    # Создать диалог
     dialog = tk.Toplevel(gui.root)
     dialog.title('Подтверждение коммита')
     dialog.geometry('600x400')
@@ -908,7 +904,6 @@ def _ask_files_for_commit(gui):
         bg='#ecf0f1',
     ).pack(anchor='w', padx=10, pady=(10, 5))
 
-    # Область со списком чек-боксов
     scroll_frame = tk.Frame(dialog, bg='#ecf0f1')
     scroll_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
 
@@ -927,7 +922,6 @@ def _ask_files_for_commit(gui):
     canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
     scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
 
-    # Чек-боксы: имя слева, галочка справа
     vars_list = []
     for path in files:
         row = tk.Frame(inner, bg='#ecf0f1')
@@ -951,7 +945,6 @@ def _ask_files_for_commit(gui):
 
         vars_list.append((path, var))
 
-    # Кнопки
     btn_frame = tk.Frame(dialog, bg='#ecf0f1')
     btn_frame.pack(fill=tk.X, padx=10, pady=10)
 
