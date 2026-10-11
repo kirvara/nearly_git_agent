@@ -15,10 +15,12 @@
 """
 
 import tkinter as tk
+from pathlib import Path
 from tkinter import ttk, messagebox, filedialog
 
 from ui.layout import get_keyboard_layout, attach_layout_indicator
 from core import settings as app_settings
+from core import journal as app_journal
 
 
 class NearlyGitAgentGUI:
@@ -34,6 +36,10 @@ class NearlyGitAgentGUI:
         """
         self.root = root
         self.agent = agent
+
+        # Корень проекта — из agent.cwd (единый источник правды).
+        # Используется для доступа к журналу архивации.
+        self.project_root = Path(self.agent.cwd) if self.agent.cwd else Path.cwd()
 
         self.root.title('NearlyGitAgent v0.2')
         self.root.geometry('1200x800')
@@ -87,6 +93,10 @@ class NearlyGitAgentGUI:
                 'Восстановлены настройки по умолчанию.'
             )
 
+        # Проверка незакрытых неудач архивации — после отрисовки окна,
+        # чтобы модальный диалог не блокировал старт.
+        self.root.after(300, self._check_pending_archives)
+
     def notify(self, message, kind='info'):
         """Показать уведомление в соответствии с настройками.
 
@@ -109,6 +119,27 @@ class NearlyGitAgentGUI:
                 messagebox.showwarning('Внимание', message)
             else:
                 messagebox.showinfo('Информация', message)
+
+    def _check_pending_archives(self):
+        """Проверить незакрытые неудачи архивации при старте GUI.
+
+        Вызывается отложенно из __init__ (root.after), чтобы окно
+        успело отрисоваться. Если незакрытых неудач нет — тишина.
+        Иначе — уведомление (по настройкам notify_*).
+        """
+        try:
+            pending = app_journal.pending_entries(self.project_root)
+        except Exception as e:
+            # Журнал битый / нет прав — не роняем GUI
+            self.notify(f'Не удалось прочитать журнал архивации: {e}',
+                        kind='error')
+            return
+
+        if not pending:
+            return
+
+        msg = app_journal.format_pending_message(pending)
+        self.notify(msg, kind='warning')
 
     def create_menu(self):
         """Создать главное меню."""
