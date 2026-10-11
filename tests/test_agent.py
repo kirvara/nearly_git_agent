@@ -249,5 +249,116 @@ class TestAgent(unittest.TestCase):
         self.assertIn('Изменения в ui/gui.py', result)
 
 
+class TestBusyContext(unittest.TestCase):
+    """Тесты флага занятости agent.busy / busy_context."""
+
+    def setUp(self):
+        self.agent = Agent()
+
+    # -- Начальное состояние ------------------------------------------
+
+    def test_initially_not_busy(self):
+        """Свежий агент не занят."""
+        self.assertFalse(self.agent.busy)
+
+    def test_initially_empty_labels(self):
+        """Список меток пуст."""
+        self.assertEqual(self.agent.busy_labels, [])
+
+    # -- Один контекст -------------------------------------------------
+
+    def test_busy_inside_context(self):
+        """Внутри busy_context — busy=True."""
+        with self.agent.busy_context('тест'):
+            self.assertTrue(self.agent.busy)
+
+    def test_not_busy_after_context(self):
+        """После выхода — busy=False."""
+        with self.agent.busy_context('тест'):
+            pass
+        self.assertFalse(self.agent.busy)
+
+    def test_label_added_and_removed(self):
+        """Метка появляется внутри, исчезает после."""
+        with self.agent.busy_context('архив'):
+            self.assertEqual(self.agent.busy_labels, ['архив'])
+        self.assertEqual(self.agent.busy_labels, [])
+
+    # -- Вложенность ---------------------------------------------------
+
+    def test_nested_contexts(self):
+        """Вложенные контексты: busy=True до выхода из внешнего."""
+        with self.agent.busy_context('внешний'):
+            with self.agent.busy_context('внутренний'):
+                self.assertTrue(self.agent.busy)
+            # вышли из внутреннего — внешний ещё жив
+            self.assertTrue(self.agent.busy)
+            self.assertEqual(self.agent.busy_labels, ['внешний'])
+        self.assertFalse(self.agent.busy)
+
+    def test_two_labels_inside_nested(self):
+        """Обе метки видны, пока оба контекста активны."""
+        with self.agent.busy_context('архив'):
+            with self.agent.busy_context('генерация'):
+                labels = self.agent.busy_labels
+                self.assertIn('архив', labels)
+                self.assertIn('генерация', labels)
+
+    # -- Исключения ----------------------------------------------------
+
+    def test_exception_resets_busy(self):
+        """Исключение внутри контекста — busy всё равно сбрасывается."""
+        try:
+            with self.agent.busy_context('тест'):
+                raise RuntimeError('boom')
+        except RuntimeError:
+            pass
+        self.assertFalse(self.agent.busy)
+
+    def test_exception_in_nested_resets_only_inner(self):
+        """Исключение во вложенном — внешний контекст жив."""
+        with self.agent.busy_context('внешний'):
+            try:
+                with self.agent.busy_context('внутренний'):
+                    raise RuntimeError('boom')
+            except RuntimeError:
+                pass
+            self.assertTrue(self.agent.busy)
+            self.assertEqual(self.agent.busy_labels, ['внешний'])
+        self.assertFalse(self.agent.busy)
+
+    # -- Возврат управления --------------------------------------------
+
+    def test_context_yields_control(self):
+        """Внутри контекста можно работать; результат доступен снаружи."""
+        result = None
+        with self.agent.busy_context('работа'):
+            result = 42
+        self.assertEqual(result, 42)
+
+    # -- Независимость от running --------------------------------------
+
+    def test_busy_independent_of_running(self):
+        """busy и running — независимые атрибуты."""
+        self.assertTrue(self.agent.running)
+        self.assertFalse(self.agent.busy)
+        with self.agent.busy_context('тест'):
+            self.assertTrue(self.agent.running)
+            self.assertTrue(self.agent.busy)
+        self.assertTrue(self.agent.running)
+        self.assertFalse(self.agent.busy)
+
+    # -- Копия меток ---------------------------------------------------
+
+    def test_busy_labels_returns_copy(self):
+        """busy_labels — копия, изменение не влияет на агента."""
+        with self.agent.busy_context('архив'):
+            labels = self.agent.busy_labels
+            labels.append('мусор')
+            # внутри всё ещё одна метка
+            self.assertEqual(self.agent.busy_labels, ['архив'])
+        self.assertEqual(self.agent.busy_labels, [])
+
+
 if __name__ == '__main__':
     unittest.main()

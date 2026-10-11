@@ -8,9 +8,16 @@
 - ollama_client — запросы к модели
 - git_ops — git-операции
 - commit_helper — разбор ответа модели на поля коммита
+
+Флаг занятости (busy):
+- agent.busy_context(label) — контекстный менеджер для долгих операций.
+- Счётчик, а не bool: операции могут пересекаться (архивация + генерация).
+- agent.busy (property) — True, если хоть одна операция идёт.
+- Используется таймером архивации: не дёргать, пока идёт другая работа.
 """
 
 import subprocess
+from contextlib import contextmanager
 
 from core import file_ops
 from core import shell_ops
@@ -31,6 +38,54 @@ class Agent:
         """
         self.cwd = cwd
         self.running = True
+
+        # Счётчик активных долгих операций.
+        # busy = (счётчик > 0). Счётчик, а не bool — операции могут
+        # пересекаться (архивация + генерация коммита в потоках).
+        self._busy_count = 0
+        # Метки активных операций — для отладки и UI (что идёт сейчас).
+        self._busy_labels = []
+
+    # -- Занятость ---------------------------------------------------------
+
+    @property
+    def busy(self):
+        """True, если идёт хоть одна долгая операция."""
+        return self._busy_count > 0
+
+    @property
+    def busy_labels(self):
+        """Список меток активных операций (копия)."""
+        return list(self._busy_labels)
+
+    @contextmanager
+    def busy_context(self, label='операция'):
+        """Контекстный менеджер: пометить операцию как активную.
+
+        Использование:
+            with agent.busy_context('архив'):
+                ...  # долгая работа
+
+        Счётчик увеличивается при входе, уменьшается при выходе.
+        Исключение внутри не ломает учёт — finally срабатывает.
+
+        Вложенность корректна: busy остаётся True, пока хоть один
+        контекст не закрыт.
+        """
+        self._busy_count += 1
+        self._busy_labels.append(label)
+        try:
+            yield
+        finally:
+            self._busy_count -= 1
+            # Удаляем метку (по значению — если одна и та же метка
+            # входит дважды, remove уберёт первую; для учёта это неважно).
+            try:
+                self._busy_labels.remove(label)
+            except ValueError:
+                pass
+
+    # -- Маршрутизация команд ---------------------------------------------
 
     def execute(self, user_input):
         """
