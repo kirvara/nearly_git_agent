@@ -13,11 +13,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.journal import (  # noqa: E402
     ARCHIVES_DIRNAME,
+    ERROR_LABELS,
     JOURNAL_FILENAME,
+    JOURNAL_LOG_FILENAME,
     JournalEntry,
     append_failure,
     clear_journal,
+    format_pending_message,
     load_journal,
+    log_failure,
     mark_resolved,
     pending_entries,
     remove_entry,
@@ -38,6 +42,12 @@ class TestJournalPath(unittest.TestCase):
         p = _journal_path(self.root)
         self.assertEqual(p.parent.name, ARCHIVES_DIRNAME)
         self.assertEqual(p.name, JOURNAL_FILENAME)
+
+    def test_log_path_location(self):
+        from core.journal import _journal_log_path
+        p = _journal_log_path(self.root)
+        self.assertEqual(p.parent.name, ARCHIVES_DIRNAME)
+        self.assertEqual(p.name, JOURNAL_LOG_FILENAME)
 
 
 class TestLoadSave(unittest.TestCase):
@@ -332,6 +342,24 @@ class TestClearJournal(unittest.TestCase):
         clear_journal(self.root)  # не должно упасть
         self.assertEqual(load_journal(self.root), [])
 
+    def test_clear_does_not_touch_log(self):
+        """clear_journal не трогает .journal.log."""
+        save_journal(self.root, [
+            JournalEntry(started_at="2026-10-10T10:00:00",
+                         reason="manual", files=[])
+        ])
+        log_failure(self.root, JournalEntry(
+            started_at="2026-10-10T10:00:00",
+            reason="manual", files=[],
+        ))
+        d = self.root / ARCHIVES_DIRNAME
+        self.assertTrue((d / JOURNAL_LOG_FILENAME).is_file())
+
+        clear_journal(self.root)
+
+        self.assertFalse((d / JOURNAL_FILENAME).is_file())
+        self.assertTrue((d / JOURNAL_LOG_FILENAME).is_file())
+
 
 class TestPendingEntries(unittest.TestCase):
     def setUp(self):
@@ -384,6 +412,235 @@ class TestPendingEntries(unittest.TestCase):
             ),
         ])
         self.assertEqual(pending_entries(self.root), [])
+
+
+class TestFormatPendingMessage(unittest.TestCase):
+    """Тесты format_pending_message — чистой функции для GUI.
+
+    Контракт: показываем ТОЛЬКО последнюю (свежую) неудачу,
+    остальные — счётчиком. Причины — человекочитаемые.
+    """
+
+    def _entry(
+        self,
+        started_at="2026-10-10T18:37:00",
+        reason="manual",
+        pc_error=None,
+        pc_message=None,
+        cloud_attempted=False,
+        cloud_ok=None,
+        cloud_error=None,
+        cloud_message=None,
+    ):
+        return JournalEntry(
+            started_at=started_at,
+            reason=reason,
+            files=[],
+            pc_ok=(pc_error is None),
+            pc_error=pc_error,
+            pc_message=pc_message,
+            cloud_attempted=cloud_attempted,
+            cloud_ok=cloud_ok,
+            cloud_error=cloud_error,
+            cloud_message=cloud_message,
+            completed=False,
+            resolved=False,
+        )
+
+    def test_empty_returns_empty_string(self):
+        self.assertEqual(format_pending_message([]), '')
+
+    def test_single_entry_pc_error(self):
+        """Одна запись, упал ПК: человекочитаемая причина + лог."""
+        e = self._entry(
+            started_at="2026-10-11T06:19:00",
+            reason="manual",
+            pc_error="empty_files",
+            pc_message="no changes",
+        )
+        msg = format_pending_message([e])
+
+        self.assertIn('11.10 06:19', msg)
+        self.assertIn('вручную', msg)
+        # Человекочитаемая причина, а не код
+        self.assertIn('нечего архивировать', msg)
+        self.assertNotIn('empty_files', msg)
+        # Сырой message НЕ в сообщении
+        self.assertNotIn('no changes', msg)
+        # Путь к логу
+        self.assertIn('.journal.log', msg)
+        # Нет счётчика — запись одна
+        self.assertNotIn('Ещё', msg)
+
+    def test_single_entry_cloud_error(self):
+        """ПК ок, облако упало: другая формулировка."""
+        e = self._entry(
+            pc_error=None,                # pc_ok=True
+            cloud_attempted=True,
+            cloud_ok=False,
+            cloud_error="cloud_dir_missing",
+            cloud_message="C:\\... not found",
+        )
+        msg = format_pending_message([e])
+
+        self.assertIn('Архив создан на ПК', msg)
+        self.assertIn('папка облака не найдена', msg)
+        self.assertNotIn('cloud_dir_missing', msg)
+        self.assertNotIn('not found', msg)
+
+    def test_unknown_error_code_shown_as_is(self):
+        """Незнакомая категория не переводится — fallback."""
+        e = self._entry(pc_error="weird_code")
+        msg = format_pending_message([e])
+        self.assertIn('weird_code', msg)
+
+    def test_none_error_code_uses_unknown_label(self):
+        """pc_error=None при pc_ok=False → 'неизвестная ошибка'."""
+        e = self._entry(pc_error=None)
+        # форсим pc_ok=False
+        e.pc_ok = False
+        e.pc_error = None
+        msg = format_pending_message([e])
+        self.assertIn(ERROR_LABELS['unknown'], msg)
+
+    def test_many_entries_shows_last_and_counter(self):
+        """5 записей → показана последняя (свежая), счётчик '4'."""
+        entries = [
+            self._entry(
+                started_at=f"2026-10-10T1{i}:00:00",
+                pc_error="os_error",
+            )
+            for i in range(5)
+        ]
+        msg = format_pending_message(entries)
+
+        # Показана свежая (14:00)
+        self.assertIn('10.10 14:00', msg)
+        # Старые НЕ показаны
+        self.assertNotIn('10.10 10:00', msg)
+        self.assertNotIn('10.10 11:00', msg)
+        self.assertNotIn('10.10 12:00', msg)
+        self.assertNotIn('10.10 13:00', msg)
+        # Счётчик остальных
+        self.assertIn('Ещё 4', msg)
+
+    def test_two_entries_counter_one(self):
+        """2 записи → счётчик '1'."""
+        entries = [
+            self._entry(started_at="2026-10-10T10:00:00", pc_error="os_error"),
+            self._entry(started_at="2026-10-10T11:00:00", pc_error="os_error"),
+        ]
+        msg = format_pending_message(entries)
+        self.assertIn('Ещё 1', msg)
+
+    def test_reason_labels_ru(self):
+        """reason переводится: manual/timer/close."""
+        cases = [
+            ('manual', 'вручную'),
+            ('timer', 'по таймеру'),
+            ('close', 'при закрытии'),
+        ]
+        for raw, label in cases:
+            with self.subTest(reason=raw):
+                e = self._entry(reason=raw, pc_error="os_error")
+                msg = format_pending_message([e])
+                self.assertIn(f', {label})', msg)
+
+    def test_unknown_reason_shown_as_is(self):
+        e = self._entry(reason="weird_reason", pc_error="os_error")
+        msg = format_pending_message([e])
+        self.assertIn(', weird_reason)', msg)
+
+    def test_bad_iso_falls_back_to_raw(self):
+        """Битый ISO не роняет функцию — показывается как есть."""
+        e = self._entry(started_at="not-a-date", pc_error="os_error")
+        msg = format_pending_message([e])
+        self.assertIn('not-a-date', msg)
+
+    def test_log_path_in_message(self):
+        """В сообщении есть относительный путь к логу."""
+        e = self._entry(pc_error="os_error")
+        msg = format_pending_message([e])
+        self.assertIn(f'{ARCHIVES_DIRNAME}/{JOURNAL_LOG_FILENAME}', msg)
+
+
+class TestLogFailure(unittest.TestCase):
+    """Тесты log_failure — запись подробностей в .journal.log."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _log_path(self):
+        return self.root / ARCHIVES_DIRNAME / JOURNAL_LOG_FILENAME
+
+    def _entry(self, started_at="2026-10-10T18:37:00"):
+        return JournalEntry(
+            started_at=started_at,
+            reason="manual",
+            files=[{"rel_path": "a.py", "status": "M"}],
+            pc_ok=False,
+            pc_error="os_error",
+            pc_message="[Errno 13] Permission denied",
+            completed=False,
+        )
+
+    def test_creates_log_file(self):
+        self.assertFalse(self._log_path().exists())
+        log_failure(self.root, self._entry())
+        self.assertTrue(self._log_path().is_file())
+
+    def test_log_contains_raw_details(self):
+        """Лог содержит машиночитаемые коды и сырые message."""
+        log_failure(self.root, self._entry())
+        text = self._log_path().read_text(encoding="utf-8")
+
+        self.assertIn('os_error', text)
+        self.assertIn('Permission denied', text)
+        self.assertIn('a.py', text)
+        self.assertIn('started_at: 2026-10-10T18:37:00', text)
+        self.assertIn('reason: manual', text)
+
+    def test_appends_two_entries(self):
+        """Два вызова — две записи в файле (append, не перезапись)."""
+        log_failure(self.root, self._entry("2026-10-10T10:00:00"))
+        log_failure(self.root, self._entry("2026-10-10T11:00:00"))
+        text = self._log_path().read_text(encoding="utf-8")
+
+        self.assertIn('2026-10-10T10:00:00', text)
+        self.assertIn('2026-10-10T11:00:00', text)
+
+    def test_cloud_fields_in_log(self):
+        """Если облако упало — его поля тоже в логе."""
+        e = self._entry()
+        e.cloud_attempted = True
+        e.cloud_ok = False
+        e.cloud_error = "cloud_dir_missing"
+        e.cloud_message = "no such dir"
+        log_failure(self.root, e)
+
+        text = self._log_path().read_text(encoding="utf-8")
+        self.assertIn('cloud_error: cloud_dir_missing', text)
+        self.assertIn('cloud_message: no such dir', text)
+
+    def test_does_not_crash_on_bad_path(self):
+        """Недоступный путь — не роняет функцию."""
+        # 'root' = файл, а не папка → mkdir родителя упадёт
+        bad_root = self.root / "file.txt"
+        bad_root.write_text("x", encoding="utf-8")
+        # Не должно бросить
+        log_failure(bad_root, self._entry())
+
+    def test_no_files_detail_section_when_empty(self):
+        """Если files пуст — секция 'files detail:' не пишется."""
+        e = self._entry()
+        e.files = []
+        log_failure(self.root, e)
+        text = self._log_path().read_text(encoding="utf-8")
+        self.assertNotIn('files detail:', text)
 
 
 if __name__ == "__main__":

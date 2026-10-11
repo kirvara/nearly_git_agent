@@ -20,6 +20,9 @@ resolved=True с временем resolved_at. Сами записи не уда
 - Лимит записей задаётся снаружи (journal_max_entries в настройках).
 - Запись удаляется по уникальному ключу started_at.
 - mark_resolved закрывает ВСЕ незакрытые записи одним успехом.
+- format_pending_message — чистая функция для GUI (тестируется без Tk).
+- log_failure — отдельный текстовый лог с подробностями (пишется
+  из archive_flow при неудаче, независимо от journal_max_entries).
 """
 
 from __future__ import annotations
@@ -27,11 +30,32 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 
 JOURNAL_FILENAME = ".journal.json"
+JOURNAL_LOG_FILENAME = ".journal.log"
 ARCHIVES_DIRNAME = "archives"
+
+# Человекочитаемые названия причин (для GUI)
+REASON_LABELS = {
+    'manual': 'вручную',
+    'timer': 'по таймеру',
+    'close': 'при закрытии',
+}
+
+# Человекочитаемые названия категорий ошибок (для GUI).
+# Машиночитаемые коды (pc_error, cloud_error) пользователю не
+# показываем — только перевод. Если категории нет в словаре,
+# показывается как есть (fallback).
+ERROR_LABELS = {
+    'empty_files': 'нечего архивировать (нет изменений)',
+    'os_error': 'ошибка файловой системы',
+    'source_missing': 'исходный файл не найден',
+    'cloud_dir_missing': 'папка облака не найдена',
+    'unknown': 'неизвестная ошибка',
+}
 
 
 @dataclass
@@ -59,6 +83,11 @@ class JournalEntry:
 def _journal_path(project_root: str | os.PathLike) -> Path:
     """Путь к файлу журнала."""
     return Path(project_root).resolve() / ARCHIVES_DIRNAME / JOURNAL_FILENAME
+
+
+def _journal_log_path(project_root: str | os.PathLike) -> Path:
+    """Путь к текстовому логу подробностей."""
+    return Path(project_root).resolve() / ARCHIVES_DIRNAME / JOURNAL_LOG_FILENAME
 
 
 # ---------------------------------------------------------------------------
@@ -133,6 +162,9 @@ def append_failure(
 
     Обрезаются самые старые записи (в начале списка).
     max_entries <= 0 — запись не сохраняется (журнал выключен).
+
+    ВАЖНО: лог подробностей пишется отдельно — log_failure.
+    Здесь только журнал.
     """
     if max_entries <= 0:
         return
@@ -164,7 +196,10 @@ def remove_entry(
 
 
 def clear_journal(project_root: str | os.PathLike) -> None:
-    """Полностью очистить журнал (удалить файл)."""
+    """Полностью очистить журнал (удалить файл).
+
+    Лог подробностей НЕ трогаем — он живёт своей жизнью.
+    """
     path = _journal_path(project_root)
     try:
         path.unlink()
@@ -202,3 +237,133 @@ def pending_entries(project_root: str | os.PathLike) -> list[JournalEntry]:
         e for e in load_journal(project_root)
         if not e.completed and not e.resolved
     ]
+
+
+# ---------------------------------------------------------------------------
+# Лог подробностей
+# ---------------------------------------------------------------------------
+
+def _format_log_block(entry: JournalEntry) -> str:
+    """Одна неудача — блок текста для .journal.log."""
+    lines = [
+        '=' * 60,
+        f'started_at: {entry.started_at}',
+        f'reason: {entry.reason}',
+        f'files: {len(entry.files)} шт.',
+        f'pc_ok: {entry.pc_ok}',
+    ]
+    if entry.pc_error:
+        lines.append(f'pc_error: {entry.pc_error}')
+    if entry.pc_message:
+        lines.append(f'pc_message: {entry.pc_message}')
+    if entry.cloud_attempted:
+        lines.append(f'cloud_attempted: {entry.cloud_attempted}')
+        lines.append(f'cloud_ok: {entry.cloud_ok}')
+        if entry.cloud_error:
+            lines.append(f'cloud_error: {entry.cloud_error}')
+        if entry.cloud_message:
+            lines.append(f'cloud_message: {entry.cloud_message}')
+    # Файлы (по одному в строке, если есть)
+    if entry.files:
+        lines.append('files detail:')
+        for f in entry.files:
+            rel = f.get('rel_path', '?')
+            status = f.get('status', '?')
+            lines.append(f'  - {rel} [{status}]')
+    lines.append('')
+    return '\n'.join(lines)
+
+
+def log_failure(
+    project_root: str | os.PathLike,
+    entry: JournalEntry,
+) -> None:
+    """Дописать подробности неудачи в .journal.log.
+
+    Вызывается из archive_flow при неудаче — независимо от того,
+    сохранилась ли запись в журнале (journal_max_entries может
+    быть 0). Лог — текстовый, append, читаемый глазами.
+
+    Если записать не удалось (нет прав, нет места) — молча
+    проглатываем: лог не должен ронять архивацию.
+    """
+    path = _journal_log_path(project_root)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write(_format_log_block(entry))
+    except OSError:
+        # Лог — вспомогательный. Молча.
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Форматирование для GUI
+# ---------------------------------------------------------------------------
+
+def _format_started_at(iso: str) -> str:
+    """ISO → 'DD.MM HH:MM'. При ошибке — возвращает исходную строку."""
+    try:
+        dt = datetime.fromisoformat(iso)
+        return dt.strftime('%d.%m %H:%M')
+    except (ValueError, TypeError):
+        return iso
+
+
+def _label_reason(code: str | None) -> str:
+    """Перевод reason в человекочитаемое. Fallback — как есть."""
+    if not code:
+        return 'неизвестно'
+    return REASON_LABELS.get(code, code)
+
+
+def _label_error(code: str | None) -> str:
+    """Перевод категории ошибки. Fallback — как есть."""
+    if not code:
+        return ERROR_LABELS['unknown']
+    return ERROR_LABELS.get(code, code)
+
+
+def format_pending_message(entries: list[JournalEntry]) -> str:
+    """Сформировать текст сообщения о незакрытых неудачах.
+
+    Чистая функция — без Tkinter, тестируется отдельно.
+
+    Контракт: entries непустой (вызывающий проверяет pending_entries).
+    Показывает ТОЛЬКО последнюю (самую свежую) неудачу — она
+    актуальнее всего. Остальные — счётчиком.
+    Подробности (машиночитаемые коды, сырые message ОС) — в лог,
+    в сообщении только человекочитаемая причина и путь к логу.
+    """
+    if not entries:
+        return ''
+
+    total = len(entries)
+    # Свежая — последняя в списке (append в конец)
+    last = entries[-1]
+
+    ts = _format_started_at(last.started_at)
+    reason = _label_reason(last.reason)
+
+    lines = [
+        f'Предыдущая попытка архивации ({ts}, {reason}) не удалась.',
+        '',
+    ]
+
+    # Причина: ПК или облако (или оба)
+    if not last.pc_ok:
+        # Диск не создан — облако не трогали
+        lines.append(f'Причина (ПК): {_label_error(last.pc_error)}.')
+    elif last.cloud_attempted and not last.cloud_ok:
+        # ПК ок, но облако упало
+        lines.append('Архив создан на ПК, но не скопирован в облако.')
+        lines.append(f'Причина (облако): {_label_error(last.cloud_error)}.')
+
+    # Счётчик остальных
+    if total > 1:
+        lines.append(f'Ещё {total - 1} более ранних неудачных попыток не закрыто.')
+
+    lines.append('')
+    lines.append(f'Подробности: {ARCHIVES_DIRNAME}/{JOURNAL_LOG_FILENAME}')
+
+    return '\n'.join(lines)
