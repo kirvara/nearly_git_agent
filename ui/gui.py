@@ -12,8 +12,14 @@
 Горячие клавиши (английская раскладка):
   Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+F, F3, Shift+F3, Escape
 Индикатор раскладки показывает текущий язык ввода (ENG/РУС).
+
+Таймер архивации:
+- Раз в 60 секунд _archive_tick проверяет should_archive.
+- Диалог с тремя кнопками: Сделать / Отложить 15 мин / Больше не спрашивать.
+- agent.busy (из core.agent) — не дёргать, пока идёт другая операция.
 """
 
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog
@@ -40,6 +46,12 @@ class NearlyGitAgentGUI:
         # Корень проекта — из agent.cwd (единый источник правды).
         # Используется для доступа к журналу архивации.
         self.project_root = Path(self.agent.cwd) if self.agent.cwd else Path.cwd()
+
+        # Состояние таймера архивации.
+        # _archive_snooze_until — in-memory: «Отложить» действует
+        # до перезапуска. _archive_timer_id — id текущего after().
+        self._archive_snooze_until = 0.0
+        self._archive_timer_id = None
 
         self.root.title('NearlyGitAgent v0.2')
         self.root.geometry('1200x800')
@@ -97,6 +109,9 @@ class NearlyGitAgentGUI:
         # чтобы модальный диалог не блокировал старт.
         self.root.after(300, self._check_pending_archives)
 
+        # Таймер авто-архивации: первый тик через 60 сек.
+        self._schedule_archive_tick()
+
     def notify(self, message, kind='info'):
         """Показать уведомление в соответствии с настройками.
 
@@ -104,14 +119,12 @@ class NearlyGitAgentGUI:
         - message: текст сообщения
         - kind: 'info' | 'warning' | 'error' (для messagebox)
         """
-        # Статус-бар
         if self.settings_data.get('notify_statusbar', True):
             try:
                 self.status_bar.config(text=message)
             except tk.TclError:
                 pass
 
-        # Всплывающее окно
         if self.settings_data.get('notify_messagebox', True):
             if kind == 'error':
                 messagebox.showerror('Ошибка', message)
@@ -130,7 +143,6 @@ class NearlyGitAgentGUI:
         try:
             pending = app_journal.pending_entries(self.project_root)
         except Exception as e:
-            # Журнал битый / нет прав — не роняем GUI
             self.notify(f'Не удалось прочитать журнал архивации: {e}',
                         kind='error')
             return
@@ -141,17 +153,186 @@ class NearlyGitAgentGUI:
         msg = app_journal.format_pending_message(pending)
         self.notify(msg, kind='warning')
 
+    # ==================== Таймер архивации ====================
+
+    def _schedule_archive_tick(self):
+        """Запланировать следующий тик таймера архивации (60 сек)."""
+        self._archive_timer_id = self.root.after(60_000, self._archive_tick)
+
+    def _archive_tick(self):
+        """Тик таймера: проверить, не пора ли предложить архивацию.
+
+        Порядок проверок:
+        1. Авто-архивация выключена (archive_enabled=False) → молчим.
+        2. Отложено пользователем (_archive_snooze_until) → молчим.
+        3. Идёт другая операция (agent.busy) → молчим.
+        4. should_archive решает.
+        5. Диалог с тремя кнопками.
+        """
+        from datetime import datetime
+        from core.files import get_changed_files
+        from core.archive import should_archive
+
+        try:
+            # 1. Авто-архивация выключена
+            if not self.settings_data.get('archive_enabled', False):
+                self._schedule_archive_tick()
+                return
+
+            # 2. Отложено
+            if time.time() < self._archive_snooze_until:
+                self._schedule_archive_tick()
+                return
+
+            # 3. Идёт другая операция
+            if self.agent.busy:
+                self._schedule_archive_tick()
+                return
+
+            # 4. Пора?
+            files = get_changed_files(self.agent.cwd)
+            reason = should_archive(files, self.settings_data,
+                                    now=datetime.now())
+            if reason is None:
+                self._schedule_archive_tick()
+                return
+
+            # 5. Диалог
+            last_ts = self.settings_data.get('last_archive_time', 0) or 0
+            if last_ts > 0:
+                minutes_since = int((time.time() - last_ts) / 60)
+            else:
+                minutes_since = 0
+
+            answer = self._show_archive_timer_dialog(minutes_since)
+
+            if answer == 'do':
+                from ui.git_tab import _do_archive
+                _do_archive(self)
+            elif answer == 'snooze':
+                self._archive_snooze_until = time.time() + 15 * 60
+            elif answer == 'never':
+                self.settings_data['archive_enabled'] = False
+                try:
+                    app_settings.save_settings(self.settings_data)
+                except Exception:
+                    pass
+
+        except Exception as e:
+            try:
+                self.notify(f'Ошибка таймера архивации: {e}', kind='error')
+            except Exception:
+                pass
+
+        self._schedule_archive_tick()
+
+    def _show_archive_timer_dialog(self, minutes_since):
+        """Диалог таймера: Сделать / Отложить 15 мин / Больше не спрашивать.
+
+        Возвращает: 'do' | 'snooze' | 'never'.
+        Крестик = 'snooze' (закрыл = отложил, не «нет навсегда»).
+        """
+        dialog = tk.Toplevel(self.root)
+        dialog.title('Архивация')
+        dialog.geometry('460x200')
+        dialog.resizable(False, False)
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.configure(bg='#ecf0f1')
+
+        result = {'answer': 'snooze'}
+
+        if minutes_since > 0:
+            question = f'Работа не архивировалась {minutes_since} мин.'
+        else:
+            question = 'Работа ещё не архивировалась.'
+
+        tk.Label(
+            dialog,
+            text=question,
+            font=('Segoe UI', 11),
+            bg='#ecf0f1',
+            fg='#2c3e50',
+        ).pack(pady=(20, 5))
+
+        tk.Label(
+            dialog,
+            text='Создать архив изменений?',
+            font=('Segoe UI', 11, 'bold'),
+            bg='#ecf0f1',
+            fg='#2c3e50',
+        ).pack(pady=(0, 20))
+
+        btn_frame = tk.Frame(dialog, bg='#ecf0f1')
+        btn_frame.pack(pady=10)
+
+        def close(answer):
+            result['answer'] = answer
+            dialog.destroy()
+
+        tk.Button(
+            btn_frame,
+            text='Сделать',
+            command=lambda: close('do'),
+            bg='#27ae60',
+            fg='white',
+            font=('Segoe UI', 10, 'bold'),
+            padx=20, pady=5,
+            bd=0,
+            cursor='hand2',
+            activebackground='#229954',
+            activeforeground='white',
+        ).pack(side=tk.LEFT, padx=5)
+
+        tk.Button(
+            btn_frame,
+            text='Отложить 15 мин',
+            command=lambda: close('snooze'),
+            bg='#3498db',
+            fg='white',
+            font=('Segoe UI', 10),
+            padx=20, pady=5,
+            bd=0,
+            cursor='hand2',
+            activebackground='#2980b9',
+            activeforeground='white',
+        ).pack(side=tk.LEFT, padx=5)
+
+        tk.Button(
+            btn_frame,
+            text='Больше не спрашивать',
+            command=lambda: close('never'),
+            bg='#95a5a6',
+            fg='white',
+            font=('Segoe UI', 10),
+            padx=20, pady=5,
+            bd=0,
+            cursor='hand2',
+            activebackground='#7f8c8d',
+            activeforeground='white',
+        ).pack(side=tk.LEFT, padx=5)
+
+        # Крестик = отложить (не «нет навсегда»)
+        dialog.protocol('WM_DELETE_WINDOW', lambda: close('snooze'))
+
+        # Enter = Сделать (удобно), Escape = Отложить
+        dialog.bind('<Return>', lambda e: close('do'))
+        dialog.bind('<Escape>', lambda e: close('snooze'))
+
+        dialog.wait_window()
+        return result['answer']
+
+    # ==================== Меню ====================
+
     def create_menu(self):
         """Создать главное меню."""
         menubar = tk.Menu(self.root)
         self.root.config(menu=menubar)
 
-        # Файл
         file_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label='Файл', menu=file_menu)
         file_menu.add_command(label='Выход', command=self.on_closing)
 
-        # Правка
         edit_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label='Правка', menu=edit_menu)
         edit_menu.add_command(label='Вырезать', command=self.edit_cut, accelerator='Ctrl+X')
@@ -164,7 +345,6 @@ class NearlyGitAgentGUI:
         edit_menu.add_command(label='Найти далее', command=self.find_next, accelerator='F3')
         edit_menu.add_command(label='Найти ранее', command=self.find_prev, accelerator='Shift+F3')
 
-        # Помощь
         help_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label='Помощь', menu=help_menu)
         help_menu.add_command(label='О программе', command=self.show_about)
@@ -174,30 +354,25 @@ class NearlyGitAgentGUI:
         self.notebook = ttk.Notebook(self.root)
         self.notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
-        # Вкладка 1: Консоль
         self.tab_console = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_console, text='Консоль')
         self.build_console_tab()
 
-        # Вкладка 2: Тесты
         self.tab_tests = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_tests, text='Тесты')
         from ui.tests_tab import build_tests_tab
         build_tests_tab(self)
 
-        # Вкладка 3: Git
         self.tab_git = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_git, text='Git')
         from ui.git_tab import build_git_tab
         build_git_tab(self)
 
-        # Вкладка 4: Файлы
         self.tab_files = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_files, text='Файлы')
         from ui.files_tab import build_files_tab
         build_files_tab(self)
 
-        # Вкладка 5: Настройки
         self.tab_settings = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_settings, text='Настройки')
         from ui.settings_tab import build_settings_tab
@@ -205,15 +380,12 @@ class NearlyGitAgentGUI:
 
     def build_console_tab(self):
         """Построить вкладку 'Консоль'."""
-        # ==================== Панель ввода команды ====================
         input_frame = tk.Frame(self.tab_console, bg='#34495e', height=50)
         input_frame.pack(fill=tk.X)
         input_frame.pack_propagate(False)
 
-        # Индикатор раскладки (● ENG/РУС)
         attach_layout_indicator(input_frame, self)
 
-        # Метка ">"
         tk.Label(
             input_frame,
             text='>',
@@ -222,7 +394,6 @@ class NearlyGitAgentGUI:
             fg='#2ecc71'
         ).pack(side=tk.LEFT, padx=(0, 5))
 
-        # Поле ввода
         self.console_input = tk.Entry(
             input_frame,
             font=('Consolas', 11),
@@ -231,7 +402,6 @@ class NearlyGitAgentGUI:
         )
         self.console_input.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5, pady=10)
 
-        # Привязки поля ввода (англ. раскладка)
         self.console_input.bind('<Return>', lambda e: self.execute_console_command())
         self.console_input.bind('<Button-3>', self.show_input_menu)
         self.console_input.bind('<Control-v>', lambda e: self.paste_to_input())
@@ -239,7 +409,6 @@ class NearlyGitAgentGUI:
         self.console_input.bind('<Control-x>', lambda e: self.cut_from_input())
         self.console_input.bind('<Control-a>', lambda e: self.select_all_input())
 
-        # Кнопка "Выполнить"
         tk.Button(
             input_frame,
             text='Выполнить',
@@ -253,11 +422,9 @@ class NearlyGitAgentGUI:
             activeforeground='white'
         ).pack(side=tk.RIGHT, padx=10)
 
-        # ==================== Контейнер вывода ====================
         output_container = tk.Frame(self.tab_console, bg='#2c3e50')
         output_container.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
 
-        # ==================== Панель поиска (скрыта) ====================
         self.find_frame = tk.Frame(output_container, bg='#34495e', height=40)
         self.find_frame.pack_propagate(False)
 
@@ -312,11 +479,9 @@ class NearlyGitAgentGUI:
             padx=10
         ).pack(side=tk.LEFT, padx=3)
 
-        # ==================== Основная область (текст + скролл) ====================
         main_frame = tk.Frame(output_container, bg='#2c3e50')
         main_frame.pack(fill=tk.BOTH, expand=True)
 
-        # Текст (слева)
         self.console_output = tk.Text(
             main_frame,
             font=('Consolas', 10),
@@ -331,17 +496,14 @@ class NearlyGitAgentGUI:
         )
         self.console_output.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # Привязки области вывода (англ. раскладка)
         self.console_output.bind('<Button-3>', self.show_output_menu)
         self.console_output.bind('<Control-c>', lambda e: self.copy_from_output())
         self.console_output.bind('<Control-a>', lambda e: self.select_all_output())
 
-        # Панель скролла (справа, ширина 32px)
         scroll_frame = tk.Frame(main_frame, bg='#34495e', width=32)
         scroll_frame.pack(side=tk.RIGHT, fill=tk.Y)
         scroll_frame.pack_propagate(False)
 
-        # Кнопка ⬆ (в начале)
         tk.Button(
             scroll_frame,
             text='⬆',
@@ -356,7 +518,6 @@ class NearlyGitAgentGUI:
             cursor='hand2'
         ).pack(side=tk.TOP, fill=tk.X)
 
-        # Ползунок (по центру)
         scrollbar = ttk.Scrollbar(
             scroll_frame,
             orient=tk.VERTICAL,
@@ -365,7 +526,6 @@ class NearlyGitAgentGUI:
         scrollbar.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
         self.console_output.config(yscrollcommand=scrollbar.set)
 
-        # Кнопка ⬇ (в конце)
         tk.Button(
             scroll_frame,
             text='⬇',
@@ -380,7 +540,6 @@ class NearlyGitAgentGUI:
             cursor='hand2'
         ).pack(side=tk.BOTTOM, fill=tk.X)
 
-        # Приветствие
         self.console_output.insert(tk.END, 'NearlyGitAgent GUI v0.2\n')
         self.console_output.insert(tk.END, '=' * 50 + '\n')
         self.console_output.insert(tk.END, 'Введите команду (например: помощь)\n')
@@ -389,21 +548,12 @@ class NearlyGitAgentGUI:
         self.console_output.insert(tk.END, 'Горячие клавиши работают в английской раскладке\n\n')
         self.console_output.config(state=tk.DISABLED)
 
-        # Теги для подсветки поиска
         self.console_output.tag_config('find_all', background='#f39c12', foreground='#2c3e50')
         self.console_output.tag_config('find_current', background='#e74c3c', foreground='white')
 
     def update_layout_indicator(self):
-        """Обновить индикатор раскладки клавиатуры.
-
-        Примечание: индикатор создаётся через attach_layout_indicator.
-        Здесь только цикл обновления не нужен — он внутри функции.
-        """
-        # Метод оставлен для совместимости — цикл обновления
-        # запускается внутри attach_layout_indicator.
+        """Обновить индикатор раскладки клавиатуры."""
         pass
-
-    # ==================== Скролл в начало/конец ====================
 
     def scroll_to_top(self):
         """Прокрутить в начало вывода."""
@@ -414,8 +564,6 @@ class NearlyGitAgentGUI:
         """Прокрутить в конец вывода."""
         self.console_output.see(tk.END)
         self.console_output.yview_moveto(1.0)
-
-    # ==================== Поиск в выводе ====================
 
     def show_find_panel(self):
         """Показать панель поиска."""
@@ -495,8 +643,6 @@ class NearlyGitAgentGUI:
             self.status_bar.config(text=f'Не найдено: "{query}"')
         return 'break'
 
-    # ==================== Контекстные меню ====================
-
     def show_input_menu(self, event):
         """Показать контекстное меню (правый клик) для поля ввода."""
         menu = tk.Menu(self.root, tearoff=0)
@@ -526,8 +672,6 @@ class NearlyGitAgentGUI:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
             menu.grab_release()
-
-    # ==================== Действия с полем ввода ====================
 
     def paste_to_input(self):
         """Вставить из буфера обмена в поле ввода."""
@@ -567,8 +711,6 @@ class NearlyGitAgentGUI:
         self.console_input.icursor(tk.END)
         return 'break'
 
-    # ==================== Действия с областью вывода ====================
-
     def copy_from_output(self):
         """Копировать выделенное из области вывода."""
         try:
@@ -593,8 +735,6 @@ class NearlyGitAgentGUI:
         self.console_output.delete('1.0', tk.END)
         self.console_output.config(state=tk.DISABLED)
 
-    # ==================== Меню Правка ====================
-
     def edit_cut(self):
         focused = self.root.focus_get()
         if focused == self.console_input:
@@ -618,8 +758,6 @@ class NearlyGitAgentGUI:
             self.select_all_input()
         elif focused == self.console_output:
             self.select_all_output()
-
-    # ==================== Выполнение команд ====================
 
     def execute_console_command(self):
         """Выполнить команду в консоли."""
@@ -663,6 +801,14 @@ class NearlyGitAgentGUI:
 
     def on_closing(self):
         """Закрытие окна."""
+        # Отменяем запланированный тик таймера, если он есть —
+        # чтобы не дёрнулся после destroy.
+        if self._archive_timer_id is not None:
+            try:
+                self.root.after_cancel(self._archive_timer_id)
+            except Exception:
+                pass
+            self._archive_timer_id = None
         self.root.destroy()
 
 
