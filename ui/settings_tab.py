@@ -113,6 +113,31 @@ def build_settings_tab(gui):
     """Построить вкладку «Настройки» внутри gui.tab_settings."""
     tab = gui.tab_settings
 
+    outer = _build_scroll_area(tab)
+
+    # Секции. Каждая возвращает словарь {имя_атрибута_gui: переменная}.
+    vars_collected = {}
+    vars_collected.update(_build_commit_section(outer, gui))
+    vars_collected.update(_build_archive_section(outer, gui))
+    vars_collected.update(_build_files_section(outer, gui))
+    vars_collected.update(_build_notify_section(outer, gui))
+    vars_collected.update(_build_reset_section(outer, gui))
+
+    # Разложить ссылки по gui для возможного обновления извне.
+    # Переменные спинбоксов сохраняются внутри _make_spinbox через gui_attr,
+    # здесь только остальные (галочки, поля, комбобоксы).
+    for attr_name, var in vars_collected.items():
+        setattr(gui, attr_name, var)
+
+    # Первичная установка видимости блока облака
+    _update_cloud_block_visibility(gui)
+
+
+def _build_scroll_area(tab):
+    """Создать область прокрутки (canvas + scrollbar + outer) внутри tab.
+
+    Возвращает outer — Frame, в который секции упаковывают своё содержимое.
+    """
     # ==================== Область прокрутки ====================
     # Контейнер: canvas слева + панель скролла справа.
     # Стиль панели скролла повторяет вкладку «Консоль» (кнопки ⬆/⬇ + ttk.Scrollbar).
@@ -199,9 +224,14 @@ def build_settings_tab(gui):
     canvas.bind('<Enter>', _bind_mousewheel)
     canvas.bind('<Leave>', _unbind_mousewheel)
 
+    return outer
+
+
+def _build_commit_section(parent, gui):
+    """Секция «Коммит». Возвращает словарь переменных для gui."""
     # ==================== Раздел «Коммит» ====================
     commit_frame = tk.LabelFrame(
-        outer,
+        parent,
         text='Коммит',
         bg='#ecf0f1',
         font=('Segoe UI', 10, 'bold'),
@@ -223,9 +253,16 @@ def build_settings_tab(gui):
     )
     confirm_check.pack(anchor='w')
 
+    return {
+        'settings_confirm_var': confirm_var,
+    }
+
+
+def _build_archive_section(parent, gui):
+    """Секция «Архив». Возвращает словарь переменных для gui."""
     # ==================== Раздел «Архив» ====================
     archive_frame = tk.LabelFrame(
-        outer,
+        parent,
         text='Архив',
         bg='#ecf0f1',
         font=('Segoe UI', 10, 'bold'),
@@ -423,9 +460,24 @@ def build_settings_tab(gui):
         fg='#7f8c8d',
     ).pack(side=tk.LEFT)
 
+    return {
+        'settings_archive_enabled_var': archive_enabled_var,
+        'settings_archive_on_close_var': archive_on_close_var,
+        'settings_archive_on_close_ask_var': archive_on_close_ask_var,
+        'settings_archive_prune_enabled_var': archive_prune_enabled_var,
+        'settings_cloud_enabled_var': cloud_enabled_var,
+        'settings_cloud_dir_var': cloud_dir_var,
+        'settings_cloud_status_var': cloud_status_var,
+        'settings_cloud_block_frame': cloud_block_frame,
+        'settings_journal_var': journal_var,
+    }
+
+
+def _build_files_section(parent, gui):
+    """Секция «Файлы». Возвращает словарь переменных для gui."""
     # ==================== Раздел «Файлы» ====================
     files_frame = tk.LabelFrame(
-        outer,
+        parent,
         text='Файлы',
         bg='#ecf0f1',
         font=('Segoe UI', 10, 'bold'),
@@ -452,9 +504,16 @@ def build_settings_tab(gui):
         gui_attr='settings_files_expand_level_var'
     )
 
+    return {
+        'settings_files_show_hidden_var': files_show_hidden_var,
+    }
+
+
+def _build_notify_section(parent, gui):
+    """Секция «Уведомления». Возвращает словарь переменных для gui."""
     # ==================== Раздел «Уведомления» ====================
     notify_frame = tk.LabelFrame(
-        outer,
+        parent,
         text='Уведомления',
         bg='#ecf0f1',
         font=('Segoe UI', 10, 'bold'),
@@ -490,9 +549,17 @@ def build_settings_tab(gui):
     )
     messagebox_check.pack(anchor='w')
 
+    return {
+        'settings_statusbar_var': statusbar_var,
+        'settings_messagebox_var': messagebox_var,
+    }
+
+
+def _build_reset_section(parent, gui):
+    """Секция «Сброс». Возвращает пустой словарь (нет переменных)."""
     # ==================== Раздел «Сброс» ====================
     reset_frame = tk.LabelFrame(
-        outer,
+        parent,
         text='Сброс',
         bg='#ecf0f1',
         font=('Segoe UI', 10, 'bold'),
@@ -514,29 +581,7 @@ def build_settings_tab(gui):
         cursor='hand2'
     ).pack(anchor='w')
 
-    # Сохраняем ссылки в gui для возможного обновления извне.
-    # Переменные спинбоксов сохраняются внутри _make_spinbox через gui_attr,
-    # здесь только остальные (галочки, поля, комбобоксы).
-    gui.settings_confirm_var = confirm_var
-
-    gui.settings_archive_enabled_var = archive_enabled_var
-    gui.settings_archive_on_close_var = archive_on_close_var
-    gui.settings_archive_on_close_ask_var = archive_on_close_ask_var
-    gui.settings_archive_prune_enabled_var = archive_prune_enabled_var
-
-    gui.settings_cloud_enabled_var = cloud_enabled_var
-    gui.settings_cloud_dir_var = cloud_dir_var
-    gui.settings_cloud_status_var = cloud_status_var
-    gui.settings_cloud_block_frame = cloud_block_frame
-    gui.settings_journal_var = journal_var
-
-    gui.settings_files_show_hidden_var = files_show_hidden_var
-
-    gui.settings_statusbar_var = statusbar_var
-    gui.settings_messagebox_var = messagebox_var
-
-    # Первичная установка видимости блока облака
-    _update_cloud_block_visibility(gui)
+    return {}
 
 
 def _update_cloud_block_visibility(gui):
