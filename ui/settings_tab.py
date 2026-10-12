@@ -687,7 +687,8 @@ def _reset_to_defaults(gui):
     # Обновить UI
     if hasattr(gui, 'settings_confirm_var'):
         gui.settings_confirm_var.set(gui.settings_data['confirm_before_commit'])
-
+    if hasattr(gui, 'tests_before_commit_var'):
+        gui.tests_before_commit_var.set(gui.settings_data['tests_before_commit'])
     if hasattr(gui, 'settings_archive_enabled_var'):
         gui.settings_archive_enabled_var.set(gui.settings_data['archive_enabled'])
     if hasattr(gui, 'settings_archive_interval_var'):

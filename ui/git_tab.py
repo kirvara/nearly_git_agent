@@ -282,6 +282,8 @@ def build_git_tab(gui):
         command=lambda: _on_tests_before_commit_change(gui, tests_before_commit_var)
     ).pack(side=tk.LEFT)
 
+    gui.tests_before_commit_var = tests_before_commit_var
+
     def _update_subject_counter(*args):
         n = len(commit_subject_var.get())
         commit_subject_counter.config(text=f'{n}/50')
