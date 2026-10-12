@@ -17,6 +17,12 @@
 - Раз в 60 секунд _archive_tick проверяет should_archive.
 - Диалог с тремя кнопками: Сделать / Отложить 15 мин / Больше не спрашивать.
 - agent.busy (из core.agent) — не дёргать, пока идёт другая операция.
+
+Закрытие окна:
+- archive_on_close=False — закрываемся сразу.
+- archive_on_close_ask=True — диалог
+  [Архивировать] [Выход без архивации] [Отмена].
+- Иначе — архивируем молча.
 """
 
 import time
@@ -44,12 +50,9 @@ class NearlyGitAgentGUI:
         self.agent = agent
 
         # Корень проекта — из agent.cwd (единый источник правды).
-        # Используется для доступа к журналу архивации.
         self.project_root = Path(self.agent.cwd) if self.agent.cwd else Path.cwd()
 
         # Состояние таймера архивации.
-        # _archive_snooze_until — in-memory: «Отложить» действует
-        # до перезапуска. _archive_timer_id — id текущего after().
         self._archive_snooze_until = 0.0
         self._archive_timer_id = None
 
@@ -57,18 +60,14 @@ class NearlyGitAgentGUI:
         self.root.geometry('1200x800')
         self.root.configure(bg='#ecf0f1')
 
-        # Стиль
         style = ttk.Style()
         style.theme_use('clam')
 
-        # Состояние поиска
         self.find_visible = False
         self.find_query = ''
 
-        # Настройки — загружаем до UI, чтобы вкладки видели их
         self.settings_data, settings_restored = app_settings.ensure_settings_file()
 
-        # Статус-бар (создаём раньше вкладок — вкладки могут обращаться)
         self.status_bar = tk.Label(
             root,
             text='Готов',
@@ -80,45 +79,29 @@ class NearlyGitAgentGUI:
         )
         self.status_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
-        # Меню
         self.create_menu()
-
-        # Вкладки
         self.create_notebook()
 
-        # ==================== Глобальные горячие клавиши (англ.) ====================
         self.root.bind('<Control-f>', lambda e: self.show_find_panel())
         self.root.bind('<F3>', lambda e: self.find_next())
         self.root.bind('<Shift-F3>', lambda e: self.find_prev())
         self.root.bind('<Escape>', lambda e: self.hide_find_panel())
 
-        # Закрытие
         self.root.protocol('WM_DELETE_WINDOW', self.on_closing)
 
-        # Запустить индикатор раскладки
         self.update_layout_indicator()
 
-        # Если настройки были восстановлены — сообщить
         if settings_restored:
             self.notify(
                 'Файл настроек отсутствовал или был повреждён.\n'
                 'Восстановлены настройки по умолчанию.'
             )
 
-        # Проверка незакрытых неудач архивации — после отрисовки окна,
-        # чтобы модальный диалог не блокировал старт.
         self.root.after(300, self._check_pending_archives)
-
-        # Таймер авто-архивации: первый тик через 60 сек.
         self._schedule_archive_tick()
 
     def notify(self, message, kind='info'):
-        """Показать уведомление в соответствии с настройками.
-
-        Параметры:
-        - message: текст сообщения
-        - kind: 'info' | 'warning' | 'error' (для messagebox)
-        """
+        """Показать уведомление в соответствии с настройками."""
         if self.settings_data.get('notify_statusbar', True):
             try:
                 self.status_bar.config(text=message)
@@ -134,12 +117,7 @@ class NearlyGitAgentGUI:
                 messagebox.showinfo('Информация', message)
 
     def _check_pending_archives(self):
-        """Проверить незакрытые неудачи архивации при старте GUI.
-
-        Вызывается отложенно из __init__ (root.after), чтобы окно
-        успело отрисоваться. Если незакрытых неудач нет — тишина.
-        Иначе — уведомление (по настройкам notify_*).
-        """
+        """Проверить незакрытые неудачи архивации при старте GUI."""
         try:
             pending = app_journal.pending_entries(self.project_root)
         except Exception as e:
@@ -160,36 +138,24 @@ class NearlyGitAgentGUI:
         self._archive_timer_id = self.root.after(60_000, self._archive_tick)
 
     def _archive_tick(self):
-        """Тик таймера: проверить, не пора ли предложить архивацию.
-
-        Порядок проверок:
-        1. Авто-архивация выключена (archive_enabled=False) → молчим.
-        2. Отложено пользователем (_archive_snooze_until) → молчим.
-        3. Идёт другая операция (agent.busy) → молчим.
-        4. should_archive решает.
-        5. Диалог с тремя кнопками.
-        """
+        """Тик таймера: проверить, не пора ли предложить архивацию."""
         from datetime import datetime
         from core.files import get_changed_files
         from core.archive import should_archive
 
         try:
-            # 1. Авто-архивация выключена
             if not self.settings_data.get('archive_enabled', False):
                 self._schedule_archive_tick()
                 return
 
-            # 2. Отложено
             if time.time() < self._archive_snooze_until:
                 self._schedule_archive_tick()
                 return
 
-            # 3. Идёт другая операция
             if self.agent.busy:
                 self._schedule_archive_tick()
                 return
 
-            # 4. Пора?
             files = get_changed_files(self.agent.cwd)
             reason = should_archive(files, self.settings_data,
                                     now=datetime.now())
@@ -197,7 +163,6 @@ class NearlyGitAgentGUI:
                 self._schedule_archive_tick()
                 return
 
-            # 5. Диалог
             last_ts = self.settings_data.get('last_archive_time', 0) or 0
             if last_ts > 0:
                 minutes_since = int((time.time() - last_ts) / 60)
@@ -227,11 +192,7 @@ class NearlyGitAgentGUI:
         self._schedule_archive_tick()
 
     def _show_archive_timer_dialog(self, minutes_since):
-        """Диалог таймера: Сделать / Отложить 15 мин / Больше не спрашивать.
-
-        Возвращает: 'do' | 'snooze' | 'never'.
-        Крестик = 'snooze' (закрыл = отложил, не «нет навсегда»).
-        """
+        """Диалог таймера: Сделать / Отложить 15 мин / Больше не спрашивать."""
         dialog = tk.Toplevel(self.root)
         dialog.title('Архивация')
         dialog.geometry('460x200')
@@ -312,10 +273,7 @@ class NearlyGitAgentGUI:
             activeforeground='white',
         ).pack(side=tk.LEFT, padx=5)
 
-        # Крестик = отложить (не «нет навсегда»)
         dialog.protocol('WM_DELETE_WINDOW', lambda: close('snooze'))
-
-        # Enter = Сделать (удобно), Escape = Отложить
         dialog.bind('<Return>', lambda e: close('do'))
         dialog.bind('<Escape>', lambda e: close('snooze'))
 
@@ -799,26 +757,173 @@ class NearlyGitAgentGUI:
             '  Escape — закрыть поиск'
         )
 
+    # ==================== Закрытие ====================
+
     def on_closing(self):
-        """Закрытие окна."""
-        # Отменяем запланированный тик таймера, если он есть —
-        # чтобы не дёрнулся после destroy.
+        """Закрытие окна.
+
+        Логика:
+        1. Отменить таймер архивации.
+        2. Если archive_on_close=False — закрываемся сразу.
+        3. Если archive_on_close_ask=True — диалог
+           [Архивировать] [Выход без архивации] [Отмена].
+        4. Иначе — архивируем молча.
+        5. «Архивировать» — синхронный do_archive_once, потом закрытие.
+        """
         if self._archive_timer_id is not None:
             try:
                 self.root.after_cancel(self._archive_timer_id)
             except Exception:
                 pass
             self._archive_timer_id = None
+
+        if not self.settings_data.get('archive_on_close', True):
+            self.root.destroy()
+            return
+
+        ask = self.settings_data.get('archive_on_close_ask', True)
+
+        if ask:
+            answer = self._show_close_archive_dialog()
+            if answer == 'cancel':
+                self._schedule_archive_tick()
+                return
+            if answer == 'exit_no_archive':
+                self.root.destroy()
+                return
+
+        self._archive_on_close_now()
+
         self.root.destroy()
+
+    def _archive_on_close_now(self):
+        """Синхронная архивация при закрытии."""
+        from tkinter import messagebox
+        from core.archive import ArchiveReason
+        from core.archive_flow import do_archive_once
+
+        project_root = self.agent.cwd or ''
+        settings_snapshot = dict(self.settings_data)
+
+        try:
+            result = do_archive_once(
+                project_root,
+                settings_snapshot,
+                ArchiveReason.CLOSE,
+            )
+        except Exception as e:
+            try:
+                messagebox.showerror(
+                    'Ошибка архивации при закрытии',
+                    f'Не удалось создать архив: {e}',
+                )
+            except Exception:
+                pass
+            return
+
+        if result.stage == 'empty':
+            return
+
+        if result.stage == 'pc':
+            try:
+                messagebox.showerror(
+                    'Архив не создан',
+                    result.pc_message or 'Не удалось создать архив.',
+                )
+            except Exception:
+                pass
+        elif result.stage == 'cloud':
+            try:
+                messagebox.showwarning(
+                    'Облако недоступно',
+                    'Архив создан на диске, но не скопирован в облако.\n'
+                    + (result.cloud_message or ''),
+                )
+            except Exception:
+                pass
+
+    def _show_close_archive_dialog(self):
+        """Диалог при закрытии: Архивировать / Выход без архивации / Отмена.
+
+        Возвращает: 'archive' | 'exit_no_archive' | 'cancel'.
+        """
+        dialog = tk.Toplevel(self.root)
+        dialog.title('Закрытие')
+        dialog.geometry('480x200')
+        dialog.resizable(False, False)
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.configure(bg='#ecf0f1')
+
+        result = {'answer': 'cancel'}
+
+        tk.Label(
+            dialog,
+            text='Создать архив изменений перед выходом?',
+            font=('Segoe UI', 11, 'bold'),
+            bg='#ecf0f1',
+            fg='#2c3e50',
+        ).pack(pady=(25, 20))
+
+        btn_frame = tk.Frame(dialog, bg='#ecf0f1')
+        btn_frame.pack(pady=10)
+
+        def close(answer):
+            result['answer'] = answer
+            dialog.destroy()
+
+        tk.Button(
+            btn_frame,
+            text='Архивировать',
+            command=lambda: close('archive'),
+            bg='#27ae60',
+            fg='white',
+            font=('Segoe UI', 10, 'bold'),
+            padx=20, pady=5,
+            bd=0,
+            cursor='hand2',
+            activebackground='#229954',
+            activeforeground='white',
+        ).pack(side=tk.LEFT, padx=5)
+
+        tk.Button(
+            btn_frame,
+            text='Выход без архивации',
+            command=lambda: close('exit_no_archive'),
+            bg='#95a5a6',
+            fg='white',
+            font=('Segoe UI', 10),
+            padx=20, pady=5,
+            bd=0,
+            cursor='hand2',
+            activebackground='#7f8c8d',
+            activeforeground='white',
+        ).pack(side=tk.LEFT, padx=5)
+
+        tk.Button(
+            btn_frame,
+            text='Отмена',
+            command=lambda: close('cancel'),
+            bg='#3498db',
+            fg='white',
+            font=('Segoe UI', 10),
+            padx=20, pady=5,
+            bd=0,
+            cursor='hand2',
+            activebackground='#2980b9',
+            activeforeground='white',
+        ).pack(side=tk.LEFT, padx=5)
+
+        dialog.protocol('WM_DELETE_WINDOW', lambda: close('cancel'))
+        dialog.bind('<Return>', lambda e: close('archive'))
+        dialog.bind('<Escape>', lambda e: close('cancel'))
+
+        dialog.wait_window()
+        return result['answer']
 
 
 def run_gui(agent):
-    """
-    Запустить GUI.
-    
-    Параметры:
-    - agent: экземпляр Agent
-    """
+    """Запустить GUI."""
     root = tk.Tk()
     app = NearlyGitAgentGUI(root, agent)
     root.mainloop()

@@ -79,7 +79,6 @@ def build_git_tab(gui):
         cursor='hand2'
     ).pack(side=tk.LEFT, padx=5)
 
-    # Combobox N для лога
     tk.Label(
         ctrl_frame,
         text='Лог:',
@@ -99,7 +98,6 @@ def build_git_tab(gui):
     )
     log_n_combo.pack(side=tk.LEFT)
 
-    # ==================== Разделитель и группа «Архив» ====================
     sep = tk.Frame(ctrl_frame, bg='#95a5a6', width=2, height=30)
     sep.pack(side=tk.LEFT, padx=(20, 5))
     sep.pack_propagate(False)
@@ -119,7 +117,6 @@ def build_git_tab(gui):
     )
     archive_btn.pack(side=tk.LEFT, padx=5)
 
-    # Статус со спиннером (справа)
     status = tk.Label(
         ctrl_frame,
         text='Готов',
@@ -135,7 +132,6 @@ def build_git_tab(gui):
     commit_outer = tk.Frame(tab, bg='#34495e')
     commit_outer.pack(fill=tk.X, padx=0, pady=(1, 0))
 
-    # --- Строка 1: Тип, Область, Заголовок, счётчик ---
     row1 = tk.Frame(commit_outer, bg='#34495e')
     row1.pack(fill=tk.X, padx=10, pady=(8, 2))
 
@@ -198,7 +194,6 @@ def build_git_tab(gui):
     )
     commit_subject_counter.pack(side=tk.LEFT)
 
-    # --- Строка 2: Индикатор раскладки, Тело, счётчик строки ---
     row2 = tk.Frame(commit_outer, bg='#34495e')
     row2.pack(fill=tk.X, padx=10, pady=(2, 8))
 
@@ -263,7 +258,6 @@ def build_git_tab(gui):
     )
     commit_btn.pack(side=tk.RIGHT, padx=(10, 0), anchor='s')
 
-    # --- Счётчики: привязки ---
     def _update_subject_counter(*args):
         n = len(commit_subject_var.get())
         commit_subject_counter.config(text=f'{n}/50')
@@ -454,17 +448,14 @@ def _show_git_result(gui, result):
 def _do_archive(gui):
     """Создать delta-архив изменённых файлов.
 
-    - get_changed_files → если пусто, сообщаем и выходим.
-    - run_archive_flow → диск, потом облако (если включено), журнал.
-    - При ok=True обновляем last_archive_time в settings.json.
-    - messagebox только при провале; успех — в выводе и статусе.
+    Вся работа — в core.archive_flow.do_archive_once:
+    get_changed_files -> run_archive_flow -> last_archive_time.
 
     Помечается agent.busy_context('архив') — таймер не дёргает.
     """
     import threading
-    from core.files import get_changed_files
     from core.archive import ArchiveReason
-    from core.archive_flow import run_archive_flow
+    from core.archive_flow import do_archive_once
 
     gui.git_archive_btn.config(state=tk.DISABLED, text='⏳ Архив...')
     start_spinner(gui.git_status, 'Архив', color='#27ae60')
@@ -482,27 +473,20 @@ def _do_archive(gui):
     def worker():
         with gui.agent.busy_context('архив'):
             try:
-                files = get_changed_files(project_root)
-            except Exception as e:
-                gui.root.after(0, _on_archive_error, gui, f'git status: {e}', None)
-                return
-
-            if not files:
-                gui.root.after(0, _on_archive_empty, gui)
-                return
-
-            try:
-                result = run_archive_flow(
+                result = do_archive_once(
                     project_root,
-                    files,
-                    ArchiveReason.MANUAL,
                     settings_snapshot,
+                    ArchiveReason.MANUAL,
                 )
             except Exception as e:
                 gui.root.after(0, _on_archive_error, gui, f'flow: {e}', None)
                 return
 
-        gui.root.after(0, _on_archive_done, gui, result, files)
+        if result.stage == 'empty':
+            gui.root.after(0, _on_archive_empty, gui)
+            return
+
+        gui.root.after(0, _on_archive_done, gui, result)
 
     threading.Thread(target=worker, daemon=True).start()
 
@@ -537,22 +521,19 @@ def _on_archive_error(gui, message, _unused):
     messagebox.showerror('Ошибка архивации', message)
 
 
-def _on_archive_done(gui, result, files):
-    """Разобрать ArchiveFlowResult: показать в выводе, обновить статус, last_archive_time."""
-    import time
-    from tkinter import messagebox
+def _on_archive_done(gui, result):
+    """Разобрать ArchiveFlowResult: показать в выводе, обновить статус.
 
-    from core import settings as app_settings
+    last_archive_time уже обновлён в do_archive_once — здесь не трогаем.
+    """
+    from tkinter import messagebox
 
     out = gui.git_output
     out.config(state=tk.NORMAL)
 
-    total_files = len(files)
-
     if result.stage == 'done':
         out.insert(tk.END,
                    f'✓ Архив создан: {result.archive_path.name}\n', 'ok')
-        out.insert(tk.END, f'  Файлов: {total_files}\n', 'dim')
         if result.cloud_attempted:
             if result.cloud_path is not None:
                 out.insert(tk.END,
@@ -571,12 +552,6 @@ def _on_archive_done(gui, result, files):
         out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
         out.see(tk.END)
         out.config(state=tk.DISABLED)
-
-        try:
-            gui.settings_data['last_archive_time'] = time.time()
-            app_settings.save_settings(gui.settings_data)
-        except Exception:
-            pass
 
         stop_spinner(gui.git_status, text='✓ Архив создан', color='#2ecc71')
 
@@ -602,12 +577,6 @@ def _on_archive_done(gui, result, files):
         out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
         out.see(tk.END)
         out.config(state=tk.DISABLED)
-
-        try:
-            gui.settings_data['last_archive_time'] = time.time()
-            app_settings.save_settings(gui.settings_data)
-        except Exception:
-            pass
 
         stop_spinner(gui.git_status, text='⚠ Облако', color='#f39c12')
 
