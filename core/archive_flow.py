@@ -238,3 +238,70 @@ def _journal_cloud_failure(
         resolved=False,
     )
     append_failure(project_root, entry, _journal_max_entries(settings))
+
+
+# ---------------------------------------------------------------------------
+# Обёртка для GUI: «сделать архивацию один раз»
+# ---------------------------------------------------------------------------
+
+def do_archive_once(
+    project_root: str | os.PathLike,
+    settings: dict,
+    reason: ArchiveReason = ArchiveReason.MANUAL,
+    now: datetime | None = None,
+) -> ArchiveFlowResult:
+    """Синхронно выполнить полный цикл архивации.
+
+    Внутри:
+    1. get_changed_files(project_root)
+    2. run_archive_flow(...)
+    3. при ok=True — обновить last_archive_time в settings.json.
+
+    Возвращает ArchiveFlowResult. Исключений не бросает
+    (все ошибки попадают в результат).
+
+    Используется:
+    - ui/git_tab._do_archive (в потоке);
+    - ui/gui.on_closing (синхронно, при закрытии окна).
+
+    Не делает: не показывает диалогов, не пишет в панель GUI,
+    не дёргает спиннеры. Только работа и сохранение времени.
+    """
+    from core.files import get_changed_files
+    from core import settings as app_settings
+
+    now = now or datetime.now()
+
+    # 1. Список изменённых файлов
+    try:
+        files = get_changed_files(project_root)
+    except Exception as e:
+        return ArchiveFlowResult(
+            ok=False,
+            stage='pc',
+            pc_error='git_error',
+            pc_message=f'Не удалось получить список файлов: {e}',
+        )
+
+    # 2. Прогон архивации
+    result = run_archive_flow(
+        project_root,
+        files,
+        reason,
+        settings,
+        now=now,
+    )
+
+    # 3. Успех — обновить last_archive_time
+    #    ('done' — полный успех; 'cloud' — диск ок, облако упало — тоже
+    #    считаем «архив создан», время обновляем, чтобы таймер не дёргал
+    #    снова по этому же изменению.)
+    if result.stage in ('done', 'cloud'):
+        try:
+            settings['last_archive_time'] = now.timestamp()
+            app_settings.save_settings(settings)
+        except Exception:
+            # Настройки не сохранились — не критично для архивации
+            pass
+
+    return result
