@@ -51,6 +51,64 @@ def _make_int_validator(max_digits):
     return validate
 
 
+def _make_spinbox(parent, gui, label_text, key, min_val, max_val, default,
+                  increment=1, gui_attr=None):
+    """Создать строку настройки: Label + Spinbox + подсказка диапазона.
+
+    parent    — контейнер (Frame), куда упакуется строка.
+    gui       — главное окно (нужно для settings_data и root.register).
+    key       — ключ в settings.json.
+    gui_attr  — если задано, сохранить IntVar в gui.<gui_attr>
+                (для обновления значения извне).
+    Возвращает созданный tk.Spinbox.
+    """
+    row = tk.Frame(parent, bg='#ecf0f1')
+    row.pack(anchor='w', pady=(4, 0))
+
+    tk.Label(
+        row,
+        text=label_text,
+        bg='#ecf0f1',
+        font=('Segoe UI', 10),
+    ).pack(side=tk.LEFT)
+
+    var = tk.IntVar(value=int(gui.settings_data.get(key, default)))
+    max_digits = len(str(max_val))
+
+    spin = tk.Spinbox(
+        row,
+        from_=min_val, to=max_val, increment=increment,
+        textvariable=var,
+        width=5,
+        font=('Consolas', 10),
+        validate='key',
+        validatecommand=(gui.root.register(_make_int_validator(max_digits)), '%P'),
+        command=lambda: _on_spin_change(gui, key, var, min_val, max_val)
+    )
+    spin.pack(side=tk.LEFT, padx=(5, 5))
+    spin.bind(
+        '<Return>',
+        lambda e: _on_spin_change(gui, key, var, min_val, max_val)
+    )
+    spin.bind(
+        '<FocusOut>',
+        lambda e: _on_spin_change(gui, key, var, min_val, max_val)
+    )
+
+    tk.Label(
+        row,
+        text=f'({min_val}–{max_val})',
+        bg='#ecf0f1',
+        font=('Segoe UI', 9),
+        fg='#7f8c8d',
+    ).pack(side=tk.LEFT)
+
+    if gui_attr:
+        setattr(gui, gui_attr, var)
+
+    return spin
+
+
 def build_settings_tab(gui):
     """Построить вкладку «Настройки» внутри gui.tab_settings."""
     tab = gui.tab_settings
@@ -190,92 +248,18 @@ def build_settings_tab(gui):
     ).pack(anchor='w')
 
     # --- Интервал (спинбокс) ---
-    interval_row = tk.Frame(archive_frame, bg='#ecf0f1')
-    interval_row.pack(anchor='w', pady=(4, 0))
-
-    tk.Label(
-        interval_row,
-        text='Интервал, мин:',
-        bg='#ecf0f1',
-        font=('Segoe UI', 10),
-    ).pack(side=tk.LEFT)
-
-    archive_interval_var = tk.IntVar(
-        value=int(gui.settings_data.get('archive_interval_minutes', 60))
+    _make_spinbox(
+        archive_frame, gui, 'Интервал, мин:',
+        'archive_interval_minutes', 15, 120, 60,
+        increment=5, gui_attr='settings_archive_interval_var'
     )
-    interval_spin = tk.Spinbox(
-        interval_row,
-        from_=15, to=120, increment=5,
-        textvariable=archive_interval_var,
-        width=5,
-        font=('Consolas', 10),
-        validate='key',
-        validatecommand=(gui.root.register(_make_int_validator(3)), '%P'),
-        command=lambda: _on_spin_change(
-            gui, 'archive_interval_minutes', archive_interval_var, 15, 120
-        )
-    )
-    interval_spin.pack(side=tk.LEFT, padx=(5, 5))
-    interval_spin.bind(
-        '<Return>',
-        lambda e: _on_spin_change(gui, 'archive_interval_minutes', archive_interval_var, 15, 120)
-    )
-    interval_spin.bind(
-        '<FocusOut>',
-        lambda e: _on_spin_change(gui, 'archive_interval_minutes', archive_interval_var, 15, 120)
-    )
-
-    tk.Label(
-        interval_row,
-        text='(15–120)',
-        bg='#ecf0f1',
-        font=('Segoe UI', 9),
-        fg='#7f8c8d',
-    ).pack(side=tk.LEFT)
 
     # --- Отложить (спинбокс) ---
-    snooze_row = tk.Frame(archive_frame, bg='#ecf0f1')
-    snooze_row.pack(anchor='w', pady=(4, 0))
-
-    tk.Label(
-        snooze_row,
-        text='Отложить, мин:',
-        bg='#ecf0f1',
-        font=('Segoe UI', 10),
-    ).pack(side=tk.LEFT)
-
-    archive_snooze_var = tk.IntVar(
-        value=int(gui.settings_data.get('archive_snooze_minutes', 15))
+    _make_spinbox(
+        archive_frame, gui, 'Отложить, мин:',
+        'archive_snooze_minutes', 5, 120, 15,
+        increment=5, gui_attr='settings_archive_snooze_var'
     )
-    snooze_spin = tk.Spinbox(
-        snooze_row,
-        from_=5, to=120, increment=5,
-        textvariable=archive_snooze_var,
-        width=5,
-        font=('Consolas', 10),
-        validate='key',
-        validatecommand=(gui.root.register(_make_int_validator(3)), '%P'),
-        command=lambda: _on_spin_change(
-            gui, 'archive_snooze_minutes', archive_snooze_var, 5, 120
-        )
-    )
-    snooze_spin.pack(side=tk.LEFT, padx=(5, 5))
-    snooze_spin.bind(
-        '<Return>',
-        lambda e: _on_spin_change(gui, 'archive_snooze_minutes', archive_snooze_var, 5, 120)
-    )
-    snooze_spin.bind(
-        '<FocusOut>',
-        lambda e: _on_spin_change(gui, 'archive_snooze_minutes', archive_snooze_var, 5, 120)
-    )
-
-    tk.Label(
-        snooze_row,
-        text='(5–120)',
-        bg='#ecf0f1',
-        font=('Segoe UI', 9),
-        fg='#7f8c8d',
-    ).pack(side=tk.LEFT)
 
     # --- При закрытии ---
     archive_on_close_var = tk.BooleanVar(
@@ -318,48 +302,11 @@ def build_settings_tab(gui):
         command=lambda: _on_change(gui, 'archive_prune_enabled', archive_prune_enabled_var.get())
     ).pack(anchor='w', pady=(8, 0))
 
-    keep_row = tk.Frame(archive_frame, bg='#ecf0f1')
-    keep_row.pack(anchor='w', pady=(4, 0))
-
-    tk.Label(
-        keep_row,
-        text='Хранить, шт:',
-        bg='#ecf0f1',
-        font=('Segoe UI', 10),
-    ).pack(side=tk.LEFT)
-
-    archive_prune_keep_var = tk.IntVar(
-        value=int(gui.settings_data.get('archive_prune_keep', 20))
+    _make_spinbox(
+        archive_frame, gui, 'Хранить, шт:',
+        'archive_prune_keep', 1, 1000, 20,
+        gui_attr='settings_archive_prune_keep_var'
     )
-    keep_spin = tk.Spinbox(
-        keep_row,
-        from_=1, to=1000, increment=1,
-        textvariable=archive_prune_keep_var,
-        width=5,
-        font=('Consolas', 10),
-        validate='key',
-        validatecommand=(gui.root.register(_make_int_validator(4)), '%P'),
-        command=lambda: _on_spin_change(
-            gui, 'archive_prune_keep', archive_prune_keep_var, 1, 1000
-        )
-    )
-    keep_spin.pack(side=tk.LEFT, padx=(5, 5))
-    keep_spin.bind(
-        '<Return>',
-        lambda e: _on_spin_change(gui, 'archive_prune_keep', archive_prune_keep_var, 1, 1000)
-    )
-    keep_spin.bind(
-        '<FocusOut>',
-        lambda e: _on_spin_change(gui, 'archive_prune_keep', archive_prune_keep_var, 1, 1000)
-    )
-
-    tk.Label(
-        keep_row,
-        text='(1–1000)',
-        bg='#ecf0f1',
-        font=('Segoe UI', 9),
-        fg='#7f8c8d',
-    ).pack(side=tk.LEFT)
 
     # --- Облако ---
     cloud_enabled_var = tk.BooleanVar(
@@ -499,48 +446,11 @@ def build_settings_tab(gui):
         command=lambda: _on_change(gui, 'files_show_hidden', files_show_hidden_var.get())
     ).pack(anchor='w')
 
-    expand_row = tk.Frame(files_frame, bg='#ecf0f1')
-    expand_row.pack(anchor='w', pady=(4, 0))
-
-    tk.Label(
-        expand_row,
-        text='Разворачивать на, ур:',
-        bg='#ecf0f1',
-        font=('Segoe UI', 10),
-    ).pack(side=tk.LEFT)
-
-    files_expand_level_var = tk.IntVar(
-        value=int(gui.settings_data.get('files_expand_level', 1))
+    _make_spinbox(
+        files_frame, gui, 'Разворачивать на, ур:',
+        'files_expand_level', 0, 5, 1,
+        gui_attr='settings_files_expand_level_var'
     )
-    expand_spin = tk.Spinbox(
-        expand_row,
-        from_=0, to=5, increment=1,
-        textvariable=files_expand_level_var,
-        width=5,
-        font=('Consolas', 10),
-        validate='key',
-        validatecommand=(gui.root.register(_make_int_validator(1)), '%P'),
-        command=lambda: _on_spin_change(
-            gui, 'files_expand_level', files_expand_level_var, 0, 5
-        )
-    )
-    expand_spin.pack(side=tk.LEFT, padx=(5, 5))
-    expand_spin.bind(
-        '<Return>',
-        lambda e: _on_spin_change(gui, 'files_expand_level', files_expand_level_var, 0, 5)
-    )
-    expand_spin.bind(
-        '<FocusOut>',
-        lambda e: _on_spin_change(gui, 'files_expand_level', files_expand_level_var, 0, 5)
-    )
-
-    tk.Label(
-        expand_row,
-        text='(0–5)',
-        bg='#ecf0f1',
-        font=('Segoe UI', 9),
-        fg='#7f8c8d',
-    ).pack(side=tk.LEFT)
 
     # ==================== Раздел «Уведомления» ====================
     notify_frame = tk.LabelFrame(
@@ -604,16 +514,15 @@ def build_settings_tab(gui):
         cursor='hand2'
     ).pack(anchor='w')
 
-    # Сохраняем ссылки в gui для возможного обновления извне
+    # Сохраняем ссылки в gui для возможного обновления извне.
+    # Переменные спинбоксов сохраняются внутри _make_spinbox через gui_attr,
+    # здесь только остальные (галочки, поля, комбобоксы).
     gui.settings_confirm_var = confirm_var
 
     gui.settings_archive_enabled_var = archive_enabled_var
-    gui.settings_archive_interval_var = archive_interval_var
-    gui.settings_archive_snooze_var = archive_snooze_var
     gui.settings_archive_on_close_var = archive_on_close_var
     gui.settings_archive_on_close_ask_var = archive_on_close_ask_var
     gui.settings_archive_prune_enabled_var = archive_prune_enabled_var
-    gui.settings_archive_prune_keep_var = archive_prune_keep_var
 
     gui.settings_cloud_enabled_var = cloud_enabled_var
     gui.settings_cloud_dir_var = cloud_dir_var
@@ -622,7 +531,6 @@ def build_settings_tab(gui):
     gui.settings_journal_var = journal_var
 
     gui.settings_files_show_hidden_var = files_show_hidden_var
-    gui.settings_files_expand_level_var = files_expand_level_var
 
     gui.settings_statusbar_var = statusbar_var
     gui.settings_messagebox_var = messagebox_var
