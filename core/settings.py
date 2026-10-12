@@ -32,6 +32,7 @@ DEFAULT_SETTINGS = {
     # --- Архив ---
     'archive_enabled': True,
     'archive_interval_minutes': 60,
+    'archive_snooze_minutes': 15,
     'archive_on_close': True,
     'archive_on_close_ask': True,
     'archive_format': 'zip',
