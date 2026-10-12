@@ -5,7 +5,7 @@
 
 Хранит:
 - Подтверждать перед коммитом
-- Архив: включение, интервал, поведение при закрытии, ротация
+- Архив: включение, интервал, отложить, поведение при закрытии, ротация
 - Облако: копирование, папка, проверка (блок виден только при включённом облаке)
 - Журнал: лимит записей
 - Файлы: показ служебных, глубина разворачивания
@@ -228,6 +228,50 @@ def build_settings_tab(gui):
     tk.Label(
         interval_row,
         text='(15–120)',
+        bg='#ecf0f1',
+        font=('Segoe UI', 9),
+        fg='#7f8c8d',
+    ).pack(side=tk.LEFT)
+
+    # --- Отложить (спинбокс) ---
+    snooze_row = tk.Frame(archive_frame, bg='#ecf0f1')
+    snooze_row.pack(anchor='w', pady=(4, 0))
+
+    tk.Label(
+        snooze_row,
+        text='Отложить, мин:',
+        bg='#ecf0f1',
+        font=('Segoe UI', 10),
+    ).pack(side=tk.LEFT)
+
+    archive_snooze_var = tk.IntVar(
+        value=int(gui.settings_data.get('archive_snooze_minutes', 15))
+    )
+    snooze_spin = tk.Spinbox(
+        snooze_row,
+        from_=5, to=120, increment=5,
+        textvariable=archive_snooze_var,
+        width=5,
+        font=('Consolas', 10),
+        validate='key',
+        validatecommand=(gui.root.register(_make_int_validator(3)), '%P'),
+        command=lambda: _on_spin_change(
+            gui, 'archive_snooze_minutes', archive_snooze_var, 5, 120
+        )
+    )
+    snooze_spin.pack(side=tk.LEFT, padx=(5, 5))
+    snooze_spin.bind(
+        '<Return>',
+        lambda e: _on_spin_change(gui, 'archive_snooze_minutes', archive_snooze_var, 5, 120)
+    )
+    snooze_spin.bind(
+        '<FocusOut>',
+        lambda e: _on_spin_change(gui, 'archive_snooze_minutes', archive_snooze_var, 5, 120)
+    )
+
+    tk.Label(
+        snooze_row,
+        text='(5–120)',
         bg='#ecf0f1',
         font=('Segoe UI', 9),
         fg='#7f8c8d',
@@ -565,6 +609,7 @@ def build_settings_tab(gui):
 
     gui.settings_archive_enabled_var = archive_enabled_var
     gui.settings_archive_interval_var = archive_interval_var
+    gui.settings_archive_snooze_var = archive_snooze_var
     gui.settings_archive_on_close_var = archive_on_close_var
     gui.settings_archive_on_close_ask_var = archive_on_close_ask_var
     gui.settings_archive_prune_enabled_var = archive_prune_enabled_var
@@ -739,6 +784,8 @@ def _reset_to_defaults(gui):
         gui.settings_archive_enabled_var.set(gui.settings_data['archive_enabled'])
     if hasattr(gui, 'settings_archive_interval_var'):
         gui.settings_archive_interval_var.set(gui.settings_data['archive_interval_minutes'])
+    if hasattr(gui, 'settings_archive_snooze_var'):
+        gui.settings_archive_snooze_var.set(gui.settings_data['archive_snooze_minutes'])
     if hasattr(gui, 'settings_archive_on_close_var'):
         gui.settings_archive_on_close_var.set(gui.settings_data['archive_on_close'])
     if hasattr(gui, 'settings_archive_on_close_ask_var'):
