@@ -18,8 +18,15 @@ run_archive_flow в отдельном потоке: создаёт delta-арх
 
 Долгие операции помечаются agent.busy_context(...) — таймер
 архивации не дёргает, пока идёт другая работа.
+
+Чекбокс «Прогонять тесты перед коммитом»: если включён,
+«Создать» сначала запускает tests/run_tests.py в фоне.
+Упали — коммит отменяется, вкладка Git переключается,
+вывод тестов показывается в области вывода.
 """
 
+import os
+import subprocess
 import tkinter as tk
 from tkinter import ttk
 
@@ -91,16 +98,12 @@ def build_git_tab(gui):
     log_n_combo = ttk.Combobox(
         ctrl_frame,
         textvariable=log_n_var,
+        values=('5', '10', '20', '50', '100'),
         state='readonly',
-        width=4,
+        width=5,
         font=('Consolas', 10),
-        values=('5', '10', '20', '50')
     )
     log_n_combo.pack(side=tk.LEFT)
-
-    sep = tk.Frame(ctrl_frame, bg='#95a5a6', width=2, height=30)
-    sep.pack(side=tk.LEFT, padx=(20, 5))
-    sep.pack_propagate(False)
 
     archive_btn = tk.Button(
         ctrl_frame,
@@ -115,7 +118,7 @@ def build_git_tab(gui):
         activeforeground='white',
         cursor='hand2'
     )
-    archive_btn.pack(side=tk.LEFT, padx=5)
+    archive_btn.pack(side=tk.LEFT, padx=(15, 5))
 
     status = tk.Label(
         ctrl_frame,
@@ -123,8 +126,7 @@ def build_git_tab(gui):
         font=('Segoe UI', 10, 'bold'),
         bg='#34495e',
         fg='#ecf0f1',
-        anchor='w',
-        width=18
+        anchor='e'
     )
     status.pack(side=tk.RIGHT, padx=15)
 
@@ -258,13 +260,33 @@ def build_git_tab(gui):
     )
     commit_btn.pack(side=tk.RIGHT, padx=(10, 0), anchor='s')
 
+    # --- Чекбокс «Прогонять тесты перед коммитом» ---
+    row3 = tk.Frame(commit_outer, bg='#34495e')
+    row3.pack(fill=tk.X, padx=10, pady=(0, 8))
+
+    tests_before_commit_var = tk.BooleanVar(
+        value=bool(gui.settings_data.get('tests_before_commit', False))
+    )
+    tk.Checkbutton(
+        row3,
+        text='Прогонять тесты перед коммитом',
+        variable=tests_before_commit_var,
+        bg='#34495e',
+        fg='white',
+        selectcolor='#34495e',
+        activebackground='#34495e',
+        activeforeground='white',
+        font=('Segoe UI', 10),
+        anchor='w',
+        cursor='hand2',
+        command=lambda: _on_tests_before_commit_change(gui, tests_before_commit_var)
+    ).pack(side=tk.LEFT)
+
     def _update_subject_counter(*args):
         n = len(commit_subject_var.get())
         commit_subject_counter.config(text=f'{n}/50')
-        if n > 72:
+        if n > 50:
             commit_subject_counter.config(fg='#e74c3c')
-        elif n > 50:
-            commit_subject_counter.config(fg='#f39c12')
         else:
             commit_subject_counter.config(fg='#95a5a6')
 
@@ -355,6 +377,7 @@ def build_git_tab(gui):
     output.insert(tk.END, 'Панель коммита: Тип / Область / Заголовок / Тело.\n', 'dim')
     output.insert(tk.END, '«✨ Сгенерировать» — заполняет поля через Ollama.\n', 'dim')
     output.insert(tk.END, '«Создать» — коммитит изменения (с подтверждением или без — см. Настройки).\n', 'dim')
+    output.insert(tk.END, '«Прогонять тесты перед коммитом» — блокирует коммит, если тесты упали.\n', 'dim')
     output.insert(tk.END, '«Архив» — создать delta-архив изменённых файлов, копировать в облако (см. Настройки).\n\n', 'dim')
     output.config(state=tk.DISABLED)
 
@@ -370,6 +393,7 @@ def build_git_tab(gui):
     gui.git_commit_btn = commit_btn
     gui.git_generate_btn = generate_btn
     gui.git_archive_btn = archive_btn
+    gui.git_tests_before_commit_var = tests_before_commit_var
 
     attach_context_menu(
         output,
@@ -379,17 +403,23 @@ def build_git_tab(gui):
     attach_copy_select_bindings(output, gui.root)
 
 
+def _on_tests_before_commit_change(gui, var):
+    """Сохранить настройку «Прогонять тесты перед коммитом»."""
+    from core import settings as app_settings
+    gui.settings_data['tests_before_commit'] = bool(var.get())
+    app_settings.save_settings(gui.settings_data)
+
+
 def _log_n(gui):
-    """Вернуть выбранное N для лога как строку-аргумент."""
+    """Получить N для команды git-лог."""
     try:
-        n = gui.git_log_n_var.get()
-    except AttributeError:
-        return ''
-    return n if n else ''
+        return int(gui.git_log_n_var.get())
+    except (ValueError, AttributeError):
+        return 10
 
 
 def _clear_git_output(gui):
-    """Очистить вывод git-вкладки."""
+    """Очистить вывод git-операций."""
     out = gui.git_output
     out.config(state=tk.NORMAL)
     out.delete('1.0', tk.END)
@@ -397,27 +427,23 @@ def _clear_git_output(gui):
 
 
 def _run_git_op(gui, command, argument=''):
-    """Выполнить git-команду через agent.execute в отдельном потоке.
-
-    Помечается agent.busy_context('git') — таймер архивации
-    не дёргает, пока идёт git-операция.
-    """
+    """Запустить git-команду в фоне."""
     import threading
 
+    gui.git_commit_btn.config(state=tk.DISABLED)
     start_spinner(gui.git_status, 'Выполняется', color='#f39c12')
 
     _clear_git_output(gui)
     out = gui.git_output
     out.config(state=tk.NORMAL)
-    out.insert(tk.END, f'> {command} {argument}\n'.rstrip() + '\n', 'info')
+    out.insert(tk.END, f'> {command} {argument}\n', 'info')
     out.insert(tk.END, '-' * 50 + '\n', 'dim')
     out.config(state=tk.DISABLED)
 
     def worker():
         with gui.agent.busy_context('git'):
-            full_cmd = command + (' ' + argument if argument else '')
             try:
-                result = gui.agent.execute(full_cmd)
+                result = gui.agent.execute(f'{command} {argument}'.strip())
             except Exception as e:
                 result = f'ОШИБКА: {e}'
         gui.root.after(0, _show_git_result, gui, result)
@@ -426,39 +452,29 @@ def _run_git_op(gui, command, argument=''):
 
 
 def _show_git_result(gui, result):
-    """Показать результат git-команды в главном потоке."""
+    """Показать результат git-операции."""
     out = gui.git_output
     out.config(state=tk.NORMAL)
-    out.insert(tk.END, result + '\n')
+    out.insert(tk.END, str(result) + '\n')
     out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
     out.see(tk.END)
     out.config(state=tk.DISABLED)
 
-    is_error = result.startswith('Ошибка') or result.startswith('ОШИБКА')
-    if is_error:
-        stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
-    else:
-        stop_spinner(gui.git_status, text='Готов', color='#2ecc71')
+    stop_spinner(gui.git_status, text='Готов', color='#2ecc71')
+    gui.git_commit_btn.config(state=tk.NORMAL)
 
-
-# ===========================================================================
-# Архивация
-# ===========================================================================
 
 def _do_archive(gui):
-    """Создать delta-архив изменённых файлов.
-
-    Вся работа — в core.archive_flow.do_archive_once:
-    get_changed_files -> run_archive_flow -> last_archive_time.
-
-    Помечается agent.busy_context('архив') — таймер не дёргает.
-    """
+    """Создать delta-архив в фоне."""
     import threading
-    from core.archive import ArchiveReason
-    from core.archive_flow import do_archive_once
+    from core.archive_flow import run_archive_flow, ArchiveReason
+    from core.files import get_changed_files
+
+    project_root = gui.agent.cwd or ''
+    settings_snapshot = dict(gui.settings_data)
 
     gui.git_archive_btn.config(state=tk.DISABLED, text='⏳ Архив...')
-    start_spinner(gui.git_status, 'Архив', color='#27ae60')
+    start_spinner(gui.git_status, 'Архивация', color='#27ae60')
 
     _clear_git_output(gui)
     out = gui.git_output
@@ -467,256 +483,151 @@ def _do_archive(gui):
     out.insert(tk.END, '-' * 50 + '\n', 'dim')
     out.config(state=tk.DISABLED)
 
-    project_root = gui.agent.cwd or os.getcwd()
-    settings_snapshot = dict(gui.settings_data)
-
     def worker():
         with gui.agent.busy_context('архив'):
             try:
-                result = do_archive_once(
+                files = get_changed_files(project_root)
+                result = run_archive_flow(
                     project_root,
                     settings_snapshot,
                     ArchiveReason.MANUAL,
+                    files=files,
                 )
             except Exception as e:
-                gui.root.after(0, _on_archive_error, gui, f'flow: {e}', None)
-                return
-
-        if result.stage == 'empty':
-            gui.root.after(0, _on_archive_empty, gui)
-            return
-
-        gui.root.after(0, _on_archive_done, gui, result)
+                result = None
+                error = str(e)
+            else:
+                error = None
+        gui.root.after(0, _on_archive_result, gui, result, error)
 
     threading.Thread(target=worker, daemon=True).start()
 
 
-def _on_archive_empty(gui):
-    """Изменений нет — архивировать нечего."""
-    out = gui.git_output
-    out.config(state=tk.NORMAL)
-    out.insert(tk.END, 'Изменений нет — архивировать нечего.\n', 'dim')
-    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
-    out.see(tk.END)
-    out.config(state=tk.DISABLED)
-
-    stop_spinner(gui.git_status, text='Изменений нет', color='#95a5a6')
-    gui.git_archive_btn.config(state=tk.NORMAL, text='Архив')
-
-
-def _on_archive_error(gui, message, _unused):
-    """Ошибка на этапе получения списка файлов или запуска flow."""
-    from tkinter import messagebox
-
-    out = gui.git_output
-    out.config(state=tk.NORMAL)
-    out.insert(tk.END, f'ОШИБКА: {message}\n', 'fail')
-    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
-    out.see(tk.END)
-    out.config(state=tk.DISABLED)
-
-    stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
-    gui.git_archive_btn.config(state=tk.NORMAL, text='Архив')
-
-    messagebox.showerror('Ошибка архивации', message)
-
-
-def _on_archive_done(gui, result):
-    """Разобрать ArchiveFlowResult: показать в выводе, обновить статус.
-
-    last_archive_time уже обновлён в do_archive_once — здесь не трогаем.
-    """
-    from tkinter import messagebox
-
+def _on_archive_result(gui, result, error):
+    """Показать результат архивации."""
     out = gui.git_output
     out.config(state=tk.NORMAL)
 
-    if result.stage == 'done':
-        out.insert(tk.END,
-                   f'✓ Архив создан: {result.archive_path.name}\n', 'ok')
-        if result.cloud_attempted:
-            if result.cloud_path is not None:
-                out.insert(tk.END,
-                           f'  Облако: {result.cloud_path}\n', 'ok')
-            else:
-                out.insert(tk.END, '  Облако: не удалось\n', 'fail')
-        else:
-            out.insert(tk.END, '  Облако: выключено\n', 'dim')
-        if result.pruned:
-            out.insert(tk.END,
-                       f'  Ротация: удалено {result.pruned}\n', 'dim')
-        if result.resolved_count:
-            out.insert(tk.END,
-                       f'  Закрыто прошлых неудач: {result.resolved_count}\n',
-                       'dim')
-        out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
-        out.see(tk.END)
-        out.config(state=tk.DISABLED)
-
-        stop_spinner(gui.git_status, text='✓ Архив создан', color='#2ecc71')
-
+    if error is not None:
+        out.insert(tk.END, f'ОШИБКА архивации: {error}\n', 'fail')
+        stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
+    elif result is None:
+        out.insert(tk.END, 'Архивация не выполнена.\n', 'fail')
+        stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
+    elif result.stage == 'empty':
+        out.insert(tk.END, 'Изменений нет — архивировать нечего.\n', 'dim')
+        stop_spinner(gui.git_status, text='Готов', color='#2ecc71')
     elif result.stage == 'pc':
-        out.insert(tk.END, '✗ Не удалось создать архив\n', 'fail')
-        if result.pc_message:
-            out.insert(tk.END, f'  {result.pc_message}\n', 'fail')
-        out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
-        out.see(tk.END)
-        out.config(state=tk.DISABLED)
-
-        stop_spinner(gui.git_status, text='✗ Ошибка', color='#e74c3c')
-
-        if result.pc_message:
-            messagebox.showerror('Ошибка архивации', result.pc_message)
-
+        out.insert(tk.END, 'Ошибка создания архива:\n', 'fail')
+        out.insert(tk.END, str(result.pc_message or '') + '\n', 'fail')
+        stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
     elif result.stage == 'cloud':
-        out.insert(tk.END,
-                   f'⚠ Архив создан: {result.archive_path.name}\n', 'ok')
-        out.insert(tk.END, '  Но в облако не ушёл:\n', 'fail')
-        if result.cloud_message:
-            out.insert(tk.END, f'  {result.cloud_message}\n', 'fail')
-        out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
-        out.see(tk.END)
-        out.config(state=tk.DISABLED)
-
-        stop_spinner(gui.git_status, text='⚠ Облако', color='#f39c12')
-
-        msg = 'Архив создан на диске, но не скопирован в облако.'
-        if result.cloud_message:
-            msg += f'\n\n{result.cloud_message}'
-        messagebox.showwarning('Облако недоступно', msg)
-
+        out.insert(tk.END, 'Архив создан на диске.\n', 'ok')
+        out.insert(tk.END, 'Облако недоступно:\n', 'fail')
+        out.insert(tk.END, str(result.cloud_message or '') + '\n', 'fail')
+        stop_spinner(gui.git_status, text='Частично', color='#f39c12')
+    elif result.stage == 'done':
+        out.insert(tk.END, 'Архив создан и скопирован в облако.\n', 'ok')
+        stop_spinner(gui.git_status, text='OK', color='#2ecc71')
     else:
-        out.insert(tk.END, 'Изменений нет.\n', 'dim')
-        out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
-        out.see(tk.END)
-        out.config(state=tk.DISABLED)
+        out.insert(tk.END, f'Неизвестный результат: {result.stage}\n', 'fail')
+        stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
 
-        stop_spinner(gui.git_status, text='Изменений нет', color='#95a5a6')
-
+    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
+    out.see(tk.END)
+    out.config(state=tk.DISABLED)
     gui.git_archive_btn.config(state=tk.NORMAL, text='Архив')
 
-
-# ===========================================================================
-# Генерация коммита
-# ===========================================================================
 
 def _generate_commit(gui):
-    """Сгенерировать CC-коммит через Ollama по текущему git diff.
-
-    Помечается agent.busy_context('ollama') — таймер архивации
-    не дёргает, пока идёт запрос к модели.
-    """
+    """Сгенерировать сообщение коммита через Ollama в фоне."""
     import threading
-    from core import git_ops, ollama_client, commit_helper
 
     gui.git_generate_btn.config(state=tk.DISABLED, text='⏳ Генерация...')
+    gui.git_commit_btn.config(state=tk.DISABLED)
     start_spinner(gui.git_status, 'Генерация', color='#9b59b6')
 
     _clear_git_output(gui)
     out = gui.git_output
     out.config(state=tk.NORMAL)
-    out.insert(tk.END, 'Запрос к Ollama для генерации коммита...\n', 'info')
+    out.insert(tk.END, 'Генерация сообщения через Ollama...\n', 'info')
     out.insert(tk.END, '-' * 50 + '\n', 'dim')
     out.config(state=tk.DISABLED)
 
     def worker():
         with gui.agent.busy_context('ollama'):
+            from core import git_ops
+            from core import commit_helper
             try:
-                diff_result = git_ops.git_diff(cwd=gui.agent.cwd)
+                status = git_ops.run_command(
+                    ['git', 'status', '--porcelain'],
+                    cwd=gui.agent.cwd,
+                )
+                diff = git_ops.run_command(
+                    ['git', 'diff', 'HEAD'],
+                    cwd=gui.agent.cwd,
+                )
+                output = git_ops.run_command(
+                    ['git', 'diff', '--cached'],
+                    cwd=gui.agent.cwd,
+                )
+                files_text = (status.get('stdout') or '')
+                diff_text = ((diff.get('stdout') or '') +
+                             (output.get('stdout') or ''))
+                proposal = commit_helper.generate_proposal(
+                    files_text, diff_text, gui.agent
+                )
+                error = None
             except Exception as e:
-                gui.root.after(0, _show_generate_error, gui, f'Ошибка git diff: {e}')
-                return
-
-            if not diff_result.get('success'):
-                gui.root.after(0, _show_generate_error, gui,
-                               f"Ошибка git diff: {diff_result.get('stderr', '')}")
-                return
-
-            diff_text = (diff_result.get('stdout') or '').strip()
-            if not diff_text:
-                gui.root.after(0, _show_generate_error, gui, 'Изменений нет — нечего коммитить')
-                return
-
-            try:
-                raw = ollama_client.generate_commit_proposal(diff_text)
-            except Exception as e:
-                gui.root.after(0, _show_generate_error, gui, f'Ошибка Ollama: {e}')
-                return
-
-            if raw is None:
-                gui.root.after(0, _show_generate_error, gui, 'Ollama не ответила')
-                return
-
-            try:
-                parsed = commit_helper.parse_commit_proposal(raw)
-            except Exception as e:
-                gui.root.after(0, _show_generate_error, gui, f'Ошибка парсинга: {e}')
-                return
-
-        gui.root.after(0, _apply_generated_commit, gui, parsed)
+                proposal = None
+                error = str(e)
+        gui.root.after(0, _apply_generated_commit, gui, proposal, error)
 
     threading.Thread(target=worker, daemon=True).start()
 
 
-def _apply_generated_commit(gui, parsed):
-    """Применить разобранный ответ модели: заполнить поля, показать объяснение."""
-    if parsed.get('type'):
-        gui.git_commit_type_var.set(parsed['type'])
-    gui.git_commit_scope_var.set(parsed.get('scope', ''))
-    gui.git_commit_subject_var.set(parsed.get('subject', ''))
-
-    body = parsed.get('body', '')
-    gui.git_commit_body_text.delete('1.0', tk.END)
-    if body:
-        gui.git_commit_body_text.insert('1.0', body)
-
+def _apply_generated_commit(gui, parsed, error):
+    """Применить сгенерированное сообщение к форме."""
     out = gui.git_output
     out.config(state=tk.NORMAL)
-    out.insert(tk.END, 'Предложение коммита:\n', 'info')
-    if parsed.get('subject_full'):
-        out.insert(tk.END, f"  {parsed['subject_full']}\n", 'ok')
-    if body:
-        out.insert(tk.END, '\nТело:\n', 'info')
-        out.insert(tk.END, body + '\n')
-    if parsed.get('explanation'):
-        out.insert(tk.END, '\nОбъяснение diff:\n', 'info')
-        out.insert(tk.END, parsed['explanation'] + '\n')
+
+    if error is not None or parsed is None:
+        out.insert(tk.END, f'Ошибка генерации: {error}\n', 'fail')
+        stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
+    else:
+        if parsed.get('type'):
+            gui.git_commit_type_var.set(parsed['type'])
+        if parsed.get('scope'):
+            gui.git_commit_scope_var.set(parsed['scope'])
+        if parsed.get('subject'):
+            gui.git_commit_subject_var.set(parsed['subject'])
+        if parsed.get('body'):
+            gui.git_commit_body_text.delete('1.0', tk.END)
+            gui.git_commit_body_text.insert('1.0', parsed['body'])
+        out.insert(tk.END, 'Сообщение заполнено.\n', 'ok')
+        stop_spinner(gui.git_status, text='Готов', color='#2ecc71')
+
     out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
     out.see(tk.END)
     out.config(state=tk.DISABLED)
-
-    stop_spinner(gui.git_status, text='Готово', color='#2ecc71')
     gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
-
-
-def _show_generate_error(gui, message):
-    """Показать ошибку генерации."""
-    out = gui.git_output
-    out.config(state=tk.NORMAL)
-    out.insert(tk.END, message + '\n', 'fail')
-    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
-    out.see(tk.END)
-    out.config(state=tk.DISABLED)
-
-    stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
-    gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
+    gui.git_commit_btn.config(state=tk.NORMAL)
 
 
 def _build_cc_message(gui):
-    """Собрать CC-строку из полей: 'type(scope): subject'."""
+    """Собрать CC-сообщение из формы. None, если заголовок пуст."""
+    ctype = gui.git_commit_type_var.get().strip()
+    scope = gui.git_commit_scope_var.get().strip()
     subject = gui.git_commit_subject_var.get().strip()
+    body = gui.git_commit_body_text.get('1.0', tk.END).strip()
+
     if not subject:
         return None
 
-    ctype = gui.git_commit_type_var.get().strip() or 'chore'
-    scope = gui.git_commit_scope_var.get().strip()
-
+    header = ctype
     if scope:
-        header = f'{ctype}({scope}): {subject}'
-    else:
-        header = f'{ctype}: {subject}'
-
-    body = gui.git_commit_body_text.get('1.0', tk.END).strip()
+        header += f'({scope})'
+    header += f': {subject}'
 
     if body:
         return f'{header}\n\n{body}'
@@ -726,15 +637,16 @@ def _build_cc_message(gui):
 def _do_commit(gui):
     """Создать коммит.
 
-    Если в настройках включено «Подтверждать перед коммитом» —
-    показывает диалог с чек-боксами выбора файлов.
+    Если в настройках включено «Прогонять тесты перед коммитом» —
+    сначала запускает тесты в фоне. Если упали — коммит отменяется,
+    вкладка Git переключается, вывод тестов показывается.
+
+    Если включено «Подтверждавать перед коммитом» — показывает
+    диалог с чек-боксами выбора файлов.
     Иначе — коммитит все изменения (git add -A).
 
     Помечается agent.busy_context('коммит') — таймер не дёргает.
-    Модальный диалог выбора файлов выполняется ДО busy_context
-    (главный поток занят диалогом, root.after не тикает).
     """
-    import threading
     from tkinter import messagebox
 
     cc_message = _build_cc_message(gui)
@@ -742,17 +654,124 @@ def _do_commit(gui):
         messagebox.showwarning('Предупреждение', 'Введите заголовок коммита')
         return
 
+    if gui.settings_data.get('tests_before_commit', False):
+        _run_tests_for_commit(gui, cc_message)
+        return
+
+    _continue_commit(gui, cc_message)
+
+
+def _run_tests_for_commit(gui, cc_message):
+    """Прогнать тесты перед коммитом (в фоне)."""
+    import threading
+
+    gui.git_commit_btn.config(state=tk.DISABLED, text='⏳ Тесты...')
+    gui.git_generate_btn.config(state=tk.DISABLED)
+    start_spinner(gui.git_status, 'Тесты', color='#f39c12')
+
+    _clear_git_output(gui)
+    out = gui.git_output
+    out.config(state=tk.NORMAL)
+    out.insert(tk.END, 'Прогон тестов перед коммитом...\n', 'info')
+    out.insert(tk.END, '-' * 50 + '\n', 'dim')
+    out.config(state=tk.DISABLED)
+
+    def worker():
+        with gui.agent.busy_context('тесты'):
+            project_root = gui.agent.cwd or ''
+            env = os.environ.copy()
+            env['PYTHONIOENCODING'] = 'utf-8'
+            env['PYTHONUTF8'] = '1'
+            try:
+                proc = subprocess.run(
+                    ['python', os.path.join('tests', 'run_tests.py')],
+                    cwd=project_root,
+                    capture_output=True,
+                    text=True,
+                    encoding='utf-8',
+                    errors='replace',
+                    timeout=600,
+                    env=env,
+                )
+                output = (proc.stdout or '') + (proc.stderr or '')
+                returncode = proc.returncode
+            except subprocess.TimeoutExpired:
+                output = 'ТАЙМАУТ: тесты выполняются дольше 10 минут.\n'
+                returncode = -1
+            except Exception as e:
+                output = f'ОШИБКА запуска тестов: {e}\n'
+                returncode = -1
+
+        gui.root.after(0, _on_tests_for_commit_done, gui, cc_message, output, returncode)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def _on_tests_for_commit_done(gui, cc_message, output, returncode):
+    """Обработка результата тестов перед коммитом."""
+    # Переключаемся на вкладку Git (на случай, если пользователь ушёл).
+    try:
+        gui.notebook.select(gui.tab_git)
+    except Exception:
+        pass
+
+    if returncode != 0:
+        # Тесты упали — показываем вывод, отменяем коммит.
+        out = gui.git_output
+        out.config(state=tk.NORMAL)
+        out.insert(tk.END, output)
+        out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
+        out.insert(tk.END, 'ТЕСТЫ УПАЛИ. Коммит отменён.\n', 'fail')
+        out.insert(tk.END, 'Разберитесь с тестами и попробуйте снова.\n', 'fail')
+        out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
+        out.see(tk.END)
+        out.config(state=tk.DISABLED)
+        stop_spinner(gui.git_status, text='Тесты упали', color='#e74c3c')
+        gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
+        gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
+        gui.status_bar.config(text='Тесты упали. Коммит отменён.')
+        return
+
+    # Тесты прошли — показываем краткий итог и продолжаем коммит.
+    out = gui.git_output
+    out.config(state=tk.NORMAL)
+    out.insert(tk.END, 'Тесты прошли успешно.\n', 'ok')
+    out.insert(tk.END, output)
+    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
+    out.config(state=tk.DISABLED)
+
+    stop_spinner(gui.git_status, text='Тесты OK', color='#2ecc71')
+    gui.git_commit_btn.config(text='Создать')
+    gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
+
+    # Продолжаем коммит (в главном потоке — root.after уже вернул нас сюда).
+    _continue_commit(gui, cc_message)
+
+
+def _continue_commit(gui, cc_message):
+    """Продолжить коммит после возможного прогона тестов.
+
+    Здесь — диалог выбора файлов (если включено) и запуск коммита.
+    cc_message — уже собранное сообщение.
+    """
+    import threading
+    from tkinter import messagebox
+
     files = None
     if gui.settings_data.get('confirm_before_commit', False):
         files = _ask_files_for_commit(gui)
         if files is None:
             gui.status_bar.config(text='Коммит отменён')
+            gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
+            gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
             return
         if not files:
             messagebox.showwarning(
                 'Предупреждение',
                 'Не выбрано ни одного файла для коммита'
             )
+            gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
+            gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
             return
 
     gui.git_commit_btn.config(state=tk.DISABLED, text='⏳ Коммит...')
@@ -967,10 +986,10 @@ def _ask_files_for_commit(gui):
         bg='#3498db',
         fg='white',
         font=('Segoe UI', 10),
-        padx=10,
+        padx=15,
         bd=0,
         cursor='hand2',
-    ).pack(side=tk.LEFT, padx=2)
+    ).pack(side=tk.LEFT, padx=5)
 
     tk.Button(
         btn_frame,
@@ -979,11 +998,10 @@ def _ask_files_for_commit(gui):
         bg='#3498db',
         fg='white',
         font=('Segoe UI', 10),
-        padx=10,
+        padx=15,
         bd=0,
         cursor='hand2',
-    ).pack(side=tk.LEFT, padx=2)
+    ).pack(side=tk.LEFT, padx=5)
 
     dialog.wait_window()
-
     return result_holder['files']
