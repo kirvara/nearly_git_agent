@@ -11,6 +11,10 @@
 
 Долгие операции помечаются agent.busy_context('тесты') —
 таймер архивации не дёргает, пока идут тесты.
+
+Список модулей для выпадающего списка строится динамически:
+сканируется папка tests/, берутся файлы test_*.py, в которых
+есть unittest.TestCase. Сверху — пункт «все».
 """
 
 import os
@@ -21,6 +25,41 @@ import tkinter as tk
 from tkinter import ttk
 
 from ui.spinner import start_spinner, stop_spinner
+
+
+def _discover_test_modules():
+    """Найти модули тестов в папке tests/.
+
+    Возвращает отсортированный список имён без расширения .py.
+    Файлы без 'TestCase' внутри пропускаются.
+    При любой ошибке — пустой список.
+    """
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    tests_dir = os.path.join(project_root, 'tests')
+
+    if not os.path.isdir(tests_dir):
+        return []
+
+    modules = []
+    try:
+        for name in os.listdir(tests_dir):
+            if not name.startswith('test_') or not name.endswith('.py'):
+                continue
+            path = os.path.join(tests_dir, name)
+            if not os.path.isfile(path):
+                continue
+            try:
+                with open(path, 'r', encoding='utf-8') as f:
+                    text = f.read()
+            except OSError:
+                continue
+            if 'TestCase' not in text:
+                continue
+            modules.append(name[:-3])  # без .py
+    except OSError:
+        return []
+
+    return sorted(modules)
 
 
 def build_tests_tab(gui):
@@ -69,6 +108,8 @@ def build_tests_tab(gui):
         fg='white'
     ).pack(side=tk.LEFT, padx=(10, 5))
 
+    modules = ['все'] + _discover_test_modules()
+
     module_var = tk.StringVar(value='все')
     combo = ttk.Combobox(
         ctrl_frame,
@@ -76,14 +117,7 @@ def build_tests_tab(gui):
         state='readonly',
         width=22,
         font=('Consolas', 10),
-        values=(
-            'все',
-            'test_agent',
-            'test_ollama_client',
-            'test_file_ops',
-            'test_git_ops',
-            'test_shell_ops',
-        )
+        values=modules
     )
     combo.pack(side=tk.LEFT)
 
