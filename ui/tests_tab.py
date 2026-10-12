@@ -15,6 +15,9 @@
 Список модулей для выпадающего списка строится динамически:
 сканируется папка tests/, берутся файлы test_*.py, в которых
 есть unittest.TestCase. Сверху — пункт «все».
+
+Кнопка «Проверить синтаксис» запускает py_compile по всем .py
+проекта (через core.syntax_check, уважает общие игноры).
 """
 
 import os
@@ -24,6 +27,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
+from core.syntax_check import check_syntax
 from ui.spinner import start_spinner, stop_spinner
 
 
@@ -99,6 +103,21 @@ def build_tests_tab(gui):
         activeforeground='white',
         cursor='hand2'
     ).pack(side=tk.LEFT, padx=(0, 15))
+
+    syntax_btn = tk.Button(
+        ctrl_frame,
+        text='Проверить синтаксис',
+        command=lambda: _check_syntax_async(gui),
+        bg='#3498db',
+        fg='white',
+        font=('Segoe UI', 10),
+        padx=15,
+        bd=0,
+        activebackground='#2980b9',
+        activeforeground='white',
+        cursor='hand2'
+    )
+    syntax_btn.pack(side=tk.LEFT, padx=(0, 15))
 
     tk.Label(
         ctrl_frame,
@@ -198,12 +217,14 @@ def build_tests_tab(gui):
     output.insert(tk.END, '=' * 50 + '\n', 'dim')
     output.insert(tk.END, 'Выберите модуль и нажмите «Запустить».\n', 'dim')
     output.insert(tk.END, '«все» — запуск всех тестов через run_tests.py.\n', 'dim')
-    output.insert(tk.END, 'Остальные — отдельные модули через unittest.\n\n', 'dim')
+    output.insert(tk.END, 'Остальные — отдельные модули через unittest.\n', 'dim')
+    output.insert(tk.END, '«Проверить синтаксис» — py_compile по всем .py проекта.\n\n', 'dim')
     output.config(state=tk.DISABLED)
 
     gui.tests_output = output
     gui.tests_status = status
     gui.tests_run_btn = run_btn
+    gui.tests_syntax_btn = syntax_btn
     gui.tests_module_var = module_var
     gui.tests_module_combo = combo
 
@@ -299,3 +320,58 @@ def _show_test_result(gui, output, returncode):
     out.see(tk.END)
     out.config(state=tk.DISABLED)
     gui.tests_run_btn.config(state=tk.NORMAL, text='▶ Запустить')
+
+
+def _check_syntax_async(gui):
+    """Запустить проверку синтаксиса в отдельном потоке."""
+    gui.tests_syntax_btn.config(state=tk.DISABLED, text='⏳ Идёт...')
+    start_spinner(gui.tests_status, 'Проверка', color='#f39c12')
+
+    _clear_tests_output(gui)
+    out = gui.tests_output
+    out.config(state=tk.NORMAL)
+    out.insert(tk.END, 'Проверка синтаксиса всех .py файлов\n', 'info')
+    out.insert(tk.END, '-' * 50 + '\n', 'dim')
+    out.config(state=tk.DISABLED)
+
+    t = threading.Thread(target=_check_syntax_worker, args=(gui,), daemon=True)
+    t.start()
+
+
+def _check_syntax_worker(gui):
+    """Рабочий поток: py_compile по всем .py проекта."""
+    with gui.agent.busy_context('тесты'):
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        try:
+            issues = check_syntax(project_root)
+            error = None
+        except Exception as e:
+            issues = []
+            error = str(e)
+
+    gui.root.after(0, _show_syntax_result, gui, issues, error)
+
+
+def _show_syntax_result(gui, issues, error):
+    """Показать результат проверки синтаксиса в главном потоке."""
+    out = gui.tests_output
+    out.config(state=tk.NORMAL)
+
+    if error is not None:
+        out.insert(tk.END, f'ОШИБКА проверки: {error}\n', 'fail')
+        stop_spinner(gui.tests_status, text='FAILED', color='#e74c3c')
+    elif not issues:
+        out.insert(tk.END, 'Синтаксис в порядке. Ошибок нет.\n', 'ok')
+        stop_spinner(gui.tests_status, text='OK', color='#2ecc71')
+    else:
+        out.insert(tk.END, f'Найдено ошибок: {len(issues)}\n\n', 'fail')
+        for issue in issues:
+            out.insert(tk.END, f'{issue.rel_path}\n', 'fail')
+            for line in issue.message.splitlines():
+                out.insert(tk.END, f'    {line}\n', 'dim')
+            out.insert(tk.END, '\n', 'dim')
+        stop_spinner(gui.tests_status, text='FAILED', color='#e74c3c')
+
+    out.see(tk.END)
+    out.config(state=tk.DISABLED)
+    gui.tests_syntax_btn.config(state=tk.NORMAL, text='Проверить синтаксис')
