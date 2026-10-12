@@ -15,6 +15,8 @@
 
 Таймер архивации:
 - Раз в 60 секунд _archive_tick проверяет should_archive.
+- Back-off: если проверки подряд пусты, git дёргается реже (до 15 мин).
+- Логика back-off — в core.archive_schedule (тестируется отдельно).
 - Диалог с тремя кнопками: Сделать / Отложить N мин / Больше не спрашивать.
 - agent.busy (из core.agent) — не дёргать, пока идёт другая операция.
 
@@ -55,6 +57,10 @@ class NearlyGitAgentGUI:
         # Состояние таймера архивации.
         self._archive_snooze_until = 0.0
         self._archive_timer_id = None
+        # Back-off: сколько подряд проверок не дали изменений.
+        self._archive_empty_ticks = 0
+        # Сколько тиков прошло с момента последней реальной проверки.
+        self._archive_ticks_since_check = 0
 
         self.root.title('NearlyGitAgent v0.2')
         self.root.geometry('1200x800')
@@ -142,6 +148,7 @@ class NearlyGitAgentGUI:
         from datetime import datetime
         from core.files import get_changed_files
         from core.archive import should_archive
+        from core.archive_schedule import should_skip_tick, next_empty_ticks
 
         try:
             if not self.settings_data.get('archive_enabled', False):
@@ -156,7 +163,22 @@ class NearlyGitAgentGUI:
                 self._schedule_archive_tick()
                 return
 
+            # Back-off: если недавние проверки были пустыми,
+            # пропускаем этот тик, чтобы не дёргать git зря.
+            if should_skip_tick(
+                    self._archive_empty_ticks,
+                    self._archive_ticks_since_check):
+                self._archive_ticks_since_check += 1
+                self._schedule_archive_tick()
+                return
+
+            self._archive_ticks_since_check = 0
+
             files = get_changed_files(self.agent.cwd)
+            self._archive_empty_ticks = next_empty_ticks(
+                self._archive_empty_ticks, not files
+            )
+
             reason = should_archive(files, self.settings_data,
                                     now=datetime.now())
             if reason is None:
