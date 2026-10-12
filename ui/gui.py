@@ -15,7 +15,7 @@
 
 Таймер архивации:
 - Раз в 60 секунд _archive_tick проверяет should_archive.
-- Диалог с тремя кнопками: Сделать / Отложить 15 мин / Больше не спрашивать.
+- Диалог с тремя кнопками: Сделать / Отложить N мин / Больше не спрашивать.
 - agent.busy (из core.agent) — не дёргать, пока идёт другая операция.
 
 Закрытие окна:
@@ -175,7 +175,8 @@ class NearlyGitAgentGUI:
                 from ui.git_tab import _do_archive
                 _do_archive(self)
             elif answer == 'snooze':
-                self._archive_snooze_until = time.time() + 15 * 60
+                snooze_min = int(self.settings_data.get('archive_snooze_minutes', 15))
+                self._archive_snooze_until = time.time() + snooze_min * 60
             elif answer == 'never':
                 self.settings_data['archive_enabled'] = False
                 try:
@@ -192,7 +193,7 @@ class NearlyGitAgentGUI:
         self._schedule_archive_tick()
 
     def _show_archive_timer_dialog(self, minutes_since):
-        """Диалог таймера: Сделать / Отложить 15 мин / Больше не спрашивать."""
+        """Диалог таймера: Сделать / Отложить N мин / Больше не спрашивать."""
         dialog = tk.Toplevel(self.root)
         dialog.title('Архивация')
         dialog.geometry('460x200')
@@ -247,7 +248,7 @@ class NearlyGitAgentGUI:
 
         tk.Button(
             btn_frame,
-            text='Отложить 15 мин',
+            text=f'Отложить {self.settings_data.get("archive_snooze_minutes", 15)} мин',
             command=lambda: close('snooze'),
             bg='#3498db',
             fg='white',
