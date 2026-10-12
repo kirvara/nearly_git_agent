@@ -24,6 +24,7 @@ import os
 DEFAULT_SETTINGS = {
     # --- Коммит ---
     'confirm_before_commit': False,
+    'tests_before_commit': False,
 
     # --- Уведомления ---
     'notify_statusbar': True,
