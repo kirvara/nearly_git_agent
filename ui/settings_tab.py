@@ -9,7 +9,7 @@
 - Облако: копирование, папка, проверка (блок виден только при включённом облаке)
 - Журнал: лимит записей
 - Файлы: показ служебных, глубина разворачивания
-- Редактор: только чтение
+- Редактор: только чтение, очистка консоли перед листингом
 - Уведомления: Статус-бар / Всплывающее окно
 - Кнопка «Сбросить к умолчанию»
 
@@ -536,8 +536,22 @@ def _build_editor_section(parent, gui):
         command=lambda: _on_change(gui, 'editor_read_only', read_only_var.get())
     ).pack(anchor='w')
 
+    clear_before_show_var = tk.BooleanVar(
+        value=bool(gui.settings_data.get('console_clear_before_show', True))
+    )
+    tk.Checkbutton(
+        editor_frame,
+        text='Очищать консоль перед выводом листинга',
+        variable=clear_before_show_var,
+        bg='#ecf0f1',
+        font=('Segoe UI', 10),
+        anchor='w',
+        command=lambda: _on_change(gui, 'console_clear_before_show', clear_before_show_var.get())
+    ).pack(anchor='w')
+
     return {
         'settings_editor_read_only_var': read_only_var,
+        'settings_console_clear_before_show_var': clear_before_show_var,
     }
 
 
@@ -799,6 +813,8 @@ def _reset_to_defaults(gui):
 
     if hasattr(gui, 'settings_editor_read_only_var'):
         gui.settings_editor_read_only_var.set(gui.settings_data['editor_read_only'])
+    if hasattr(gui, 'settings_console_clear_before_show_var'):
+        gui.settings_console_clear_before_show_var.set(gui.settings_data['console_clear_before_show'])
 
     if hasattr(gui, 'settings_statusbar_var'):
         gui.settings_statusbar_var.set(gui.settings_data['notify_statusbar'])

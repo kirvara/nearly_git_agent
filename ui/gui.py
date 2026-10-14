@@ -741,15 +741,41 @@ class NearlyGitAgentGUI:
             self.select_all_output()
 
     def execute_console_command(self):
-        """Выполнить команду в консоли."""
+        """Выполнить команду в консоли.
+
+        Особые случаи (обрабатываются в UI, агенту не передаются):
+        - 'очистить' — очистить область вывода, агент не вызывается.
+        Особый вывод:
+        - 'покажи <файл>' — если включена галочка console_clear_before_show,
+          область вывода очищается ПЕРЕД вставкой листинга; после вставки
+          курсор и скролл перемещаются в начало.
+        """
         command = self.console_input.get().strip()
         if not command:
             return
 
         self.console_input.delete(0, tk.END)
 
+        # Особый случай: команда 'очистить' — только UI
+        if command.lower() == 'очистить':
+            self.clear_output()
+            return
+
+        # Особый случай: 'покажи <файл>' — очистка и скролл
+        parts = command.split(maxsplit=1)
+        is_show = (parts[0].lower() == 'покажи')
+        clear_before_show = bool(
+            self.settings_data.get('console_clear_before_show', True)
+        )
+
+        if is_show and clear_before_show:
+            self.clear_output()
+
         self.console_output.config(state=tk.NORMAL)
-        self.console_output.insert(tk.END, f'> {command}\n')
+        if not is_show or not clear_before_show:
+            # Эхо команды — только если НЕ чистим под показ.
+            self.console_output.insert(tk.END, f'> {command}\n')
+        # Если чистим и это показ — эхо не пишем, чтобы листинг был чистым.
 
         try:
             result = self.agent.execute(command)
@@ -757,7 +783,14 @@ class NearlyGitAgentGUI:
         except Exception as e:
             self.console_output.insert(tk.END, f'ОШИБКА: {e}\n\n')
 
-        self.console_output.see(tk.END)
+        if is_show:
+            # Листинг: прокрутить в начало, курсор — в начало.
+            self.console_output.mark_set(tk.INSERT, '1.0')
+            self.console_output.see('1.0')
+            self.console_output.yview_moveto(0)
+        else:
+            self.console_output.see(tk.END)
+
         self.console_output.config(state=tk.DISABLED)
 
         if not self.agent.running:

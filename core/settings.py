@@ -54,6 +54,7 @@ DEFAULT_SETTINGS = {
 
     # --- Редактор ---
     'editor_read_only': False,
+    'console_clear_before_show': True,
 
     # --- Служебное (в UI не показывать) ---
     'last_archive_time': 0,
