@@ -52,6 +52,9 @@ DEFAULT_SETTINGS = {
     'files_show_hidden': False,
     'files_expand_level': 1,
 
+    # --- Редактор ---
+    'editor_read_only': False,
+
     # --- Служебное (в UI не показывать) ---
     'last_archive_time': 0,
 }

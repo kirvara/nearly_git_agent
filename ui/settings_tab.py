@@ -9,6 +9,7 @@
 - Облако: копирование, папка, проверка (блок виден только при включённом облаке)
 - Журнал: лимит записей
 - Файлы: показ служебных, глубина разворачивания
+- Редактор: только чтение
 - Уведомления: Статус-бар / Всплывающее окно
 - Кнопка «Сбросить к умолчанию»
 
@@ -120,6 +121,7 @@ def build_settings_tab(gui):
     vars_collected.update(_build_commit_section(outer, gui))
     vars_collected.update(_build_archive_section(outer, gui))
     vars_collected.update(_build_files_section(outer, gui))
+    vars_collected.update(_build_editor_section(outer, gui))
     vars_collected.update(_build_notify_section(outer, gui))
     vars_collected.update(_build_reset_section(outer, gui))
 
@@ -509,6 +511,36 @@ def _build_files_section(parent, gui):
     }
 
 
+def _build_editor_section(parent, gui):
+    """Секция «Редактор». Возвращает словарь переменных для gui."""
+    # ==================== Раздел «Редактор» ====================
+    editor_frame = tk.LabelFrame(
+        parent,
+        text='Редактор',
+        bg='#ecf0f1',
+        font=('Segoe UI', 10, 'bold'),
+        padx=10, pady=10
+    )
+    editor_frame.pack(fill=tk.X, pady=(0, 15))
+
+    read_only_var = tk.BooleanVar(
+        value=bool(gui.settings_data.get('editor_read_only', False))
+    )
+    tk.Checkbutton(
+        editor_frame,
+        text='Только чтение',
+        variable=read_only_var,
+        bg='#ecf0f1',
+        font=('Segoe UI', 10),
+        anchor='w',
+        command=lambda: _on_change(gui, 'editor_read_only', read_only_var.get())
+    ).pack(anchor='w')
+
+    return {
+        'settings_editor_read_only_var': read_only_var,
+    }
+
+
 def _build_notify_section(parent, gui):
     """Секция «Уведомления». Возвращает словарь переменных для gui."""
     # ==================== Раздел «Уведомления» ====================
@@ -764,6 +796,9 @@ def _reset_to_defaults(gui):
         gui.settings_files_show_hidden_var.set(gui.settings_data['files_show_hidden'])
     if hasattr(gui, 'settings_files_expand_level_var'):
         gui.settings_files_expand_level_var.set(gui.settings_data['files_expand_level'])
+
+    if hasattr(gui, 'settings_editor_read_only_var'):
+        gui.settings_editor_read_only_var.set(gui.settings_data['editor_read_only'])
 
     if hasattr(gui, 'settings_statusbar_var'):
         gui.settings_statusbar_var.set(gui.settings_data['notify_statusbar'])
