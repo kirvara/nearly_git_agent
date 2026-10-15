@@ -28,15 +28,13 @@ from core.files import FileSystemExplorer
 
 from ui.text_helpers import attach_copy_select_bindings
 from ui.layout import attach_layout_indicator
-from ui.editor.coding import decode_bytes
+from ui.editor.preview import PreviewPanel
 
 
 # ---------------------------------------------------------------------------
 # Константы
 # ---------------------------------------------------------------------------
 
-PREVIEW_MAX_BYTES = 1024 * 1024      # 1 МБ
-PREVIEW_MAX_LINES = 10_000
 PLACEHOLDER = '__placeholder__'      # маркер неразвёрнутого узла
 
 
@@ -97,38 +95,15 @@ def build_files_tab(gui):
     tree_scroll.pack(side=tk.RIGHT, fill=tk.Y)
     tree.config(yscrollcommand=tree_scroll.set)
 
-    # --- Правая часть: превью ---
-    preview_frame = tk.Frame(paned, bg='#2c3e50')
-    paned.add(preview_frame, minsize=200)
-
-    preview = tk.Text(
-        preview_frame,
-        font=('Consolas', 10),
-        wrap=tk.NONE,
-        bg='#2c3e50',
-        fg='#ecf0f1',
-        insertbackground='white',
-        padx=8, pady=8, bd=0,
-        highlightthickness=0,
-        state=tk.DISABLED,
-    )
-    preview.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-
-    preview_scroll_y = ttk.Scrollbar(preview_frame, orient=tk.VERTICAL,
-                                     command=preview.yview)
-    preview_scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
-    preview.config(yscrollcommand=preview_scroll_y.set)
-
-    # Теги
-    preview.tag_config('dim', foreground='#95a5a6')
-    preview.tag_config('info', foreground='#3498db')
-    preview.tag_config('warn', foreground='#f39c12')
-    preview.tag_config('path', foreground='#2ecc71')
+    # --- Правая часть: превью (класс PreviewPanel) ---
+    preview_panel = PreviewPanel(paned, root=gui.root)
+    paned.add(preview_panel.widget, minsize=200)
 
     # ==================== Сохраняем ссылки в gui ДО первичного заполнения ===
     gui.files_explorer = explorer
     gui.files_tree = tree
-    gui.files_preview = preview
+    gui.files_preview = preview_panel.text
+    gui.files_preview_panel = preview_panel
 
     # ==================== Первичное заполнение ====================
     _refresh_tree(gui, explorer)
@@ -149,9 +124,6 @@ def build_files_tab(gui):
     # Горячие клавиши в дереве (англ. раскладка)
     tree.bind('<F5>', lambda e: _refresh_tree(gui, explorer))
 
-    # Копирование и выделение в превью
-    attach_copy_select_bindings(preview, gui.root)
-
 
 # ---------------------------------------------------------------------------
 # Работа с деревом
@@ -166,8 +138,10 @@ def _refresh_tree(gui, explorer):
         tree.delete(item)
 
     _populate(tree, '', explorer)
-    _set_preview_text(gui, 'Выберите файл слева, чтобы увидеть содержимое.\n',
-                      tag='dim')
+    gui.files_preview_panel.set_text(
+        'Выберите файл слева, чтобы увидеть содержимое.\n',
+        tag='dim',
+    )
 
 
 def _populate(tree, parent_rel, explorer, parent_item=''):
@@ -219,12 +193,13 @@ def _on_select(gui, tree, explorer):
 
     full = os.path.join(gui.agent.cwd or os.getcwd(), rel)
     if os.path.isdir(full):
-        _set_preview_text(gui,
-                          'Выберите файл, чтобы увидеть содержимое.\n',
-                          tag='dim')
+        gui.files_preview_panel.set_text(
+            'Выберите файл, чтобы увидеть содержимое.\n',
+            tag='dim',
+        )
         return
 
-    _show_file_in_preview(gui, full, rel)
+    gui.files_preview_panel.show_file(full, rel)
 
 
 def _show_selected(gui):
@@ -239,7 +214,7 @@ def _show_selected(gui):
         return
     full = os.path.join(gui.agent.cwd or os.getcwd(), rel)
     if os.path.isfile(full):
-        _show_file_in_preview(gui, full, rel)
+        gui.files_preview_panel.show_file(full, rel)
 
 
 def _copy_selected_path(gui):
@@ -279,83 +254,6 @@ def _show_tree_menu(gui, tree, explorer, event):
         menu.tk_popup(event.x_root, event.y_root)
     finally:
         menu.grab_release()
-
-
-# ---------------------------------------------------------------------------
-# Показ содержимого файла
-# ---------------------------------------------------------------------------
-
-def _show_file_in_preview(gui, full_path, rel_path):
-    """Прочитать файл с ограничениями и показать в правой панели."""
-    try:
-        size = os.path.getsize(full_path)
-    except OSError as e:
-        _set_preview_text(gui, f'Не удалось получить размер файла:\n{e}\n',
-                          tag='warn')
-        return
-
-    if size > PREVIEW_MAX_BYTES:
-        _set_preview_text(
-            gui,
-            f'Файл слишком большой для просмотра: {size / 1024 / 1024:.1f} МБ\n'
-            f'Лимит: {PREVIEW_MAX_BYTES // 1024 // 1024} МБ.\n',
-            tag='warn',
-        )
-        return
-
-    try:
-        with open(full_path, 'rb') as f:
-            raw = f.read(PREVIEW_MAX_BYTES)
-    except OSError as e:
-        _set_preview_text(gui, f'Не удалось прочитать файл:\n{e}\n', tag='warn')
-        return
-
-    text, encoding = decode_bytes(raw)
-
-    if text is None:
-        _set_preview_text(
-            gui,
-            'Не удалось определить кодировку файла.\n'
-            'Файл не является текстовым (или повреждена кодировка).\n',
-            tag='warn',
-        )
-        return
-
-    # Обрезаем по строкам
-    lines = text.splitlines()
-    truncated = False
-    if len(lines) > PREVIEW_MAX_LINES:
-        lines = lines[:PREVIEW_MAX_LINES]
-        truncated = True
-
-    body = '\n'.join(lines)
-
-    # Шапка
-    header = f'{rel_path}  [{encoding}, {size} байт]'
-    if encoding == 'cp1251':
-        header += '  (может быть неверно)'
-    if truncated:
-        header += f'  (показаны первые {PREVIEW_MAX_LINES} строк)'
-
-    preview = gui.files_preview
-    preview.config(state=tk.NORMAL)
-    preview.delete('1.0', tk.END)
-    preview.insert(tk.END, header + '\n', 'path')
-    preview.insert(tk.END, '─' * 60 + '\n', 'dim')
-    preview.insert(tk.END, body)
-    preview.see('1.0')
-    preview.config(state=tk.DISABLED)
-
-
-def _set_preview_text(gui, text, tag=None):
-    preview = gui.files_preview
-    preview.config(state=tk.NORMAL)
-    preview.delete('1.0', tk.END)
-    if tag:
-        preview.insert(tk.END, text, tag)
-    else:
-        preview.insert(tk.END, text)
-    preview.config(state=tk.DISABLED)
 
 
 # ---------------------------------------------------------------------------
