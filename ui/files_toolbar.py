@@ -6,17 +6,13 @@
 Компоновка (read-only):
     ● РУС  [Обновить] [Показать] [Копировать путь]   [✎ Редактор] [🔍 Поиск]
 
-Компоновка (editable):
-    ● РУС  [Обновить] [Показать] [Копировать путь]   [✎ Редактор] [🔍 Поиск]
-           [💾 Сохранить] [↶ Отменить] [✗ Закрыть]
-
 Индикатор раскладки — слева (как в «Консоли»).
 Кнопки дерева (Обновить / Показать / Копировать путь) — группа 1.
 Кнопки режима (Редактор / Поиск) — группа 2, прижаты вправо.
 
-Вторая строка (кнопки редактора) появляется только в editable:
-show_edit_row() / hide_edit_row(). Высота панели меняется
-динамически: 50 в read-only, 90 в editable.
+Кнопки редактирования (Сохранить / Отменить / Закрыть) вынесены
+в отдельный EditorToolbar (ui/editor/editor_toolbar.py) и живут
+на вкладке «Редактор».
 """
 
 import tkinter as tk
@@ -24,9 +20,8 @@ import tkinter as tk
 from ui.layout import attach_layout_indicator
 
 
-# Высота панели в разных режимах.
-HEIGHT_READONLY = 50
-HEIGHT_EDITABLE = 92
+# Высота панели.
+HEIGHT = 50
 
 
 class FilesToolbar:
@@ -38,11 +33,12 @@ class FilesToolbar:
                           on_show=...,
                           on_copy_path=...,
                           on_editor_toggle=...,
-                          on_search=...,
-                          on_save=...,
-                          on_undo=...,
-                          on_close_edit=...)
+                          on_search=...)
         tb.pack(fill=tk.X)
+
+    Параметры on_save / on_undo / on_close_edit сохранены в сигнатуре
+    для совместимости с files_tab.py, но не используются — кнопки
+    редактирования переехали в EditorToolbar.
     """
 
     def __init__(self, parent, gui,
@@ -60,12 +56,13 @@ class FilesToolbar:
         self._on_copy_path = on_copy_path
         self._on_editor_toggle = on_editor_toggle
         self._on_search = on_search
+        # Зарезервировано для совместимости с files_tab.py.
         self._on_save = on_save
         self._on_undo = on_undo
         self._on_close_edit = on_close_edit
 
         # --- Внешний Frame ---
-        self.frame = tk.Frame(parent, bg='#34495e', height=HEIGHT_READONLY)
+        self.frame = tk.Frame(parent, bg='#34495e', height=HEIGHT)
         self.frame.pack_propagate(False)
 
         # ==================== Первая строка ====================
@@ -114,49 +111,6 @@ class FilesToolbar:
         self.btn_search.pack(side=tk.LEFT, padx=(5, 15), pady=8)
         self._set_btn_disabled(self.btn_search)
 
-        # ==================== Вторая строка (editable) ====================
-        # Создаётся всегда, но изначально скрыта (pack_forget).
-        self.row2 = tk.Frame(self.frame, bg='#34495e', height=42)
-        # НЕ пакуем сейчас — show_edit_row() покажет.
-
-        # Отступ слева — под кнопку «Обновить» первой строки.
-        self._row2_pad = tk.Frame(self.row2, bg='#34495e', width=90)
-        self._row2_pad.pack(side=tk.LEFT, fill=tk.Y)
-
-        self.btn_save = self._make_btn(
-            self.row2, '💾 Сохранить',
-            lambda: self._on_save() if self._on_save else None,
-        )
-        self.btn_save.pack(side=tk.LEFT, padx=(5, 5), pady=6)
-
-        self.btn_undo = self._make_btn(
-            self.row2, '↶ Отменить',
-            lambda: self._on_undo() if self._on_undo else None,
-        )
-        self.btn_undo.pack(side=tk.LEFT, padx=5, pady=6)
-
-        self.btn_close_edit = self._make_btn(
-            self.row2, '✗ Закрыть',
-            lambda: self._on_close_edit() if self._on_close_edit else None,
-        )
-        self.btn_close_edit.pack(side=tk.LEFT, padx=(5, 15), pady=6)
-
-    # ------------------------------------------------------------------
-    # Публичный интерфейс: режим
-    # ------------------------------------------------------------------
-
-    def show_edit_row(self):
-        """Показать вторую строку кнопок (editable)."""
-        if not self.row2.winfo_ismapped():
-            self.row2.pack(side=tk.TOP, fill=tk.X)
-            self.frame.config(height=HEIGHT_EDITABLE)
-
-    def hide_edit_row(self):
-        """Скрыть вторую строку кнопок (read-only)."""
-        if self.row2.winfo_ismapped():
-            self.row2.pack_forget()
-            self.frame.config(height=HEIGHT_READONLY)
-
     # ------------------------------------------------------------------
     # Публичный интерфейс: состояния кнопок
     # ------------------------------------------------------------------
@@ -184,20 +138,6 @@ class FilesToolbar:
         state = tk.NORMAL if enabled else tk.DISABLED
         for btn in (self.btn_refresh, self.btn_show, self.btn_copy_path):
             btn.config(state=state)
-
-    def set_save_enabled(self, enabled):
-        """Включить/выключить кнопку «Сохранить»."""
-        if enabled:
-            self._set_btn_enabled(self.btn_save)
-        else:
-            self._set_btn_disabled(self.btn_save)
-
-    def set_undo_enabled(self, enabled):
-        """Включить/выключить кнопку «Отменить»."""
-        if enabled:
-            self._set_btn_enabled(self.btn_undo)
-        else:
-            self._set_btn_disabled(self.btn_undo)
 
     # ------------------------------------------------------------------
     # Вспомогательное
