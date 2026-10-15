@@ -1,10 +1,23 @@
 """
-Превью файла (только чтение) для встроенного редактора.
+Превью файла (только чтение + редактирование) для встроенного редактора.
 
 Класс PreviewPanel: Frame + Text + скролл + теги.
 Использует decode_bytes из ui.editor.coding.
 
+Read-only реализован через state=NORMAL + блокировку <Key>
+(возврат 'break'). Это даёт выделение мышью, фокус и работу
+Ctrl+C / Ctrl+A, при этом печатать нельзя.
+
+Возможности:
+- read-only: показать содержимое файла.
+- editable: переключение в режим редактирования (set_editable).
+- отслеживание изменений: is_modified, can_undo, undo.
+- откат к прочитанному: reset_to_original.
+- callback on_modified_change(changed: bool) — при изменениях.
+
 Перенесено из files_tab.py (шаг 0.3).
+Расширено методами редактирования (шаг 1.3a).
+Read-only через NORMAL + Key-блокировку (шаг 1.3a-fix).
 """
 
 import os
@@ -31,19 +44,26 @@ class PreviewPanel:
     """Панель превью: показывает содержимое файла или текст-подсказку.
 
     Использование:
-        panel = PreviewPanel(parent, root=gui.root)
+        panel = PreviewPanel(parent, root=gui.root,
+                             on_modified_change=...)
         paned.add(panel.widget, minsize=200)
         panel.set_text('Выберите файл...', tag='dim')
         panel.show_file(full_path, rel_path)
     """
 
-    def __init__(self, parent, root):
+    def __init__(self, parent, root, on_modified_change=None):
         self._root = root
+        self._on_modified_change = on_modified_change
+        self._original_text = ''
+        self._editable = False
 
         # --- Внешний Frame ---
         self.frame = tk.Frame(parent, bg='#2c3e50')
 
         # --- Text ---
+        # Изначально state=NORMAL. Read-only обеспечивается через
+        # блокировку <Key> (см. _apply_readonly). Это нужно, чтобы
+        # виджет брал фокус, выделял текст мышью и работали Ctrl+C/Ctrl+A.
         self.text = tk.Text(
             self.frame,
             font=('Consolas', 10),
@@ -53,7 +73,10 @@ class PreviewPanel:
             insertbackground='white',
             padx=8, pady=8, bd=0,
             highlightthickness=0,
-            state=tk.DISABLED,
+            state=tk.NORMAL,
+            undo=True,
+            autoseparators=True,
+            maxundo=-1,
         )
         self.text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
@@ -69,11 +92,18 @@ class PreviewPanel:
         self.text.tag_config('warn', foreground='#f39c12')
         self.text.tag_config('path', foreground='#2ecc71')
 
-        # --- Копирование/выделение ---
+        # --- Копирование/выделение (Ctrl+C, Ctrl+A) ---
         attach_copy_select_bindings(self.text, root)
 
+        # --- Отслеживание изменений (для editable) ---
+        self.text.bind('<KeyRelease>', self._on_text_changed)
+        self.text.bind('<ButtonRelease-1>', self._on_text_changed)
+
+        # Стартовое состояние — read-only.
+        self._apply_readonly()
+
     # ------------------------------------------------------------------
-    # Публичный интерфейс
+    # Публичный интерфейс: виджет
     # ------------------------------------------------------------------
 
     @property
@@ -81,24 +111,39 @@ class PreviewPanel:
         """Frame для упаковки в paned."""
         return self.frame
 
+    # ------------------------------------------------------------------
+    # Публичный интерфейс: содержимое
+    # ------------------------------------------------------------------
+
     def clear(self):
         """Очистить панель."""
-        self.text.config(state=tk.NORMAL)
         self.text.delete('1.0', tk.END)
-        self.text.config(state=tk.DISABLED)
+        self._original_text = ''
+        self._apply_readonly()
 
     def set_text(self, text, tag=None):
-        """Показать произвольный текст (подсказка, ошибка)."""
-        self.text.config(state=tk.NORMAL)
+        """Показать произвольный текст (подсказка, ошибка).
+
+        Сбрасывает оригинал — для не-файловых сообщений.
+        """
         self.text.delete('1.0', tk.END)
         if tag:
             self.text.insert(tk.END, text, tag)
         else:
             self.text.insert(tk.END, text)
-        self.text.config(state=tk.DISABLED)
+        self._original_text = self.get_content()
+        self._apply_readonly()
+
+    def get_content(self):
+        """Текущее содержимое панели (строка)."""
+        return self.text.get('1.0', tk.END)
 
     def show_file(self, full_path, rel_path):
-        """Прочитать файл с ограничениями и показать в панели."""
+        """Прочитать файл с ограничениями и показать в панели.
+
+        Как и раньше — с шапкой (путь, кодировка, размер).
+        Шапка переедет в статус-бар на шаге 1.3c.
+        """
         try:
             size = os.path.getsize(full_path)
         except OSError as e:
@@ -150,10 +195,126 @@ class PreviewPanel:
         if truncated:
             header += f'  (показаны первые {PREVIEW_MAX_LINES} строк)'
 
-        self.text.config(state=tk.NORMAL)
         self.text.delete('1.0', tk.END)
         self.text.insert(tk.END, header + '\n', 'path')
         self.text.insert(tk.END, '─' * 60 + '\n', 'dim')
         self.text.insert(tk.END, body)
         self.text.see('1.0')
-        self.text.config(state=tk.DISABLED)
+
+        # Оригинал — то, что прочитали (без шапки, только body).
+        self._original_text = body
+        self._reset_undo()
+        self._apply_readonly()
+
+    # ------------------------------------------------------------------
+    # Публичный интерфейс: редактирование
+    # ------------------------------------------------------------------
+
+    def set_editable(self, editable):
+        """Включить/выключить режим редактирования."""
+        self._editable = bool(editable)
+        if self._editable:
+            self._apply_editable()
+        else:
+            self._apply_readonly()
+        self._notify_modified()
+
+    def is_editable(self):
+        """Режим редактирования включён?"""
+        return self._editable
+
+    def is_modified(self):
+        """Содержимое отличается от оригинала?"""
+        if not self._original_text:
+            return False
+        current = self._extract_body()
+        return current != self._original_text
+
+    def can_undo(self):
+        """Есть что отменять?"""
+        try:
+            return bool(self.text.edit_can_undo())
+        except tk.TclError:
+            return False
+
+    def undo(self):
+        """Отменить последнее изменение."""
+        if not self.can_undo():
+            return
+        try:
+            self.text.edit_undo()
+        except tk.TclError:
+            pass
+        self._notify_modified()
+
+    def reset_to_original(self):
+        """Вернуть содержимое к прочитанному оригиналу."""
+        if not self._original_text:
+            return
+        self.text.delete('1.0', tk.END)
+        self.text.insert(tk.END, self._original_text)
+        self._reset_undo()
+        if self._editable:
+            self._apply_editable()
+        else:
+            self._apply_readonly()
+        self._notify_modified()
+
+    # ------------------------------------------------------------------
+    # Внутреннее: режимы
+    # ------------------------------------------------------------------
+
+    def _apply_readonly(self):
+        """Read-only: NORMAL + блокировка ввода с клавиатуры.
+
+        NORMAL нужен, чтобы виджет брал фокус, выделял мышью
+        и работали Ctrl+C / Ctrl+A. Ввод блокируется <Key> -> 'break'.
+        """
+        self.text.config(state=tk.NORMAL)
+        self.text.bind('<Key>', lambda e: 'break')
+
+    def _apply_editable(self):
+        """Editable: NORMAL + снятие блокировки ввода."""
+        self.text.config(state=tk.NORMAL)
+        self.text.unbind('<Key>')
+
+    # ------------------------------------------------------------------
+    # Внутреннее: изменения
+    # ------------------------------------------------------------------
+
+    def _extract_body(self):
+        """Извлечь текст без шапки (для сравнения с оригиналом).
+
+        Шапка пока есть (до 1.3c), поэтому при редактировании её
+        надо игнорировать. Пока — простая эвристика: тело идёт
+        после второй строки (шапка + разделитель).
+        """
+        content = self.text.get('1.0', tk.END)
+        # Если первая строка содержит '[' и ']' — это шапка.
+        lines = content.split('\n')
+        if lines and '[' in lines[0] and ']' in lines[0]:
+            # Пропускаем шапку и разделитель (2 строки).
+            return '\n'.join(lines[2:])
+        return content
+
+    def _reset_undo(self):
+        """Сбросить стек undo/redo."""
+        try:
+            self.text.edit_reset()
+            self.text.edit_modified(False)
+        except tk.TclError:
+            pass
+
+    def _on_text_changed(self, event=None):
+        """Текст изменился — уведомить подписчика."""
+        if not self._editable:
+            return
+        self._notify_modified()
+
+    def _notify_modified(self):
+        """Сообщить подписчику о текущем состоянии modified."""
+        if self._on_modified_change:
+            try:
+                self._on_modified_change(self.is_modified())
+            except Exception:
+                pass
