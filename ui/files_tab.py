@@ -28,6 +28,7 @@ from core.files import FileSystemExplorer
 
 from ui.text_helpers import attach_copy_select_bindings
 from ui.layout import attach_layout_indicator
+from ui.editor.coding import decode_bytes
 
 
 # ---------------------------------------------------------------------------
@@ -37,10 +38,6 @@ from ui.layout import attach_layout_indicator
 PREVIEW_MAX_BYTES = 1024 * 1024      # 1 МБ
 PREVIEW_MAX_LINES = 10_000
 PLACEHOLDER = '__placeholder__'      # маркер неразвёрнутого узла
-
-# Порядок попыток декодирования. Первая удачная — используется.
-# utf-8-sig — тот же utf-8, но снимает BOM, если он есть.
-ENCODING_ATTEMPTS = ('utf-8-sig', 'utf-16', 'utf-32', 'utf-8', 'cp1251')
 
 
 # ---------------------------------------------------------------------------
@@ -313,7 +310,7 @@ def _show_file_in_preview(gui, full_path, rel_path):
         _set_preview_text(gui, f'Не удалось прочитать файл:\n{e}\n', tag='warn')
         return
 
-    text, encoding = _decode_bytes(raw)
+    text, encoding = decode_bytes(raw)
 
     if text is None:
         _set_preview_text(
@@ -348,16 +345,6 @@ def _show_file_in_preview(gui, full_path, rel_path):
     preview.insert(tk.END, body)
     preview.see('1.0')
     preview.config(state=tk.DISABLED)
-
-
-def _decode_bytes(raw: bytes):
-    """Попробовать декодировать байты. Возвращает (text, encoding) или (None, None)."""
-    for enc in ENCODING_ATTEMPTS:
-        try:
-            return raw.decode(enc), enc
-        except (UnicodeDecodeError, LookupError):
-            continue
-    return None, None
 
 
 def _set_preview_text(gui, text, tag=None):
