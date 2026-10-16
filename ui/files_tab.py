@@ -22,10 +22,14 @@
 - двойной клик по папке → раскрыть/свернуть,
 - контекстное меню: Показать / Открыть в системе (серый) /
   Копировать путь / Обновить.
+
+Кнопка [✎ Редактор] активна только при выделенном файле.
+Клик по ней открывает выделенный файл во вкладке «Редактор».
 """
 
 import os
 import tkinter as tk
+from tkinter import messagebox
 
 from core.files import FileSystemExplorer
 
@@ -55,7 +59,7 @@ def build_files_tab(gui):
         on_refresh=lambda: files_tree.refresh(),
         on_show=lambda: _show_selected(gui),
         on_copy_path=lambda: _copy_selected_path(gui),
-        on_editor_toggle=None,        # логика — на шаге 1.3b
+        on_editor_toggle=lambda: _open_in_editor(gui),
     )
     toolbar.frame.pack(fill=tk.X)
 
@@ -77,11 +81,16 @@ def build_files_tab(gui):
             tag='dim',
         )
 
+    # --- Callback смены выделения: включает кнопку «Редактор» ---
+    def _on_selection_changed(rel_path, is_file):
+        toolbar.set_editor_enabled(is_file)
+
     # --- Левая часть: дерево ---
     files_tree = FilesTree(
         paned, explorer, project_root,
         on_file_selected=_on_file_selected,
         on_folder_selected=_on_folder_selected,
+        on_selection_changed=_on_selection_changed,
     )
 
     # Порядок добавления в paned: дерево слева, превью справа.
@@ -98,6 +107,7 @@ def build_files_tab(gui):
 
     # ==================== Первичное заполнение ====================
     files_tree.refresh()
+    toolbar.set_editor_enabled(False)
     preview_panel.set_text(
         'Выберите файл слева, чтобы увидеть содержимое.\n',
         tag='dim',
@@ -143,6 +153,36 @@ def _copy_selected_path(gui):
         gui.status_bar.config(text=f'Скопирован путь: {rel}')
     except tk.TclError:
         pass
+
+
+def _open_in_editor(gui):
+    """Открыть выделенный файл во вкладке «Редактор».
+
+    Если файл не выделен или выделена папка — предупреждение.
+    """
+    ft = gui.files_tree_widget
+    rel = ft.get_selected_rel()
+    full = ft.get_selected_full()
+
+    if not rel or not full or not os.path.isfile(full):
+        messagebox.showwarning(
+            'Редактор',
+            'Сначала выберите файл в списке.',
+            parent=gui.root,
+        )
+        return
+
+    # Показать файл в панели редактора.
+    gui.editor_panel.show_file(full, rel)
+
+    # Переключить notebook на вкладку «Редактор».
+    try:
+        gui.notebook.select(gui.tab_editor)
+    except Exception:
+        pass
+
+    # Статус-бар: показываем метаданные файла.
+    gui.editor_status.show_editing(rel)
 
 
 def _show_tree_menu(gui, event):

@@ -17,7 +17,8 @@
     [EditorToolbar]                    — сверху
     [PreviewPanel в editable]          — во весь остаток
 
-Пока файл не открыт — панель показывает подсказку.
+Пока файл не открыт — панель показывает подсказку,
+кнопки редактирования неактивны.
 """
 
 import tkinter as tk
@@ -51,6 +52,11 @@ def build_editor_tab(gui):
         on_search=None,     # поиск — отдельная задача
     )
     toolbar.frame.pack(fill=tk.X)
+
+    # Файл не открыт — кнопки редактирования неактивны.
+    toolbar.set_save_enabled(False)
+    toolbar.set_undo_enabled(False)
+    toolbar.set_close_enabled(False)
 
     # ==================== Панель редактирования ====================
     panel = PreviewPanel(tab, root=gui.root)
