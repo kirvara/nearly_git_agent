@@ -68,3 +68,42 @@ def _walk(
             # Файл исчез между scandir и компиляцией, или кодировка
             # имени не влезла — не наша забота, пропускаем.
             continue
+
+
+# ---------------------------------------------------------------------------
+# Проверка одного файла по тексту (для редактора, без записи на диск)
+# ---------------------------------------------------------------------------
+
+def check_text(text: str, filename: str = '<editor>') -> str | None:
+    """Проверить синтаксис Python-текста.
+
+    Возвращает None, если всё хорошо, иначе строку с описанием ошибки
+    вида 'filename:line: message'.
+
+    Использует compile() — НЕ выполняет код, только парсит.
+    """
+    try:
+        compile(text, filename, 'exec')
+    except SyntaxError as e:
+        line = e.lineno if e.lineno is not None else '?'
+        msg = e.msg or 'синтаксическая ошибка'
+        return f'{filename}:{line}: {msg}'
+    except ValueError as e:
+        # Например, нулевой байт в исходнике (compile ругается ValueError).
+        return f'{filename}: {e}'
+    return None
+
+
+def check_json(text: str, filename: str = '<editor>') -> str | None:
+    """Проверить структуру JSON-текста.
+
+    Возвращает None, если всё хорошо, иначе строку с описанием ошибки
+    вида 'filename:line: message'.
+    """
+    import json
+    try:
+        json.loads(text)
+    except json.JSONDecodeError as e:
+        line = e.lineno if e.lineno is not None else '?'
+        return f'{filename}:{line}: {e.msg}'
+    return None
