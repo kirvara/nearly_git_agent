@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Сборщик режима редактирования для вкладки «Редактор».
 
-EditableController связывает три модуля редактора:
+EditableController связывает модули редактора:
     EditorToolbar  — кнопки Сохранить / Отменить / Закрыть / Поиск
     PreviewPanel   — панель текста (редактирование, undo, modified)
     StatusEdit     — статус-бар
@@ -13,27 +13,29 @@ EditableController связывает три модуля редактора:
     enter(full_path, rel_path) — открыть файл в editable.
     save()                     — сохранить на диск.
     undo()                     — отменить последнее изменение.
+    exit()                     — закрыть файл (с диалогом при изменениях).
+    close_without_save()       — сбросить панель и вернуться на «Файлы».
     _on_modified_change()      — обновить состояние кнопок.
-
-Что НЕ делает (следующие шаги):
-    exit() с диалогом, close_without_save() — задача 1.4.6.
-    Кнопка [✗ Закрыть] остаётся серой.
 """
+
+import tkinter as tk
+from tkinter import messagebox
 
 
 class EditableController:
     """Сборщик режима редактирования.
 
     Использование:
-        ctrl = EditableController(toolbar, panel, status)
+        ctrl = EditableController(toolbar, panel, status, gui)
         ctrl.wire()                       # подключить колбэки
         ctrl.enter(full_path, rel_path)   # открыть файл
     """
 
-    def __init__(self, toolbar, panel, status):
+    def __init__(self, toolbar, panel, status, gui):
         self._toolbar = toolbar
         self._panel = panel
         self._status = status
+        self._gui = gui
         self._wired = False
 
     # ------------------------------------------------------------------
@@ -52,7 +54,7 @@ class EditableController:
         # Кнопки тулбара → методы контроллера.
         self._toolbar.btn_save.config(command=self.save)
         self._toolbar.btn_undo.config(command=self.undo)
-        # [✗ Закрыть] пока не подключаем — задача 1.4.6.
+        self._toolbar.btn_close.config(command=self.exit)
 
         # Панель → контроллер (изменение текста).
         self._panel.set_on_modified_change(self._on_modified_change)
@@ -87,9 +89,68 @@ class EditableController:
         self._panel.undo()
         self._update_buttons()
 
+    def exit(self):
+        """Закрыть файл. При наличии изменений — спросить пользователя.
+
+        Диалог: Сохранить / Выйти без сохранения / Отмена.
+            Сохранить            → save(); при успехе — закрыть.
+            Выйти без сохранения → close_without_save().
+            Отмена               → ничего не делать.
+        """
+        if not self._panel.get_full_path():
+            # Файл не открыт — просто вернуться на «Файлы».
+            self._return_to_files()
+            return
+
+        if not self._panel.is_modified():
+            # Нечего терять — закрываем без диалога.
+            self.close_without_save()
+            return
+
+        answer = messagebox.askyesnocancel(
+            'Закрыть файл',
+            'Файл изменён. Сохранить перед закрытием?',
+            parent=self._gui.root,
+        )
+
+        if answer is None:
+            # Отмена — ничего не делаем.
+            return
+
+        if answer:
+            # Сохранить.
+            ok, error = self._panel.save_to_disk()
+            if not ok:
+                self._status.show_error(error or 'Не удалось сохранить')
+                self._update_buttons()
+                return
+            self._status.show_text('Сохранено')
+            self.close_without_save()
+            return
+
+        # Выйти без сохранения.
+        self.close_without_save()
+
+    def close_without_save(self):
+        """Сбросить панель и вернуться на вкладку «Файлы».
+
+        Кнопки редактора — серые, статус — «Готов».
+        """
+        self._panel.close_file()
+        self._status.show_text('Готов')
+        self._update_buttons()
+        self._return_to_files()
+
     # ------------------------------------------------------------------
     # Внутреннее
     # ------------------------------------------------------------------
+
+    def _return_to_files(self):
+        """Переключить Notebook на вкладку «Файлы»."""
+        try:
+            self._gui.notebook.select(self._gui.tab_files)
+        except Exception:
+            pass
 
     def _on_modified_change(self, changed):
         """Колбэк от панели: текст изменился.
@@ -102,17 +163,17 @@ class EditableController:
     def _update_buttons(self):
         """Пересчитать состояния кнопок по состоянию панели.
 
-        Матрица (см. задачу 1.4.4):
-            файл не открыт      → всё серое
-            открыт, без изменений → всё серое
-            открыт, есть изменения → Сохранить и Отменить активны
-            отменил всё          → Сохранить и Отменить серые
-
-        Кнопка [✗ Закрыть] остаётся серой — задача 1.4.6.
+        Матрица:
+            файл не открыт         → всё серое
+            открыт, без изменений  → [✗ Закрыть] активна, остальное серое
+            открыт, есть изменения → Сохранить, Отменить, Закрыть активны
+            отменил всё            → Сохранить и Отменить серые,
+                                     Закрыть активна
         """
         modified = self._panel.is_modified()
         can_undo = self._panel.can_undo()
+        has_file = bool(self._panel.get_full_path())
 
         self._toolbar.set_save_enabled(modified)
         self._toolbar.set_undo_enabled(can_undo)
-        self._toolbar.set_close_enabled(False)
+        self._toolbar.set_close_enabled(has_file)

@@ -75,7 +75,7 @@ def build_editor_tab(gui):
     status = StatusEdit(gui)
 
     # ==================== Сборщик ====================
-    controller = EditableController(toolbar, panel, status)
+    controller = EditableController(toolbar, panel, status, gui)
     controller.wire()
 
     # ==================== Сохраняем ссылки в gui ====================

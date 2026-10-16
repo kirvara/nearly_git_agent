@@ -326,6 +326,27 @@ class PreviewPanel:
         self._notify_modified()
         return True, None
 
+    def close_file(self):
+        """Закрыть текущий файл: сбросить метаданные и вернуть read-only.
+
+        Панель остаётся существовать, но:
+            _full_path = None
+            _rel_path  = ''
+            _encoding  = 'utf-8'
+            _editable  = False
+            _original_text = ''
+        Содержимое очищается, состояние — read-only,
+        подписчик уведомляется (is_modified → False).
+        """
+        self.text.delete('1.0', tk.END)
+        self._original_text = ''
+        self._full_path = None
+        self._rel_path = ''
+        self._encoding = 'utf-8'
+        self._editable = False
+        self._apply_readonly()
+        self._notify_modified()
+
     def set_on_modified_change(self, callback):
         """Назначить колбэк изменения текста.
 
