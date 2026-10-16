@@ -23,6 +23,10 @@ run_archive_flow в отдельном потоке: создаёт delta-арх
 «Создать» сначала запускает tests/run_tests.py в фоне.
 Упали — коммит отменяется, вкладка Git переключается,
 вывод тестов показывается в области вывода.
+
+Поле «Область» — Combobox со списком областей из
+core.commit_areas.get_areas(settings). state='normal' —
+можно выбирать из списка или вводить своё.
 """
 
 import os
@@ -30,6 +34,7 @@ import subprocess
 import tkinter as tk
 from tkinter import ttk
 
+from core.commit_areas import get_areas
 from ui.spinner import start_spinner, stop_spinner
 from ui.text_helpers import attach_context_menu, attach_copy_select_bindings
 from ui.layout import attach_layout_indicator
@@ -162,14 +167,15 @@ def build_git_tab(gui):
     ).pack(side=tk.LEFT)
 
     commit_scope_var = tk.StringVar(value='')
-    commit_scope_entry = tk.Entry(
+    commit_scope_combo = ttk.Combobox(
         row1,
         textvariable=commit_scope_var,
+        state='normal',
+        width=12,
         font=('Consolas', 10),
-        bg='#ecf0f1', fg='#2c3e50',
-        width=12
+        values=tuple(get_areas(gui.settings_data)),
     )
-    commit_scope_entry.pack(side=tk.LEFT, padx=(5, 15))
+    commit_scope_combo.pack(side=tk.LEFT, padx=(5, 15))
 
     tk.Label(
         row1, text='Заголовок:',
