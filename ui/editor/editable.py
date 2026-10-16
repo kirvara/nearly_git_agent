@@ -92,10 +92,11 @@ class EditableController:
     def exit(self):
         """Закрыть файл. При наличии изменений — спросить пользователя.
 
-        Диалог: Сохранить / Выйти без сохранения / Отмена.
-            Сохранить            → save(); при успехе — закрыть.
-            Выйти без сохранения → close_without_save().
-            Отмена               → ничего не делать.
+        Диалог: Да / Нет / Отмена (системные кнопки messagebox).
+        Текст сообщения расшифровывает, что делает каждая кнопка:
+            Да      — сохранить
+            Нет     — выйти без сохранения
+            Отмена  — вернуться в редактор
         """
         if not self._panel.get_full_path():
             # Файл не открыт — просто вернуться на «Файлы».
@@ -107,9 +108,14 @@ class EditableController:
             self.close_without_save()
             return
 
+        rel_path = self._panel.get_rel_path() or 'файл'
         answer = messagebox.askyesnocancel(
             'Закрыть файл',
-            'Файл изменён. Сохранить перед закрытием?',
+            f'Файл {rel_path} изменён.\n\n'
+            'Сохранить перед закрытием?\n\n'
+            '    Да      — сохранить\n'
+            '    Нет     — выйти без сохранения\n'
+            '    Отмена  — вернуться в редактор',
             parent=self._gui.root,
         )
 
@@ -118,7 +124,7 @@ class EditableController:
             return
 
         if answer:
-            # Сохранить.
+            # Да — сохранить.
             ok, error = self._panel.save_to_disk()
             if not ok:
                 self._status.show_error(error or 'Не удалось сохранить')
@@ -128,7 +134,7 @@ class EditableController:
             self.close_without_save()
             return
 
-        # Выйти без сохранения.
+        # Нет — выйти без сохранения.
         self.close_without_save()
 
     def close_without_save(self):

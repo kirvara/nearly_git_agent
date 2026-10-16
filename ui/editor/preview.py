@@ -15,12 +15,15 @@ Ctrl+C / Ctrl+A, при этом печатать нельзя.
 - откат к прочитанному: reset_to_original.
 - callback on_modified_change(changed: bool) — при изменениях.
 - сохранение на диск: save_to_disk() через core.editor_io.
+- закрытие файла: close_file().
 
 Перенесено из files_tab.py (шаг 0.3).
 Расширено методами редактирования (шаг 1.3a).
 Read-only через NORMAL + Key-блокировку (шаг 1.3a-fix).
 Запоминание пути и кодировки + save_to_disk (шаг 1.4.3).
 can_undo через is_modified (шаг 1.4.6).
+close_file() для возврата на «Файлы» (шаг 1.4.7).
+_extract_body() срезает хвостовой \n от tk.Text.get (шаг 1.4.7-fix).
 """
 
 import os
@@ -160,7 +163,7 @@ class PreviewPanel:
             self.text.insert(tk.END, text, tag)
         else:
             self.text.insert(tk.END, text)
-        self._original_text = self.get_content()
+        self._original_text = self.get_content().rstrip('\n')
         self._full_path = None
         self._rel_path = ''
         self._apply_readonly()
@@ -383,14 +386,18 @@ class PreviewPanel:
         Шапка пока есть (до 1.3c), поэтому при редактировании её
         надо игнорировать. Пока — простая эвристика: тело идёт
         после второй строки (шапка + разделитель).
+
+        tk.Text.get('1.0', END) всегда добавляет хвостовой '\\n',
+        поэтому срезаем его через rstrip('\\n') — иначе is_modified()
+        даёт True сразу после открытия файла.
         """
         content = self.text.get('1.0', tk.END)
         # Если первая строка содержит '[' и ']' — это шапка.
         lines = content.split('\n')
         if lines and '[' in lines[0] and ']' in lines[0]:
             # Пропускаем шапку и разделитель (2 строки).
-            return '\n'.join(lines[2:])
-        return content
+            return '\n'.join(lines[2:]).rstrip('\n')
+        return content.rstrip('\n')
 
     def _reset_undo(self):
         """Сбросить стек undo/redo."""
