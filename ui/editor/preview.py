@@ -324,6 +324,14 @@ class PreviewPanel:
         self._reset_undo()
         self._notify_modified()
         return True, None
+    
+    def set_on_modified_change(self, callback):
+        """Назначить колбэк изменения текста.
+
+        Вызывается при любом изменении текста (и при set_editable).
+        callback(changed: bool).
+        """
+        self._on_modified_change = callback
 
     # ------------------------------------------------------------------
     # Внутреннее: режимы

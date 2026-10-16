@@ -11,7 +11,7 @@
 
 Вкладка только собирает: тулбар + панель редактирования + статус.
 Логика (открытие файла, сохранение, диалоги) — в EditableController
-(ui/editor/editable.py, задача 1.3b.6-new) и в gui.py (1.3b.4-new).
+(ui/editor/editable.py) и в gui.py.
 
 Компоновка:
     [EditorToolbar]                    — сверху
@@ -23,6 +23,7 @@
 
 import tkinter as tk
 
+from ui.editor.editable import EditableController
 from ui.editor.editor_toolbar import EditorToolbar
 from ui.editor.preview import PreviewPanel
 from ui.editor.status_edit import StatusEdit
@@ -36,17 +37,18 @@ def build_editor_tab(gui):
     """Построить вкладку «Редактор» внутри gui.tab_editor.
 
     Возвращает объект-контейнер с полями:
-        frame   — tk.Frame вкладки
-        toolbar — EditorToolbar
-        panel   — PreviewPanel
-        status  — StatusEdit
+        frame      — tk.Frame вкладки
+        toolbar    — EditorToolbar
+        panel      — PreviewPanel
+        status     — StatusEdit
+        controller — EditableController
     """
     tab = gui.tab_editor
 
     # ==================== Верхняя панель (тулбар) ====================
     toolbar = EditorToolbar(
         tab, gui,
-        on_save=None,       # подключит EditableController (1.3b.6-new)
+        on_save=None,       # подключается в controller.wire()
         on_undo=None,
         on_close=None,
         on_search=None,     # поиск — отдельная задача
@@ -72,13 +74,21 @@ def build_editor_tab(gui):
     # ==================== Статус-бар ====================
     status = StatusEdit(gui)
 
+    # ==================== Сборщик ====================
+    controller = EditableController(toolbar, panel, status)
+    controller.wire()
+
     # ==================== Сохраняем ссылки в gui ====================
     gui.editor_toolbar = toolbar
     gui.editor_panel = panel
     gui.editor_status = status
+    gui.editor_controller = controller
 
     # ==================== Контейнер ====================
-    return EditorTab(frame=tab, toolbar=toolbar, panel=panel, status=status)
+    return EditorTab(
+        frame=tab, toolbar=toolbar, panel=panel,
+        status=status, controller=controller,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -92,8 +102,9 @@ class EditorTab:
     к toolbar / panel / status, не лазая в gui.*.
     """
 
-    def __init__(self, frame, toolbar, panel, status):
+    def __init__(self, frame, toolbar, panel, status, controller):
         self.frame = frame
         self.toolbar = toolbar
         self.panel = panel
         self.status = status
+        self.controller = controller
