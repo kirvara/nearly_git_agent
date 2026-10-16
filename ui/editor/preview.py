@@ -14,16 +14,19 @@ Ctrl+C / Ctrl+A, при этом печатать нельзя.
 - отслеживание изменений: is_modified, can_undo, undo.
 - откат к прочитанному: reset_to_original.
 - callback on_modified_change(changed: bool) — при изменениях.
+- сохранение на диск: save_to_disk() через core.editor_io.
 
 Перенесено из files_tab.py (шаг 0.3).
 Расширено методами редактирования (шаг 1.3a).
 Read-only через NORMAL + Key-блокировку (шаг 1.3a-fix).
+Запоминание пути и кодировки + save_to_disk (шаг 1.4.3).
 """
 
 import os
 import tkinter as tk
 from tkinter import ttk
 
+from core.editor_io import write_text
 from ui.editor.coding import decode_bytes
 from ui.text_helpers import attach_copy_select_bindings
 
@@ -49,6 +52,7 @@ class PreviewPanel:
         paned.add(panel.widget, minsize=200)
         panel.set_text('Выберите файл...', tag='dim')
         panel.show_file(full_path, rel_path)
+        ok, err = panel.save_to_disk()
     """
 
     def __init__(self, parent, root, on_modified_change=None):
@@ -56,6 +60,11 @@ class PreviewPanel:
         self._on_modified_change = on_modified_change
         self._original_text = ''
         self._editable = False
+
+        # Метаданные открытого файла (для сохранения).
+        self._full_path = None
+        self._rel_path = ''
+        self._encoding = 'utf-8'
 
         # --- Внешний Frame ---
         self.frame = tk.Frame(parent, bg='#2c3e50')
@@ -112,6 +121,22 @@ class PreviewPanel:
         return self.frame
 
     # ------------------------------------------------------------------
+    # Публичный интерфейс: метаданные файла
+    # ------------------------------------------------------------------
+
+    def get_full_path(self):
+        """Полный путь открытого файла (None, если ничего не открыто)."""
+        return self._full_path
+
+    def get_rel_path(self):
+        """Относительный путь открытого файла ('' — если ничего)."""
+        return self._rel_path
+
+    def get_encoding(self):
+        """Кодировка открытого файла ('utf-8' по умолчанию)."""
+        return self._encoding
+
+    # ------------------------------------------------------------------
     # Публичный интерфейс: содержимое
     # ------------------------------------------------------------------
 
@@ -119,12 +144,15 @@ class PreviewPanel:
         """Очистить панель."""
         self.text.delete('1.0', tk.END)
         self._original_text = ''
+        self._full_path = None
+        self._rel_path = ''
+        self._encoding = 'utf-8'
         self._apply_readonly()
 
     def set_text(self, text, tag=None):
         """Показать произвольный текст (подсказка, ошибка).
 
-        Сбрасывает оригинал — для не-файловых сообщений.
+        Сбрасывает оригинал и метаданные — для не-файловых сообщений.
         """
         self.text.delete('1.0', tk.END)
         if tag:
@@ -132,6 +160,8 @@ class PreviewPanel:
         else:
             self.text.insert(tk.END, text)
         self._original_text = self.get_content()
+        self._full_path = None
+        self._rel_path = ''
         self._apply_readonly()
 
     def get_content(self):
@@ -206,6 +236,11 @@ class PreviewPanel:
         self._reset_undo()
         self._apply_readonly()
 
+        # Метаданные для сохранения.
+        self._full_path = full_path
+        self._rel_path = rel_path
+        self._encoding = encoding or 'utf-8'
+
     # ------------------------------------------------------------------
     # Публичный интерфейс: редактирование
     # ------------------------------------------------------------------
@@ -259,6 +294,36 @@ class PreviewPanel:
         else:
             self._apply_readonly()
         self._notify_modified()
+
+    # ------------------------------------------------------------------
+    # Публичный интерфейс: сохранение
+    # ------------------------------------------------------------------
+
+    def save_to_disk(self):
+        """Сохранить текущее содержимое в файл.
+
+        Возвращает (ok, error):
+            ok=True,  error=None   — успех;
+            ok=False, error=<текст> — ошибка.
+
+        Если файл не открыт — (False, 'Файл не открыт').
+        При успехе оригинал обновляется, undo сбрасывается,
+        is_modified() возвращает False.
+        """
+        if not self._full_path:
+            return False, 'Файл не открыт'
+
+        text = self._extract_body()
+
+        ok, error = write_text(self._full_path, text, self._encoding)
+        if not ok:
+            return False, error
+
+        # Обновляем оригинал — теперь это текущий текст.
+        self._original_text = text
+        self._reset_undo()
+        self._notify_modified()
+        return True, None
 
     # ------------------------------------------------------------------
     # Внутреннее: режимы
