@@ -354,6 +354,11 @@ class NearlyGitAgentGUI:
         from ui.files_tab import build_files_tab
         build_files_tab(self)
 
+        self.tab_editor = tk.Frame(self.notebook, bg='#ecf0f1')
+        self.notebook.add(self.tab_editor, text='Редактор')
+        from ui.editor_tab import build_editor_tab
+        build_editor_tab(self)
+
         self.tab_settings = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_settings, text='Настройки')
         from ui.settings_tab import build_settings_tab
