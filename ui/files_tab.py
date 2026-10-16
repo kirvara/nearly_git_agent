@@ -171,20 +171,15 @@ def _open_in_editor(gui):
             parent=gui.root,
         )
         return
-
-    # Показать файл в панели редактора.
-    gui.editor_panel.show_file(full, rel)
+    # Открыть файл в редакторе (editable).
+    gui.editor_controller.enter(full, rel)
 
     # Переключить notebook на вкладку «Редактор».
     try:
         gui.notebook.select(gui.tab_editor)
     except Exception:
         pass
-
-    # Статус-бар: показываем метаданные файла.
-    gui.editor_status.show_editing(rel)
-
-
+  
 def _show_tree_menu(gui, event):
     menu = tk.Menu(gui.root, tearoff=0)
     menu.add_command(label='Показать',
