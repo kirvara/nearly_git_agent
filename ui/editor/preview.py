@@ -20,6 +20,7 @@ Ctrl+C / Ctrl+A, при этом печатать нельзя.
 Расширено методами редактирования (шаг 1.3a).
 Read-only через NORMAL + Key-блокировку (шаг 1.3a-fix).
 Запоминание пути и кодировки + save_to_disk (шаг 1.4.3).
+can_undo через is_modified (шаг 1.4.6).
 """
 
 import os
@@ -266,16 +267,16 @@ class PreviewPanel:
         return current != self._original_text
 
     def can_undo(self):
-        """Есть что отменять?"""
-        try:
-            return bool(self.text.edit_can_undo())
-        except tk.TclError:
-            return False
+        """Есть что отменять?
+
+        У tkinter Text нет метода edit_can_undo(), поэтому
+        считаем, что отменять есть что, если текст отличается
+        от оригинала (is_modified).
+        """
+        return self.is_modified()
 
     def undo(self):
         """Отменить последнее изменение."""
-        if not self.can_undo():
-            return
         try:
             self.text.edit_undo()
         except tk.TclError:
@@ -324,7 +325,7 @@ class PreviewPanel:
         self._reset_undo()
         self._notify_modified()
         return True, None
-    
+
     def set_on_modified_change(self, callback):
         """Назначить колбэк изменения текста.
 
