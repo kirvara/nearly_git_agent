@@ -28,14 +28,15 @@ class FilesTree:
         paned.add(ft.widget, minsize=200)
         ft.refresh()
     """
-
     def __init__(self, parent, explorer, root_path,
-                 on_file_selected=None, on_folder_selected=None):
+                 on_file_selected=None, on_folder_selected=None,
+                 on_selection_changed=None):
         self._explorer = explorer
         self._root_path = root_path
         self._on_file_selected = on_file_selected
         self._on_folder_selected = on_folder_selected
-
+        self._on_selection_changed = on_selection_changed
+    
         # --- Внешний Frame ---
         self.frame = tk.Frame(parent, bg='#2c3e50')
 
@@ -145,16 +146,25 @@ class FilesTree:
         return 'break'
 
     def _on_select(self, event):
-        """Клик по узлу: файл → callback, папка → callback."""
+        """Клик по узлу: файл → callback, папка → callback.
+
+        Также уведомляет on_selection_changed(rel_path, is_file):
+        используется вкладкой «Файлы» для активации кнопки «Редактор».
+        """
         sel = self.tree.selection()
         if not sel:
+            self._notify_selection_changed('', False)
             return
         item = sel[0]
         rel = self._item_rel(item)
         if not rel or rel == PLACEHOLDER:
+            self._notify_selection_changed('', False)
             return
 
         full = os.path.join(self._root_path, rel)
+        is_file = os.path.isfile(full)
+
+        self._notify_selection_changed(rel, is_file)
 
         if os.path.isdir(full):
             if self._on_folder_selected:
@@ -177,3 +187,11 @@ class FilesTree:
         if not values:
             return ''
         return values[0] if values else ''
+
+    def _notify_selection_changed(self, rel_path, is_file):
+        """Сообщить подписчику о смене выделения."""
+        if self._on_selection_changed:
+            try:
+                self._on_selection_changed(rel_path, is_file)
+            except Exception:
+                pass
