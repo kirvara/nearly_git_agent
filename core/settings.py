@@ -7,6 +7,11 @@
 - сохранение настроек в файл (save_settings)
 - проверку/восстановление файла при запуске (ensure_settings_file)
 
+2026-10-17: save_settings пишет атомарно (временный файл + os.replace),
+чтобы не было окна, когда settings.json недописан. load_settings
+и ensure_settings_file различают «нет файла» / «битый JSON» /
+«валидный JSON, но не объект» / «прочее».
+
 Использование:
 
     from core import settings as app_settings
@@ -18,6 +23,7 @@
 
 import json
 import os
+import tempfile
 
 
 # Значения по умолчанию
@@ -86,9 +92,8 @@ def load_settings(path=None):
     """
     Загрузить настройки из файла.
 
-    Если файла нет, или он не читается, или битый JSON —
-    возвращает копию DEFAULT_SETTINGS.
-
+    Если файла нет — возвращает копию DEFAULT_SETTINGS.
+    Если файл битый — печатает ошибку и возвращает DEFAULT_SETTINGS.
     Отсутствующие в файле ключи добираются из DEFAULT_SETTINGS.
     Лишние ключи сохраняются как есть.
 
@@ -108,15 +113,23 @@ def load_settings(path=None):
             data = json.load(f)
         if isinstance(data, dict):
             result.update(data)
-    except Exception as e:
-        print(f'Ошибка загрузки настроек: {e}')
+        else:
+            print(f'Настройки: JSON не является объектом ({path})')
+    except json.JSONDecodeError as e:
+        print(f'Настройки: файл повреждён (битый JSON): {e}')
+    except OSError as e:
+        print(f'Настройки: не удалось прочитать файл: {e}')
 
     return result
 
 
 def save_settings(data, path=None):
     """
-    Сохранить настройки в файл.
+    Сохранить настройки в файл атомарно.
+
+    Пишем во временный файл в той же папке, затем os.replace —
+    атомарная замена. Так не бывает окна, когда settings.json
+    недописан (важно для параллельного чтения и для падений).
 
     Возвращает:
     - True при успехе
@@ -125,9 +138,26 @@ def save_settings(data, path=None):
     if path is None:
         path = get_settings_path()
 
+    dirpath = os.path.dirname(path) or '.'
     try:
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        # Временный файл в той же директории — os.replace атомарен
+        fd, tmp_path = tempfile.mkstemp(
+            prefix='.settings_',
+            suffix='.tmp',
+            dir=dirpath,
+        )
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp_path, path)
+        except Exception:
+            # Прибрать временный файл, если что-то пошло не так
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except OSError:
+                pass
+            raise
         return True
     except Exception as e:
         print(f'Ошибка сохранения настроек: {e}')
@@ -138,8 +168,16 @@ def ensure_settings_file(path=None):
     """
     Проверить наличие и целостность файла настроек.
 
-    Если файла нет, или он не читается, или битый —
-    создаёт файл со значениями DEFAULT_SETTINGS.
+    - Файла нет                 → создать с DEFAULT_SETTINGS, restored=True.
+    - Файл битый (JSON)         → восстановить DEFAULT_SETTINGS, restored=True.
+    - Файл — валидный JSON,
+      но не объект (список,
+      строка, число)            → восстановить DEFAULT_SETTINGS, restored=True.
+    - Файл валидный (объект)    → дописать недостающие ключи (только если их
+                                  реально не хватало), restored=False.
+
+    Валидный файл с полным набором ключей НЕ перезаписывается:
+    нет смысла дёргать диск и создавать окно для параллельного чтения.
 
     Возвращает:
     - (data, restored) — кортеж:
@@ -165,12 +203,28 @@ def ensure_settings_file(path=None):
 
         data = dict(DEFAULT_SETTINGS)
         data.update(raw)
-        # Перезапишем — на случай, если не хватало ключей
-        save_settings(data, path)
+
+        # Перезаписываем только если ключей реально не хватает
+        missing = [k for k in DEFAULT_SETTINGS if k not in raw]
+        if missing:
+            save_settings(data, path)
+
         return data, False
 
-    except Exception as e:
-        print(f'Файл настроек повреждён, восстанавливаю: {e}')
+    except json.JSONDecodeError as e:
+        print(f'Файл настроек повреждён (битый JSON), восстанавливаю: {e}')
+        data = dict(DEFAULT_SETTINGS)
+        save_settings(data, path)
+        return data, True
+    except ValueError as e:
+        # Валидный JSON, но не объект (список, строка, число) —
+        # тоже считаем повреждением, восстанавливаем.
+        print(f'Файл настроек не является объектом, восстанавливаю: {e}')
+        data = dict(DEFAULT_SETTINGS)
+        save_settings(data, path)
+        return data, True
+    except OSError as e:
+        print(f'Файл настроек не читается, восстанавливаю: {e}')
         data = dict(DEFAULT_SETTINGS)
         save_settings(data, path)
         return data, True
