@@ -1,21 +1,25 @@
 # -*- coding: utf-8 -*-
-"""Архивация во вкладке «Git» (delta-архив).
+"""Архивация во вкладке «Git».
 
 Вынесено из ui/git_tab.py (рефакторинг 2026-10-17).
+Добавлен полный архив (2026-10-17).
+Вывод путей к архивам (2026-10-17).
 
 Что здесь:
 - run_archive(gui)            — «Архив»: delta-архив в фоне
   (раньше — _do_archive);
-- on_archive_result(gui, result, error) — показать результат
-  (раньше — _on_archive_result).
+- on_archive_result(gui, result, error) — показать результат delta
+  (раньше — _on_archive_result);
+- run_full_archive(gui)       — «📦 Полный архив»: полный архив в фоне;
+- on_full_archive_result(gui, result, error) — показать результат full.
 
-Полный архив (full) появится здесь же отдельной кнопкой
-и отдельной функцией — следующим шагом, после рефакторинга.
+Пути к созданным архивам выводятся в область вывода (dim-цвет),
+чтобы не искать файл по диску.
 
 Зависимости:
 - clear_git_output — из ui.git.git_output;
 - start_spinner, stop_spinner — из ui.spinner;
-- core.archive_flow, core.files — внутри функции.
+- core.archive_flow, core.files — внутри функций.
 """
 
 import threading
@@ -25,6 +29,10 @@ from tkinter import messagebox
 from ui.spinner import start_spinner, stop_spinner
 from ui.git.git_output import clear_git_output
 
+
+# ---------------------------------------------------------------------------
+# Delta-архив
+# ---------------------------------------------------------------------------
 
 def run_archive(gui):
     """Создать delta-архив в фоне (раньше — _do_archive)."""
@@ -65,7 +73,7 @@ def run_archive(gui):
 
 
 def on_archive_result(gui, result, error):
-    """Показать результат архивации (раньше — _on_archive_result)."""
+    """Показать результат delta-архивации (раньше — _on_archive_result)."""
     out = gui.git_output
     out.config(state=tk.NORMAL)
 
@@ -84,11 +92,17 @@ def on_archive_result(gui, result, error):
         stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
     elif result.stage == 'cloud':
         out.insert(tk.END, 'Архив создан на диске.\n', 'ok')
+        if result.archive_path:
+            out.insert(tk.END, f'  {result.archive_path}\n', 'dim')
         out.insert(tk.END, 'Облако недоступно:\n', 'fail')
         out.insert(tk.END, str(result.cloud_message or '') + '\n', 'fail')
         stop_spinner(gui.git_status, text='Частично', color='#f39c12')
     elif result.stage == 'done':
         out.insert(tk.END, 'Архив создан и скопирован в облако.\n', 'ok')
+        if result.archive_path:
+            out.insert(tk.END, f'  {result.archive_path}\n', 'dim')
+        if result.cloud_path:
+            out.insert(tk.END, f'  {result.cloud_path}\n', 'dim')
         stop_spinner(gui.git_status, text='OK', color='#2ecc71')
     else:
         out.insert(tk.END, f'Неизвестный результат: {result.stage}\n', 'fail')
@@ -98,6 +112,7 @@ def on_archive_result(gui, result, error):
     out.see(tk.END)
     out.config(state=tk.DISABLED)
     gui.git_archive_btn.config(state=tk.NORMAL, text='Архив')
+
 
 # ---------------------------------------------------------------------------
 # Полный архив
@@ -170,11 +185,17 @@ def on_full_archive_result(gui, result, error):
         stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
     elif result.stage == 'cloud':
         out.insert(tk.END, 'Полный архив создан на диске.\n', 'ok')
+        if result.archive_path:
+            out.insert(tk.END, f'  {result.archive_path}\n', 'dim')
         out.insert(tk.END, 'Облако недоступно:\n', 'fail')
         out.insert(tk.END, str(result.cloud_message or '') + '\n', 'fail')
         stop_spinner(gui.git_status, text='Частично', color='#f39c12')
     elif result.stage == 'done':
         out.insert(tk.END, 'Полный архив создан и скопирован в облако.\n', 'ok')
+        if result.archive_path:
+            out.insert(tk.END, f'  {result.archive_path}\n', 'dim')
+        if result.cloud_path:
+            out.insert(tk.END, f'  {result.cloud_path}\n', 'dim')
         stop_spinner(gui.git_status, text='OK', color='#2ecc71')
     else:
         out.insert(tk.END, f'Неизвестный результат: {result.stage}\n', 'fail')
