@@ -35,6 +35,8 @@ from core.archive import (
     Archiver,
     copy_to_cloud,
 )
+
+from core.archive_full import FullArchiver
 from core.files import ChangedFile
 from core.journal import JournalEntry, append_failure, mark_resolved
 

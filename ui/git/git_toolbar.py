@@ -1,15 +1,17 @@
 # -*- coding: utf-8 -*-
-"""Тулбар вкладки «Git»: Статус / Лог / Диф / Архив + N лога + статус.
+"""Тулбар вкладки «Git»: Статус / Лог / Диф / Архив / Полный архив + N лога + статус.
 
 Вынесено из ui/git_tab.py (рефакторинг 2026-10-17).
+Добавлена кнопка «📦 Полный архив» (2026-10-17).
 
 Что здесь:
 - build_toolbar(gui) — собрать панель управления, закрепить на gui:
-  gui.git_log_n_var, gui.git_status, gui.git_archive_btn.
+  gui.git_log_n_var, gui.git_status, gui.git_archive_btn,
+  gui.git_full_archive_btn.
 
 Кнопки Статус/Лог/Диф вызывают run_git_op из git_ops_actions.
-Кнопка «Архив» вызывает run_archive из git_archive (появится на шаге 7;
-пока импорт с отложенным вызовом — чтобы модуль компилировался).
+Кнопка «Архив» вызывает run_archive из git_archive.
+Кнопка «📦 Полный архив» вызывает run_full_archive из git_archive.
 """
 
 import tkinter as tk
@@ -24,7 +26,8 @@ def build_toolbar(gui):
     Закрепляет на gui:
     - gui.git_log_n_var — StringVar для Combobox N;
     - gui.git_status — Label статуса (спиннер);
-    - gui.git_archive_btn — кнопка «Архив».
+    - gui.git_archive_btn — кнопка «Архив» (delta);
+    - gui.git_full_archive_btn — кнопка «📦 Полный архив».
     """
     tab = gui.tab_git
 
@@ -108,6 +111,21 @@ def build_toolbar(gui):
     )
     archive_btn.pack(side=tk.LEFT, padx=(15, 5))
 
+    full_archive_btn = tk.Button(
+        ctrl_frame,
+        text='📦 Полный архив',
+        command=lambda: _on_full_archive_clicked(gui),
+        bg='#16a085',
+        fg='white',
+        font=('Segoe UI', 10, 'bold'),
+        padx=15,
+        bd=0,
+        activebackground='#138d75',
+        activeforeground='white',
+        cursor='hand2'
+    )
+    full_archive_btn.pack(side=tk.LEFT, padx=(5, 5))
+
     status = tk.Label(
         ctrl_frame,
         text='Готов',
@@ -121,13 +139,16 @@ def build_toolbar(gui):
     gui.git_log_n_var = log_n_var
     gui.git_status = status
     gui.git_archive_btn = archive_btn
+    gui.git_full_archive_btn = full_archive_btn
 
 
 def _on_archive_clicked(gui):
-    """Обработчик кнопки «Архив».
-
-    Импорт отложенный: модуль git_archive появится на шаге 7.
-    К моменту реального клика он уже будет.
-    """
+    """Обработчик кнопки «Архив» (delta)."""
     from ui.git.git_archive import run_archive
     run_archive(gui)
+
+
+def _on_full_archive_clicked(gui):
+    """Обработчик кнопки «📦 Полный архив»."""
+    from ui.git.git_archive import run_full_archive
+    run_full_archive(gui)
