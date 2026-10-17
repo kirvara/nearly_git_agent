@@ -307,3 +307,100 @@ def do_archive_once(
             pass
 
     return result
+
+# ---------------------------------------------------------------------------
+# Полный архив: отдельный путь, не связан с delta
+# ---------------------------------------------------------------------------
+
+def run_full_archive_flow(
+    project_root: str | os.PathLike,
+    reason: ArchiveReason,
+    settings: dict,
+    now: datetime | None = None,
+) -> ArchiveFlowResult:
+    """Полный архив проекта: диск → облако.
+
+    В отличие от run_archive_flow:
+    - не требует списка изменённых файлов (архивируется всё дерево);
+    - не ротирует архивы (full-*.zip не смываются автоматикой);
+    - не пишет в журнал неудач (full-архив ручной, ошибка видна в GUI).
+
+    Возвращает ArchiveFlowResult (stage: 'pc' | 'cloud' | 'done').
+    Исключений не бросает.
+    """
+    now = now or datetime.now()
+
+    # Шаг 1: создать полный архив на диск
+    archiver = FullArchiver(project_root)
+    archive_result = archiver.create_full_archive(reason, now=now)
+
+    if not archive_result.ok:
+        return ArchiveFlowResult(
+            ok=False,
+            stage='pc',
+            pc_error=archive_result.error,
+            pc_message=archive_result.message,
+        )
+
+    archive_path = archive_result.path
+
+    # Шаг 2: облако (если включено)
+    cloud_enabled = bool(settings.get('cloud_enabled', False))
+    cloud_path: Path | None = None
+    cloud_error: str | None = None
+    cloud_message: str | None = None
+
+    if cloud_enabled:
+        cloud_dir = settings.get('cloud_dir', '')
+        if not cloud_dir:
+            cloud_error = 'cloud_dir_missing'
+            cloud_message = 'Папка облака не задана в настройках'
+        else:
+            copy_result = copy_to_cloud(archive_path, cloud_dir)
+            if not copy_result.ok:
+                cloud_error = copy_result.error
+                cloud_message = copy_result.message
+
+        if cloud_error is not None:
+            return ArchiveFlowResult(
+                ok=False,
+                stage='cloud',
+                archive_path=archive_path,
+                cloud_attempted=True,
+                cloud_error=cloud_error,
+                cloud_message=cloud_message,
+            )
+
+        cloud_path = copy_result.path
+
+    return ArchiveFlowResult(
+        ok=True,
+        stage='done',
+        archive_path=archive_path,
+        cloud_path=cloud_path,
+        cloud_attempted=cloud_enabled,
+    )
+
+
+def do_full_archive_once(
+    project_root: str | os.PathLike,
+    settings: dict,
+    reason: ArchiveReason = ArchiveReason.MANUAL,
+    now: datetime | None = None,
+) -> ArchiveFlowResult:
+    """Синхронно выполнить полный архив один раз.
+
+    В отличие от do_archive_once:
+    - не вызывает get_changed_files (full-архив не зависит от изменений);
+    - не обновляет last_archive_time (это время delta-таймера).
+
+    Используется: ui/git/git_archive.py (в потоке).
+    """
+    now = now or datetime.now()
+
+    return run_full_archive_flow(
+        project_root,
+        reason,
+        settings,
+        now=now,
+    )
