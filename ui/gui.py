@@ -326,9 +326,30 @@ class NearlyGitAgentGUI:
         edit_menu.add_command(label='Найти далее', command=self.find_next, accelerator='F3')
         edit_menu.add_command(label='Найти ранее', command=self.find_prev, accelerator='Shift+F3')
 
+        archive_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label='Архивация', menu=archive_menu)
+        archive_menu.add_command(
+            label='Создать дельта-архив', 
+            command=lambda: self._run_archive_from_menu()
+        )
+        archive_menu.add_command(
+            label='Создать полный архив', 
+            command=lambda: self._run_full_archive_from_menu()
+        )
+
         help_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label='Помощь', menu=help_menu)
         help_menu.add_command(label='О программе', command=self.show_about)
+
+    def _run_archive_from_menu(self):
+        """Вызов создания дельта-архива из главного меню."""
+        from ui.git.git_archive import run_archive
+        run_archive(self)
+
+    def _run_full_archive_from_menu(self):
+        """Вызов создания полного архива из главного меню."""
+        from ui.git.git_archive import run_full_archive
+        run_full_archive(self)
 
     def create_notebook(self):
         """Создать вкладки."""
