@@ -28,7 +28,6 @@ def build_files_tab(gui):
     state = {'mode': 'project'}
 
     # ==================== Верхняя панель (тулбар) ====================
-    # Создаём ЕГО ПЕРВЫМ, чтобы коллбэки дерева/таблицы могли к нему обращаться.
     toolbar = FilesToolbar(
         tab, gui,
         on_refresh=lambda: _refresh_current(),
@@ -62,7 +61,12 @@ def build_files_tab(gui):
         preview_panel.set_text('Выберите файл, чтобы увидеть содержимое.\n', tag='dim')
 
     def _on_vault_file_selected(full_path, rel_path):
-        preview_panel.show_file(full_path, rel_path)
+        # Двойной клик по строке в Vault -> открываем в Редакторе
+        gui.editor_controller.enter(full_path, rel_path)
+        try:
+            gui.notebook.select(gui.tab_editor)
+        except Exception:
+            pass
 
     # ==================== Создаем виджеты ====================
     files_tree = FilesTree(
