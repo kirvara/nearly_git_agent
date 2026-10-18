@@ -31,6 +31,22 @@ PROBE_TIMEOUT = 5.0          # один HTTP-запрос
 START_TIMEOUT = 15.0         # общее ожидание после запуска serve
 POLL_INTERVAL = 1.5          # пауза между опросами
 
+# Параметры генерации. Подобраны под qwen2.5-coder:7b для стабильного
+# форматированного вывода (CC-коммиты). Дефолт Ollama (temperature=0.8,
+# num_ctx=2048, num_predict=-1) даёт «сумбур», длинные заголовки и
+# пустое/раздутое тело.
+CHAT_TEMPERATURE = 0.1
+CHAT_NUM_PREDICT = 400
+CHAT_NUM_CTX = 4096
+CHAT_TOP_P = 0.9
+
+# Роль модели: точный генератор CC, без markdown и болтовни.
+SYSTEM_PROMPT = (
+    'You are a precise Conventional Commits generator. '
+    'Output ONLY the requested fields, one per line, exactly as specified. '
+    'No markdown fences, no preamble, no explanations, no extra text.'
+)
+
 
 # ==================== Результат ensure_ollama ====================
 
@@ -70,7 +86,12 @@ def list_models():
 def chat(prompt, model=DEFAULT_MODEL, timeout=120):
     """
     Отправить запрос в Ollama и получить ответ.
-    
+
+    Параметры:
+    - prompt: текст запроса (пользовательский промпт)
+    - model: имя модели
+    - timeout: таймаут HTTP-запроса в секундах
+
     Возвращает:
     - строку с ответом — при успехе
     - None — при ошибке
@@ -78,7 +99,14 @@ def chat(prompt, model=DEFAULT_MODEL, timeout=120):
     payload = {
         'model': model,
         'prompt': prompt,
-        'stream': False
+        'system': SYSTEM_PROMPT,
+        'stream': False,
+        'options': {
+            'temperature': CHAT_TEMPERATURE,
+            'num_predict': CHAT_NUM_PREDICT,
+            'num_ctx': CHAT_NUM_CTX,
+            'top_p': CHAT_TOP_P,
+        },
     }
     data = json.dumps(payload).encode('utf-8')
 
@@ -96,28 +124,67 @@ def chat(prompt, model=DEFAULT_MODEL, timeout=120):
         return None
 
 
-COMMIT_PROMPT_TEMPLATE = """Ты — помощник разработчика. Проанализируй git diff и предложи сообщение коммита в формате Conventional Commits.
+COMMIT_PROMPT_TEMPLATE = """You are generating a Conventional Commits message from a git diff.
 
-Правила:
-- TYPE: один из feat, fix, docs, chore, refactor, test, style, perf, build, ci, revert
-- SCOPE: короткое имя модуля (например: gui, agent, git, tests, bat, core). Если не очевидно — оставь пустым.
-- SUBJECT: краткое описание изменений на русском, до 72 символов, без точки в конце.
-- BODY: развёрнутое описание на русском (2-4 предложения), что именно изменилось и зачем. Если изменений мало — оставь пустым.
-- EXPLANATION: краткое объяснение diff для ревью, на русском (1-2 предложения).
+STRICT OUTPUT FORMAT (one field per line, in this exact order):
+TYPE: <one of: feat, fix, docs, chore, refactor, test, style, perf, build, ci, revert>
+SCOPE: <one of: gui, git, core, tests, agent, settings, editor, archive, bat, ollama, commit — or empty>
+SUBJECT: <imperative, lowercase first letter, max 50 chars, no trailing period, Russian or English>
+BODY: <2-5 short lines, imperative, no fluff; leave empty if the change is trivial>
+EXPLANATION: <1-2 sentences for review, Russian or English>
 
-Отвечай СТРОГО в таком формате, каждое поле на своей строке:
+RULES:
+- First line MUST start with "TYPE:".
+- No markdown fences (no ```), no preamble, no "Here is the commit:".
+- SUBJECT must be at most 50 characters and must not end with a period.
+- BODY must be empty for trivial changes (typo, one-line fix, rename).
+- SCOPE must be from the list above or empty. Do not invent scopes.
+- TYPE must be one of the listed values exactly (not "feature", not "bugfix").
 
-TYPE: <значение>
-SCOPE: <значение или пусто>
-SUBJECT: <значение>
-BODY: <значение или пусто>
-EXPLANATION: <значение>
+EXAMPLES:
 
-Не добавляй никаких пояснений до или после. Не используй markdown-обёртки.
+--- Example 1 (small fix, no scope) ---
+Diff:
+-    return a + b
++    return a - b
+Output:
+TYPE: fix
+SCOPE:
+SUBJECT: исправить знак в вычислении суммы
+BODY:
+EXPLANATION: Исправлена ошибка: сумма вычислялась как разность.
+
+--- Example 2 (feature with scope and body) ---
+Diff:
++def create_full_archive(reason, now):
++    ...
++    return ArchiveResult(...)
+Output:
+TYPE: feat
+SCOPE: archive
+SUBJECT: добавить полный архив через gui
+BODY: Реализован FullArchiver с обходом дерева и manifest.json.
+Кнопка [📦 Полный архив] вызывает create_full_archive.
+Полные архивы не ротируются.
+EXPLANATION: Добавлен новый модуль core/archive_full.py и кнопка в тулбаре Git.
+
+--- Example 3 (refactor with body) ---
+Diff:
+-    def git_tab(gui): ...  # 1015 lines
++    from ui.git.git_tab import build_git_tab
+Output:
+TYPE: refactor
+SCOPE: git
+SUBJECT: разбить git_tab на модули
+BODY: Файл ui/git_tab.py разобран на пакет ui/git/.
+Публичный API сохранён: build_git_tab.
+EXPLANATION: Чистый рефакторинг без изменения поведения.
 
 === GIT DIFF ===
 {diff}
-=== КОНЕЦ DIFF ===
+=== END DIFF ===
+
+Now output the fields for the diff above, starting with TYPE:
 """
 
 
