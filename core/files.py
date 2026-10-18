@@ -43,6 +43,8 @@ IGNORED_DIRS: frozenset[str] = frozenset({
     ".mypy_cache",
     ".ruff_cache",
     ".tox",
+    "vault",                 # <--- ДОБАВИЛИ
+    ".aider.tags.cache.v4",  # <--- ДОБАВИЛИ
 })
 
 # Файлы, которые не показываем и не архивируем.

@@ -15,6 +15,7 @@ EditableController связывает модули редактора:
     undo()                     — отменить последнее изменение.
     exit()                     — закрыть файл (с диалогом при изменениях).
     close_without_save()       — сбросить панель и вернуться на «Файлы».
+    try_close_for_mode_switch()— закрыть файл перед сменой режима (Проект/Vault).
     _on_modified_change()      — обновить состояние кнопок.
 """
 
@@ -136,6 +137,48 @@ class EditableController:
 
         # Нет — выйти без сохранения.
         self.close_without_save()
+
+    def try_close_for_mode_switch(self):
+        """Закрыть файл перед сменой режима (Проект/Vault).
+        
+        Возвращает True, если можно переключаться (файл сохранён / нет изменений).
+        Возвращает False, если пользователь нажал «Отмена».
+        """
+        if not self._panel.get_full_path():
+            return True  # файл не открыт — можно переключать
+            
+        if not self._panel.is_modified():
+            self._panel.close_file()  # без диалога
+            self._status.show_text('Готов')
+            self._update_buttons()
+            return True
+            
+        # Есть изменения — диалог
+        rel_path = self._panel.get_rel_path() or 'файл'
+        answer = messagebox.askyesnocancel(
+            'Сменить режим',
+            f'Файл {rel_path} изменён.\n\n'
+            'Сохранить перед сменой режима?\n\n'
+            '    Да      — сохранить\n'
+            '    Нет     — не сохранять\n'
+            '    Отмена  — остаться в текущем режиме',
+            parent=self._gui.root,
+        )
+        
+        if answer is None:
+            return False  # Отмена
+            
+        if answer:
+            ok, error = self._panel.save_to_disk()
+            if not ok:
+                self._status.show_error(error or 'Не удалось сохранить')
+                self._update_buttons()
+                return False
+            self._status.show_text('Сохранено')
+            
+        self._panel.close_file()
+        self._update_buttons()
+        return True
 
     def close_without_save(self):
         """Сбросить панель и вернуться на вкладку «Файлы».

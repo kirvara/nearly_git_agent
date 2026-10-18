@@ -1,40 +1,16 @@
 # -*- coding: utf-8 -*-
-"""Вкладка «Файлы» для NearlyGitAgent GUI.
-
-Использование из ui/gui.py:
-
-    from ui.files_tab import build_files_tab
-    ...
-    self.tab_files = tk.Frame(self.notebook, bg='#ecf0f1')
-    self.notebook.add(self.tab_files, text='Файлы')
-    build_files_tab(self)
-
-Логика ФС — в core/files.py (FileSystemExplorer).
-Дерево — в ui/files_tree.py (FilesTree).
-Верхняя панель — в ui/files_toolbar.py (FilesToolbar).
-Превью — в ui/editor/preview.py (PreviewPanel).
-
-Вкладка только собирает: тулбар + дерево + превью + меню.
-
-Поведение:
-- клик по папке → очистить правую панель и показать подсказку,
-- клик по файлу → показать содержимое справа,
-- двойной клик по папке → раскрыть/свернуть,
-- контекстное меню: Показать / Открыть в системе (серый) /
-  Копировать путь / Обновить.
-
-Кнопка [✎ Редактор] активна только при выделенном файле.
-Клик по ней открывает выделенный файл во вкладке «Редактор».
-"""
+"""Вкладка «Файлы» для NearlyGitAgent GUI."""
 
 import os
 import tkinter as tk
 from tkinter import messagebox
 
 from core.files import FileSystemExplorer
+from core.vault import VaultManager
 
 from ui.files_toolbar import FilesToolbar
 from ui.files_tree import FilesTree
+from ui.vault_table import VaultTable
 from ui.editor.preview import PreviewPanel
 
 
@@ -45,21 +21,21 @@ from ui.editor.preview import PreviewPanel
 def build_files_tab(gui):
     """Построить вкладку «Файлы» внутри gui.tab_files."""
     tab = gui.tab_files
-
-    # Корень проекта — из агента; fallback на текущую директорию процесса,
-    # если агент создан без cwd (например, в тестах).
     project_root = gui.agent.cwd or os.getcwd()
 
-    # Один Explorer на вкладку. Кэш внутри — по mtime директорий.
     explorer = FileSystemExplorer(project_root)
+    vault_mgr = VaultManager(project_root)
+    state = {'mode': 'project'}
 
     # ==================== Верхняя панель (тулбар) ====================
+    # Создаём ЕГО ПЕРВЫМ, чтобы коллбэки дерева/таблицы могли к нему обращаться.
     toolbar = FilesToolbar(
         tab, gui,
-        on_refresh=lambda: files_tree.refresh(),
+        on_refresh=lambda: _refresh_current(),
         on_show=lambda: _show_selected(gui),
         on_copy_path=lambda: _copy_selected_path(gui),
         on_editor_toggle=lambda: _open_in_editor(gui),
+        on_mode_switch=lambda m: _switch_mode(m),
     )
     toolbar.frame.pack(fill=tk.X)
 
@@ -68,24 +44,27 @@ def build_files_tab(gui):
                            sashwidth=4, sashrelief=tk.RAISED)
     paned.pack(fill=tk.BOTH, expand=True, padx=10, pady=(5, 10))
 
-    # --- Правая часть: превью ---
     preview_panel = PreviewPanel(paned, root=gui.root)
 
-    # --- Callback-и для дерева ---
+    # ==================== Коллбэки (используют toolbar) ====================
+    def _on_selection_changed(rel_path, is_file):
+        if state['mode'] == 'project':
+            toolbar.set_editor_enabled(is_file)
+
+    def _on_vault_selection_changed(rel_path, is_file):
+        if state['mode'] == 'vault':
+            toolbar.set_editor_enabled(is_file)
+
     def _on_file_selected(full_path, rel_path):
         preview_panel.show_file(full_path, rel_path)
 
     def _on_folder_selected():
-        preview_panel.set_text(
-            'Выберите файл, чтобы увидеть содержимое.\n',
-            tag='dim',
-        )
+        preview_panel.set_text('Выберите файл, чтобы увидеть содержимое.\n', tag='dim')
 
-    # --- Callback смены выделения: включает кнопку «Редактор» ---
-    def _on_selection_changed(rel_path, is_file):
-        toolbar.set_editor_enabled(is_file)
+    def _on_vault_file_selected(full_path, rel_path):
+        preview_panel.show_file(full_path, rel_path)
 
-    # --- Левая часть: дерево ---
+    # ==================== Создаем виджеты ====================
     files_tree = FilesTree(
         paned, explorer, project_root,
         on_file_selected=_on_file_selected,
@@ -93,58 +72,102 @@ def build_files_tab(gui):
         on_selection_changed=_on_selection_changed,
     )
 
-    # Порядок добавления в paned: дерево слева, превью справа.
+    vault_table = VaultTable(
+        paned, project_root,
+        on_file_selected=_on_vault_file_selected,
+        on_selection_changed=_on_vault_selection_changed,
+    )
+
+    # ==================== Логика режимов ====================
+    def _switch_mode(new_mode):
+        if new_mode == state['mode']:
+            return
+
+        if hasattr(gui, 'editor_controller'):
+            if not gui.editor_controller.try_close_for_mode_switch():
+                toolbar.set_mode(state['mode'])
+                return
+
+        if new_mode == 'project':
+            paned.forget(vault_table.widget)
+            paned.add(files_tree.widget, minsize=200, before=preview_panel.widget)
+            toolbar.set_mode('project')
+        else:
+            paned.forget(files_tree.widget)
+            paned.add(vault_table.widget, minsize=200, before=preview_panel.widget)
+            toolbar.set_mode('vault')
+
+        state['mode'] = new_mode
+        toolbar.set_editor_enabled(False)
+        preview_panel.set_text(f'Режим: {"Проект" if new_mode == "project" else "Vault"}. Выберите файл.\n', tag='dim')
+
+    def _refresh_current():
+        if state['mode'] == 'project':
+            files_tree.refresh()
+        else:
+            vault_table.refresh()
+
+    # ==================== Сборка paned ====================
     paned.add(files_tree.widget, minsize=200)
     paned.add(preview_panel.widget, minsize=200)
+    vault_table.refresh()
 
-    # ==================== Сохраняем ссылки в gui ====================
+    # ==================== Сохраняем ссылки ====================
     gui.files_explorer = explorer
     gui.files_toolbar = toolbar
     gui.files_tree_widget = files_tree
     gui.files_tree = files_tree.tree
+    gui.vault_table = vault_table
     gui.files_preview = preview_panel.text
     gui.files_preview_panel = preview_panel
 
     # ==================== Первичное заполнение ====================
     files_tree.refresh()
     toolbar.set_editor_enabled(False)
-    preview_panel.set_text(
-        'Выберите файл слева, чтобы увидеть содержимое.\n',
-        tag='dim',
-    )
+    preview_panel.set_text('Выберите файл слева, чтобы увидеть содержимое.\n', tag='dim')
 
-    # ==================== Горячие клавиши ====================
-    files_tree.tree.bind('<F5>', lambda e: files_tree.refresh())
+    # ==================== Горячие клавиши и меню ====================
+    files_tree.tree.bind('<F5>', lambda e: _refresh_current())
 
-    # ==================== Контекстное меню ====================
     def _on_right_click(event):
-        row = files_tree.identify_row(event.y)
-        if row:
-            files_tree.selection_set(row)
-        _show_tree_menu(gui, event)
+        if state['mode'] == 'project':
+            row = files_tree.identify_row(event.y)
+            if row:
+                files_tree.selection_set(row)
+            _show_tree_menu(gui, event)
+        else:
+            row = vault_table.tree.identify_row(event.y)
+            if row:
+                vault_table.tree.selection_set(row)
 
     files_tree.tree.bind('<Button-3>', _on_right_click)
+    vault_table.tree.bind('<Button-3>', _on_right_click)
 
 
 # ---------------------------------------------------------------------------
-# Кнопки и меню (используют gui.files_tree_widget)
+# Вспомогательные функции для кнопок тулбара
 # ---------------------------------------------------------------------------
+
+def _get_active_tree(gui):
+    """Возвращает активный виджет (дерево или таблицу)."""
+    if hasattr(gui, 'vault_table') and gui.vault_table.tree.winfo_ismapped():
+        return gui.vault_table
+    return gui.files_tree_widget
+
 
 def _show_selected(gui):
-    """Кнопка «Показать» / пункт меню."""
-    ft = gui.files_tree_widget
-    rel = ft.get_selected_rel()
+    tree_widget = _get_active_tree(gui)
+    rel = tree_widget.get_selected_rel()
     if not rel:
         return
-    full = ft.get_selected_full()
-    if full and os.path.isfile(full):
+    full = tree_widget.get_selected_full()
+    if full and (os.path.isfile(full) or hasattr(tree_widget, 'tree')):
         gui.files_preview_panel.show_file(full, rel)
 
 
 def _copy_selected_path(gui):
-    """Копировать относительный путь выделенного узла в буфер."""
-    ft = gui.files_tree_widget
-    rel = ft.get_selected_rel()
+    tree_widget = _get_active_tree(gui)
+    rel = tree_widget.get_selected_rel()
     if not rel:
         return
     try:
@@ -156,42 +179,29 @@ def _copy_selected_path(gui):
 
 
 def _open_in_editor(gui):
-    """Открыть выделенный файл во вкладке «Редактор».
-
-    Если файл не выделен или выделена папка — предупреждение.
-    """
-    ft = gui.files_tree_widget
-    rel = ft.get_selected_rel()
-    full = ft.get_selected_full()
+    tree_widget = _get_active_tree(gui)
+    rel = tree_widget.get_selected_rel()
+    full = tree_widget.get_selected_full()
 
     if not rel or not full or not os.path.isfile(full):
-        messagebox.showwarning(
-            'Редактор',
-            'Сначала выберите файл в списке.',
-            parent=gui.root,
-        )
+        messagebox.showwarning('Редактор', 'Сначала выберите файл в списке.', parent=gui.root)
         return
-    # Открыть файл в редакторе (editable).
-    gui.editor_controller.enter(full, rel)
 
-    # Переключить notebook на вкладку «Редактор».
+    gui.editor_controller.enter(full, rel)
     try:
         gui.notebook.select(gui.tab_editor)
     except Exception:
         pass
-  
+
+
 def _show_tree_menu(gui, event):
     menu = tk.Menu(gui.root, tearoff=0)
-    menu.add_command(label='Показать',
-                     command=lambda: _show_selected(gui))
-    # Заглушка на будущее: сюда придёт InstructionManager
+    menu.add_command(label='Показать', command=lambda: _show_selected(gui))
     menu.add_command(label='Открыть в системе', state=tk.DISABLED)
     menu.add_separator()
-    menu.add_command(label='Копировать путь',
-                     command=lambda: _copy_selected_path(gui))
+    menu.add_command(label='Копировать путь', command=lambda: _copy_selected_path(gui))
     menu.add_separator()
-    menu.add_command(label='Обновить',
-                     command=lambda: gui.files_tree_widget.refresh())
+    menu.add_command(label='Обновить', command=lambda: gui.files_tree_widget.refresh())
     try:
         menu.tk_popup(event.x_root, event.y_root)
     finally:
