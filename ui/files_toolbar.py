@@ -4,7 +4,7 @@
 Класс FilesToolbar: кнопки + индикатор раскладки.
 
 Компоновка (read-only):
-    ● РУС  [📁 Проект][🗂 Vault]  [Обновить] [Показать] [Копировать путь]   [✎ Редактор] [🔍 Поиск]
+    ● РУС  [📁 Проект][🗂 Vault] [➕ Новый]  [Обновить] [Показать] [Копировать путь]   [✎ Редактор] [🔍 Поиск]
 """
 
 import tkinter as tk
@@ -26,6 +26,7 @@ class FilesToolbar:
                  on_editor_toggle=None,
                  on_search=None,
                  on_mode_switch=None,
+                 on_new=None,           # <--- НОВЫЙ КОЛБЭК
                  on_save=None,
                  on_undo=None,
                  on_close_edit=None):
@@ -36,6 +37,7 @@ class FilesToolbar:
         self._on_editor_toggle = on_editor_toggle
         self._on_search = on_search
         self._on_mode_switch = on_mode_switch
+        self._on_new = on_new
         self._on_save = on_save
         self._on_undo = on_undo
         self._on_close_edit = on_close_edit
@@ -60,12 +62,19 @@ class FilesToolbar:
         self.btn_mode_project.pack(side=tk.LEFT, padx=(15, 0), pady=8)
 
         self.btn_mode_vault = self._make_btn(
-            self.row1, '🗂 Vault',
+            self.row1, '🗂 Хранилище',
             lambda: self._on_mode_switch('vault') if self._on_mode_switch else None,
         )
-        self.btn_mode_vault.pack(side=tk.LEFT, padx=(0, 15), pady=8)
+        self.btn_mode_vault.pack(side=tk.LEFT, padx=(0, 5), pady=8)
 
         # ==================== Группа 1: действия ====================
+        self.btn_new = self._make_btn(
+            self.row1, '➕ Новый',
+            lambda: self._on_new() if self._on_new else None,
+        )
+        self.btn_new.pack(side=tk.LEFT, padx=(0, 15), pady=8)
+        self.set_new_enabled(False)  # По умолчанию выключена (режим Проект)
+
         self.btn_refresh = self._make_btn(
             self.row1, 'Обновить',
             lambda: self._on_refresh() if self._on_refresh else None,
@@ -117,16 +126,24 @@ class FilesToolbar:
         if mode == 'project':
             self._style_btn_active(self.btn_mode_project)
             self._style_btn_inactive(self.btn_mode_vault)
+            self.set_new_enabled(False)
         else:
             self._style_btn_active(self.btn_mode_vault)
             self._style_btn_inactive(self.btn_mode_project)
+            self.set_new_enabled(True)
 
     def set_mode_enabled(self, enabled):
         """Включить/выключить переключатель режимов (когда в редакторе)."""
-        # Если нужно заблокировать (например, в режиме редактирования)
         state = tk.NORMAL if enabled else tk.DISABLED
         for btn in (self.btn_mode_project, self.btn_mode_vault):
             btn.config(state=state)
+
+    def set_new_enabled(self, enabled):
+        """Включить/выключить кнопку «Новый»."""
+        if enabled:
+            self._set_btn_enabled(self.btn_new)
+        else:
+            self._set_btn_disabled(self.btn_new)
 
     # ------------------------------------------------------------------
     # Публичный интерфейс: кнопки действий

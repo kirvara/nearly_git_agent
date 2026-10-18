@@ -3,7 +3,7 @@
 
 import os
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, simpledialog
 
 from core.files import FileSystemExplorer
 from core.vault import VaultManager
@@ -35,6 +35,7 @@ def build_files_tab(gui):
         on_copy_path=lambda: _copy_selected_path(gui),
         on_editor_toggle=lambda: _open_in_editor(gui),
         on_mode_switch=lambda m: _switch_mode(m),
+        on_new=lambda: _create_new_vault_file(gui, vault_mgr, vault_table),
     )
     toolbar.frame.pack(fill=tk.X)
 
@@ -151,6 +152,50 @@ def build_files_tab(gui):
 # ---------------------------------------------------------------------------
 # Вспомогательные функции для кнопок тулбара
 # ---------------------------------------------------------------------------
+
+def _create_new_vault_file(gui, vault_mgr, vault_table):
+    """Диалог создания нового файла в Vault."""
+    # 1. Спрашиваем название
+    title = simpledialog.askstring(
+        "Новый файл",
+        "Введите название (оно же станет именем файла):",
+        parent=gui.root
+    )
+    if not title or not title.strip():
+        return  # Отмена или пустое имя
+
+    title = title.strip()
+
+    # 2. Спрашиваем категорию (простой выбор)
+    # В будущем заменим на красивый Combobox, а пока так:
+    category = simpledialog.askstring(
+        "Категория",
+        "Введите категорию (plans, capsules, instructions):\n(или оставьте пустым для plans)",
+        parent=gui.root
+    )
+    if category is None:
+        return  # Нажали Отмена
+    category = category.strip().lower()
+    if not category:
+        category = 'plans'
+    if category not in ('plans', 'capsules', 'instructions', 'schemas', 'commands'):
+        category = 'plans'  # Защита от дурака
+
+    # 3. Создаем файл
+    try:
+        item = vault_mgr.create_empty(category=category, title=title)
+    except Exception as e:
+        messagebox.showerror("Ошибка", f"Не удалось создать файл:\n{e}", parent=gui.root)
+        return
+
+    # 4. Обновляем таблицу и сразу открываем в редакторе
+    vault_table.refresh()
+    gui.editor_controller.enter(item.full_path, item.rel_path)
+    try:
+        gui.notebook.select(gui.tab_editor)
+    except Exception:
+        pass
+
 
 def _get_active_tree(gui):
     """Возвращает активный виджет (дерево или таблицу)."""
