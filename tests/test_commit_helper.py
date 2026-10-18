@@ -71,15 +71,26 @@ class TestParseCommitProposal(unittest.TestCase):
         result = parse_commit_proposal(text)
         self.assertEqual(result['type'], 'feat')
 
-    def test_scope_with_spaces_normalized(self):
-        """Scope с пробелами заменяется на дефисы."""
+    def test_scope_known_with_spaces_normalized(self):
+        """Известный scope с пробелами приводится к нижнему регистру и матчится."""
+        text = (
+            "TYPE: feat\n"
+            "SCOPE: Git Tab\n"
+            "SUBJECT: что-то\n"
+        )
+        result = parse_commit_proposal(text)
+        # 'git tab' -> 'git-tab' -> мягкое совпадение с 'git'
+        self.assertEqual(result['scope'], 'git')
+
+    def test_scope_unknown_dropped(self):
+        """Незнакомый scope отбрасывается (лучше пусто, чем мусор)."""
         text = (
             "TYPE: feat\n"
             "SCOPE: my module\n"
             "SUBJECT: что-то\n"
         )
         result = parse_commit_proposal(text)
-        self.assertEqual(result['scope'], 'my-module')
+        self.assertEqual(result['scope'], '')
 
     def test_multiline_body(self):
         """Многострочное тело — все строки собираются."""
