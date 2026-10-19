@@ -179,28 +179,50 @@ def on_full_archive_result(gui, result):
     # Всплывающее окно (с возможностью копирования)
     _show_archive_result_dialog(gui, "Полный архив", result.archive_path, result.cloud_path)
 
+
 def _show_archive_result_dialog(gui, title, local_path, cloud_path):
-    """Показать окно с путями к архиву (с возможностью копирования)."""
+    """Показать кастомное окно с путями к архиву (с нативным копированием)."""
+    from ui.text_helpers import attach_context_menu, attach_copy_select_bindings
+    
     win = tk.Toplevel(gui.root)
     win.title(title)
-    win.geometry("600x200")
+    win.geometry("620x220")
     win.transient(gui.root)
     win.grab_set()
+    win.configure(bg='#ecf0f1')
 
-    tk.Label(win, text="Локальный архив:", font=('Segoe UI', 10, 'bold')).pack(anchor='w', padx=10, pady=(10, 2))
-    entry_local = tk.Entry(win, width=80)
-    entry_local.insert(0, str(local_path) if local_path else '—')
-    entry_local.config(state='readonly')
-    entry_local.pack(padx=10, fill=tk.X)
+    def _make_path_widget(parent, label_text, path_str):
+        tk.Label(
+            parent, text=label_text, font=('Segoe UI', 10, 'bold'), 
+            bg='#ecf0f1', fg='#2c3e50'
+        ).pack(anchor='w', padx=10, pady=(10, 2))
+        
+        # Используем tk.Text (в одну строку) вместо tk.Entry
+        text_box = tk.Text(
+            parent, height=1, width=80, font=('Consolas', 10),
+            bg='white', fg='#2c3e50', bd=1, relief=tk.SOLID, padx=5, pady=3,
+            highlightthickness=0
+        )
+        text_box.insert('1.0', str(path_str) if path_str else '—')
+        text_box.pack(padx=10, fill=tk.X)
+        
+        # Блокируем ввод, но разрешаем выделение мышкой
+        text_box.bind('<Key>', lambda e: 'break')
+        
+        # Подключаем наши хелперы (контекстное меню и Ctrl+C/V/A)
+        attach_copy_select_bindings(text_box, gui.root)
+        attach_context_menu(text_box, gui.root)
+        
+        return text_box
 
+    _make_path_widget(win, "Локальный архив:", local_path)
     if cloud_path:
-        tk.Label(win, text="Копия в облаке:", font=('Segoe UI', 10, 'bold')).pack(anchor='w', padx=10, pady=(10, 2))
-        entry_cloud = tk.Entry(win, width=80)
-        entry_cloud.insert(0, str(cloud_path))
-        entry_cloud.config(state='readonly')
-        entry_cloud.pack(padx=10, fill=tk.X)
+        _make_path_widget(win, "Копия в облаке:", cloud_path)
 
-    tk.Button(win, text="Закрыть", command=win.destroy, bg='#3498db', fg='white', bd=0, padx=20, pady=5).pack(pady=15)
+    tk.Button(
+        win, text="Закрыть", command=win.destroy, 
+        bg='#3498db', fg='white', bd=0, padx=20, pady=5, cursor='hand2'
+    ).pack(pady=20)
     
     # Автоматически копируем локальный путь в буфер при открытии
     try:
