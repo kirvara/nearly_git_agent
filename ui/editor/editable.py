@@ -37,8 +37,19 @@ class EditableController:
 
     def enter(self, full_path, rel_path):
         self._panel.show_file(full_path, rel_path)
-        self._panel.set_editable(True)
-        self._status.show_editing(rel_path)
+        
+        # Читаем настройку из GUI (по умолчанию False — можно редактировать)
+        is_readonly = self._gui.settings_data.get('editor_read_only', False)
+        
+        # Если настройка включена — передаем False (не редактируем), иначе True (редактируем)
+        self._panel.set_editable(not is_readonly)
+        
+        # Обновляем статус и кнопки
+        if is_readonly:
+            self._status.show_text(f'Только чтение: {rel_path}')
+        else:
+            self._status.show_editing(rel_path)
+            
         self._update_buttons()
 
     def apply_form_data(self, title: str, category: str):
