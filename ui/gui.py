@@ -742,29 +742,59 @@ class NearlyGitAgentGUI:
         self.console_output.delete('1.0', tk.END)
         self.console_output.config(state=tk.DISABLED)
 
-    def edit_cut(self):
+    def _edit_action(self, action):
+        """Применить действие к активному виджету (поле ввода, вывод или редактор)."""
+        import tkinter as tk
+        from ui.text_helpers import _copy_selection, _paste, _select_all
+        
         focused = self.root.focus_get()
-        if focused == self.console_input:
-            self.cut_from_input()
+        if not focused:
+            return
+            
+        try:
+            # Если это поле ввода (Entry) — используем его нативные методы
+            if isinstance(focused, tk.Entry):
+                if action == 'copy':
+                    self.copy_from_input()
+                elif action == 'paste':
+                    self.paste_to_input()
+                elif action == 'cut':
+                    self.cut_from_input()
+                elif action == 'select_all':
+                    self.select_all_input()
+                return
+                
+            # Для всех остальных (tk.Text — консоль, git, тесты, редактор) 
+            # используем универсальные функции из text_helpers
+            if isinstance(focused, tk.Text):
+                if action == 'copy':
+                    _copy_selection(focused, self.root)
+                elif action == 'paste':
+                    _paste(focused, self.root)
+                elif action == 'select_all':
+                    _select_all(focused)
+                elif action == 'cut':
+                    try:
+                        text = focused.get(tk.SEL_FIRST, tk.SEL_LAST)
+                        self.root.clipboard_clear()
+                        self.root.clipboard_append(text)
+                        focused.delete(tk.SEL_FIRST, tk.SEL_LAST)
+                    except tk.TclError:
+                        pass
+        except Exception as e:
+            print(f'Edit action error: {e}')
+
+    def edit_cut(self):
+        self._edit_action('cut')
 
     def edit_copy(self):
-        focused = self.root.focus_get()
-        if focused == self.console_input:
-            self.copy_from_input()
-        elif focused == self.console_output:
-            self.copy_from_output()
+        self._edit_action('copy')
 
     def edit_paste(self):
-        focused = self.root.focus_get()
-        if focused == self.console_input:
-            self.paste_to_input()
+        self._edit_action('paste')
 
     def edit_select_all(self):
-        focused = self.root.focus_get()
-        if focused == self.console_input:
-            self.select_all_input()
-        elif focused == self.console_output:
-            self.select_all_output()
+        self._edit_action('select_all')
 
     def execute_console_command(self):
         """Выполнить команду в консоли.

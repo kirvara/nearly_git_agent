@@ -7,7 +7,7 @@ from tkinter import ttk
 
 from core.editor_io import write_text
 from ui.editor.coding import decode_bytes
-from ui.text_helpers import attach_copy_select_bindings
+from ui.text_helpers import attach_context_menu, attach_copy_select_bindings
 from core.vault import split_front_matter, merge_front_matter
 
 
@@ -75,8 +75,16 @@ class PreviewPanel:
         self.text.tag_config('warn', foreground='#f39c12')
         self.text.tag_config('path', foreground='#2ecc71')
 
-        # --- Копирование/выделение (Ctrl+C, Ctrl+A) ---
+        # --- Копирование/выделение (Ctrl+C, Ctrl+V, Ctrl+A) ---
         attach_copy_select_bindings(self.text, root)
+
+        # --- Контекстное меню (правый клик) ---
+        # «Вставить» доступно только в режиме редактирования.
+        attach_context_menu(
+            self.text,
+            root,
+            readonly_check=lambda: not self._editable,
+        )
 
         # --- Отслеживание изменений (для editable) ---
         self.text.bind('<KeyRelease>', self._on_text_changed)
