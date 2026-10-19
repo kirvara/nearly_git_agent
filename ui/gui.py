@@ -35,6 +35,7 @@ from tkinter import ttk, messagebox, filedialog
 from ui.layout import get_keyboard_layout, attach_layout_indicator
 from core import settings as app_settings
 from core import journal as app_journal
+from core.licensing import is_pro
 
 
 class NearlyGitAgentGUI:
@@ -51,6 +52,9 @@ class NearlyGitAgentGUI:
         self.root = root
         self.agent = agent
 
+        # Проверка лицензии (Pro/Free)
+        self.is_pro = is_pro(self.agent.cwd)
+
         # Корень проекта — из agent.cwd (единый источник правды).
         self.project_root = Path(self.agent.cwd) if self.agent.cwd else Path.cwd()
 
@@ -62,7 +66,8 @@ class NearlyGitAgentGUI:
         # Сколько тиков прошло с момента последней реальной проверки.
         self._archive_ticks_since_check = 0
 
-        self.root.title('NearlyGitAgent v0.2')
+        version_status = "Pro" if self.is_pro else "Free"
+        self.root.title(f'NearGitAgent v0.2 [{version_status}]')
         self.root.geometry('1200x800')
         self.root.configure(bg='#ecf0f1')
 
@@ -870,7 +875,6 @@ class NearlyGitAgentGUI:
             '------------------------------\n'
             'По вопросам Pro-версии и поддержки:\n'
             'ВКонтакте: https://vk.ru/id171455168\n'
-            'ВКонтакте: https://vk.ru/id171455168\n'            
             'Email: wkirvara@gmail.com'
         )
 
