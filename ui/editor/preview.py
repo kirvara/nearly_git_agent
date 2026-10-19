@@ -75,6 +75,10 @@ class PreviewPanel:
         self.text.tag_config('warn', foreground='#f39c12')
         self.text.tag_config('path', foreground='#2ecc71')
 
+        # --- Теги для поиска ---
+        self.text.tag_config('find_all', background='#f39c12', foreground='#2c3e50')
+        self.text.tag_config('find_current', background='#e74c3c', foreground='white')
+
         # --- Копирование/выделение (Ctrl+C, Ctrl+V, Ctrl+A) ---
         attach_copy_select_bindings(self.text, root)
 
