@@ -26,6 +26,10 @@ def build_editor_tab(gui):
         on_close=None,
         on_search=None,
         on_check_syntax=None,
+        on_search_toggle=None,
+        on_search_next=None,
+        on_search_prev=None,
+        on_go_to_line=None,
     )
     toolbar.frame.pack(fill=tk.X)
 
@@ -114,6 +118,13 @@ def build_editor_tab(gui):
 
     # Подключаем колбэки кнопок тулбара (вызывается ОДИН раз)
     controller.wire()
+    
+    # === ПРИВЯЗКА ПОИСКА И ПЕРЕХОДА ===
+    toolbar._on_search_toggle = controller.toggle_search
+    toolbar._on_search_next = controller.search_next
+    toolbar._on_search_prev = controller.search_prev
+    toolbar._on_go_to_line = controller.go_to_line
+    
     # Восстанавливаем привязку кнопки Сохранить к нашему перехватчику (а не к оригинальному save)
     toolbar.btn_save.config(command=controller.save)
 
