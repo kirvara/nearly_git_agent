@@ -25,15 +25,8 @@ from tkinter import messagebox
 def run_archive(gui):
     """Создать delta-архив изменённых файлов (в фоне)."""
     from ui.spinner import start_spinner
-    from ui.git.git_output import clear_git_output
-
+    
     start_spinner(gui.git_status, 'Архив', color='#27ae60')
-    clear_git_output(gui)
-    out = gui.git_output
-    out.config(state=tk.NORMAL)
-    out.insert(tk.END, 'Архивация изменённых файлов...\n', 'info')
-    out.insert(tk.END, '-' * 50 + '\n', 'dim')
-    out.config(state=tk.DISABLED)
 
     import threading
     import os
@@ -67,46 +60,23 @@ def run_archive(gui):
 def on_archive_empty(gui):
     """Изменений нет — архивировать нечего."""
     from ui.spinner import stop_spinner
-    out = gui.git_output
-    out.config(state=tk.NORMAL)
-    out.insert(tk.END, 'Изменений нет — архивировать нечего.\n', 'dim')
-    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
-    out.see(tk.END)
-    out.config(state=tk.DISABLED)
     stop_spinner(gui.git_status, text='Нечего архивировать', color='#95a5a6')
+    
+    # Сообщаем пользователю через messagebox, так как вкладка Git не используется
+    messagebox.showinfo('Архивация', 'Изменений нет — архивировать нечего.', parent=gui.root)
 
 
 def on_archive_error(gui, message, result):
     """Ошибка архивации."""
     from ui.spinner import stop_spinner
-    out = gui.git_output
-    out.config(state=tk.NORMAL)
-    out.insert(tk.END, f'Ошибка: {message}\n', 'fail')
-    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
-    out.see(tk.END)
-    out.config(state=tk.DISABLED)
     stop_spinner(gui.git_status, text='Ошибка', color='#e74c3c')
+    
+    messagebox.showerror('Ошибка архивации', message, parent=gui.root)
 
 
 def on_archive_result(gui, result):
-    """Показать результат delta-архивации."""
+    """Показать результат delta-архивации (только в кастомном окне)."""
     from ui.spinner import stop_spinner
-    out = gui.git_output
-    out.config(state=tk.NORMAL)
-    
-    # Локальный путь
-    if result.archive_path:
-        out.insert(tk.END, 'Delta-архив создан.\n', 'ok')
-        out.insert(tk.END, f'  {result.archive_path}\n', 'path')
-    
-    # Путь в облаке
-    if result.cloud_path:
-        out.insert(tk.END, 'Скопирован в облако.\n', 'ok')
-        out.insert(tk.END, f'  {result.cloud_path}\n', 'path')
-
-    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
-    out.see(tk.END)
-    out.config(state=tk.DISABLED)
     
     stop_spinner(gui.git_status, text='Готов', color='#2ecc71')
 
@@ -121,15 +91,8 @@ def on_archive_result(gui, result):
 def run_full_archive(gui):
     """Создать полный архив проекта (в фоне)."""
     from ui.spinner import start_spinner
-    from ui.git.git_output import clear_git_output
-
+    
     start_spinner(gui.git_status, 'Полный архив', color='#16a085')
-    clear_git_output(gui)
-    out = gui.git_output
-    out.config(state=tk.NORMAL)
-    out.insert(tk.END, 'Создание полного архива проекта...\n', 'info')
-    out.insert(tk.END, '-' * 50 + '\n', 'dim')
-    out.config(state=tk.DISABLED)
 
     import threading
     import os
@@ -155,24 +118,8 @@ def run_full_archive(gui):
 
 
 def on_full_archive_result(gui, result):
-    """Показать результат полного архива."""
+    """Показать результат полного архива (только в кастомном окне)."""
     from ui.spinner import stop_spinner
-    out = gui.git_output
-    out.config(state=tk.NORMAL)
-    
-    # Локальный путь
-    if result.archive_path:
-        out.insert(tk.END, 'Полный архив создан.\n', 'ok')
-        out.insert(tk.END, f'  {result.archive_path}\n', 'path')
-    
-    # Путь в облаке
-    if result.cloud_path:
-        out.insert(tk.END, 'Скопирован в облако.\n', 'ok')
-        out.insert(tk.END, f'  {result.cloud_path}\n', 'path')
-
-    out.insert(tk.END, '\n' + '=' * 50 + '\n', 'dim')
-    out.see(tk.END)
-    out.config(state=tk.DISABLED)
     
     stop_spinner(gui.git_status, text='Готов', color='#2ecc71')
 
