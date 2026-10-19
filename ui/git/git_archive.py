@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
-"""Логика архивации вкладки «Git».
+"""Логика архивации для меню «Архивация».
 
 Вынесено из ui/git_tab.py (рефакторинг 2026-10-17).
-Добавлена кнопка «📦 Полный архив» (2026-10-17).
+Кнопки из вкладки Git перенесены в главное меню «Архивация» (2026-10-19).
 
 Что здесь:
 - run_archive(gui)        — создать delta-архив;
 - on_archive_result(...)  — показать результат delta;
 - run_full_archive(gui)   — создать полный архив;
-- on_full_archive_result  — показать результат full.
+- on_full_archive_result  — показать результат full;
+- _show_archive_result_dialog(...) — кастомное окно с путями и копированием.
 
 Логика архивации — в core.archive_flow (do_archive_once /
 do_full_archive_once) и core.archive / core.archive_full.
