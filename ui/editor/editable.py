@@ -29,6 +29,12 @@ class EditableController:
         self._toolbar.btn_undo.config(command=self.undo)
         self._toolbar.btn_close.config(command=self.exit)
         self._toolbar.btn_check_syntax.config(command=self.check_syntax)
+        
+        # Привязка кнопок поиска и перехода (они уже настроены в тулбаре через лямбды, 
+        # но для надежности можно переопределить здесь, если нужно)
+        # self._toolbar.btn_search_next.config(command=self.search_next)
+        # self._toolbar.btn_search_prev.config(command=self.search_prev)
+        # self._toolbar.btn_go_to_line.config(command=self.go_to_line)
 
         self._panel.set_on_modified_change(self._on_modified_change)
         self._update_buttons()
@@ -186,6 +192,31 @@ class EditableController:
         self._panel.text.mark_set(tk.INSERT, pos)
         self._panel.text.see(pos)
         self._status.show_text(f'Найдено: {count} вхождений "{query}"')
+
+    def go_to_line(self):
+        """Перейти на указанную строку."""
+        line_str = self._toolbar.get_line_number()
+        if not line_str:
+            return
+
+        try:
+            line_num = int(line_str)
+            if line_num < 1:
+                raise ValueError
+        except ValueError:
+            self._status.show_error('Неверный номер строки')
+            return
+
+        # Получаем общее количество строк в тексте
+        total_lines = int(self._panel.text.index('end-1c').split('.')[0])
+        if line_num > total_lines:
+            line_num = total_lines
+
+        target_index = f'{line_num}.0'
+        self._panel.text.mark_set(tk.INSERT, target_index)
+        self._panel.text.see(target_index)
+        self._panel.text.focus_set()
+        self._status.show_text(f'Переход на строку {line_num}')
 
     def check_syntax(self):
         """Проверить синтаксис текущего файла (поддерживает .py и блоки ```python в .md)."""
