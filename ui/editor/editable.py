@@ -3,6 +3,7 @@
 
 import tkinter as tk
 from tkinter import messagebox
+import re
 
 
 class EditableController:
@@ -96,8 +97,8 @@ class EditableController:
         self._update_buttons()
 
     def check_syntax(self):
-        """Проверить синтаксис текущего файла."""
-        from core.syntax_check import check_syntax
+        """Проверить синтаксис текущего файла (поддерживает .py и блоки ```python в .md)."""
+        from core.syntax_check import check_text
         
         full_path = self._panel.get_full_path()
         if not full_path:
@@ -107,9 +108,30 @@ class EditableController:
         self._gui.root.update_idletasks()
         
         try:
-            project_root = self._gui.agent.cwd
-            issues = check_syntax(project_root)
+            # Получаем текст из редактора (без служебной шапки)
+            text = self._panel._extract_body()
+            filename = self._panel.get_rel_path() or 'файл'
             
+            # Если это Markdown, ищем блоки с python-кодом
+            if full_path.endswith('.md'):
+                # Ищем всё между ```python и ```
+                blocks = re.findall(r'```python\n(.*?)\n```', text, re.DOTALL)
+                if not blocks:
+                    self._status.show_text('Синтаксис в порядке')
+                    messagebox.showinfo('Проверка синтаксиса', 'Python-блоков в файле не найдено.', parent=self._gui.root)
+                    return
+                # Проверяем все найденные блоки
+                issues = []
+                for i, block in enumerate(blocks):
+                    err = check_text(block, f'{filename} (блок {i+1})')
+                    if err:
+                        issues.append(err)
+            else:
+                # Обычный .py файл
+                err = check_text(text, filename)
+                issues = [err] if err else []
+
+            # Выводим результат
             if not issues:
                 self._status.show_text('Синтаксис в порядке')
                 messagebox.showinfo('Проверка синтаксиса', 'Синтаксических ошибок не найдено.', parent=self._gui.root)

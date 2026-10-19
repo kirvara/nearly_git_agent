@@ -25,6 +25,7 @@ def build_editor_tab(gui):
         on_undo=None,
         on_close=None,
         on_search=None,
+        on_check_syntax=None,
     )
     toolbar.frame.pack(fill=tk.X)
 
