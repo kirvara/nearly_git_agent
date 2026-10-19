@@ -27,6 +27,7 @@ class EditableController:
         self._toolbar.btn_save.config(command=self.save)
         self._toolbar.btn_undo.config(command=self.undo)
         self._toolbar.btn_close.config(command=self.exit)
+        self._toolbar.btn_check_syntax.config(command=self.check_syntax)
 
         self._panel.set_on_modified_change(self._on_modified_change)
         self._update_buttons()
@@ -92,6 +93,37 @@ class EditableController:
 
     def undo(self):
         self._panel.undo()
+        self._update_buttons()
+
+    def check_syntax(self):
+        """Проверить синтаксис текущего файла."""
+        from core.syntax_check import check_syntax
+        
+        full_path = self._panel.get_full_path()
+        if not full_path:
+            return
+
+        self._status.show_text('Проверка синтаксиса...')
+        self._gui.root.update_idletasks()
+        
+        try:
+            project_root = self._gui.agent.cwd
+            issues = check_syntax(project_root)
+            
+            if not issues:
+                self._status.show_text('Синтаксис в порядке')
+                messagebox.showinfo('Проверка синтаксиса', 'Синтаксических ошибок не найдено.', parent=self._gui.root)
+            else:
+                self._status.show_error(f'Ошибок: {len(issues)}')
+                msg = '\n'.join(issues[:10])
+                if len(issues) > 10:
+                    msg += f'\n...и ещё {len(issues) - 10}'
+                messagebox.showerror('Ошибки синтаксиса', msg, parent=self._gui.root)
+                
+        except Exception as e:
+            self._status.show_error(f'Ошибка проверки: {e}')
+            messagebox.showerror('Ошибка', f'Не удалось выполнить проверку:\n{e}', parent=self._gui.root)
+
         self._update_buttons()
 
     def exit(self):
@@ -203,3 +235,4 @@ class EditableController:
         self._toolbar.set_save_enabled(modified)
         self._toolbar.set_undo_enabled(can_undo)
         self._toolbar.set_close_enabled(has_file)
+        self._toolbar.set_check_syntax_enabled(has_file)
