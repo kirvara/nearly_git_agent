@@ -285,6 +285,14 @@ def do_archive_once(
             pc_message=f'Не удалось получить список файлов: {e}',
         )
 
+    # 1.1 Добавляем файлы из vault/ (они вне git)
+    from core.files import get_vault_files
+    vault_files = get_vault_files(project_root)
+    if files is not None:
+        files.extend(vault_files)
+    else:
+        files = vault_files
+
     # 2. Прогон архивации
     result = run_archive_flow(
         project_root,
