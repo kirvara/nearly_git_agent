@@ -1,17 +1,18 @@
+# -*- coding: utf-8 -*-
 """
 Тулбар вкладки «Редактор».
 
 Класс EditorToolbar: кнопки редактирования + индикатор раскладки.
 
 Компоновка:
-    ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть] [🔍 Поиск]
+    ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть] [⚙ Проверить синтаксис] [🔍 Поиск]
 
 Индикатор раскладки — слева (как в «Консоли» и «Файлах»).
 Кнопки редактирования — группа 1.
-Кнопка «Поиск» — группа 2, прижата вправо.
+Кнопки «Проверить синтаксис» и «Поиск» — группа 2 (справа).
 
 Тулбар — только каркас: кнопки вызывают колбэки, логика
-(сохранение, отмена, диалоги) живёт в EditableController
+(сохранение, отмена, диалоги, проверка синтаксиса) живёт в EditableController
 (ui/editor/editable.py, задача 1.3b.6-new).
 """
 
@@ -32,7 +33,8 @@ class EditorToolbar:
                            on_save=...,
                            on_undo=...,
                            on_close=...,
-                           on_search=...)
+                           on_search=...,
+                           on_check_syntax=...)
         tb.pack(fill=tk.X)
     """
 
@@ -40,12 +42,14 @@ class EditorToolbar:
                  on_save=None,
                  on_undo=None,
                  on_close=None,
-                 on_search=None):
+                 on_search=None,
+                 on_check_syntax=None):
         self._gui = gui
         self._on_save = on_save
         self._on_undo = on_undo
         self._on_close = on_close
         self._on_search = on_search
+        self._on_check_syntax = on_check_syntax
 
         # --- Внешний Frame ---
         self.frame = tk.Frame(parent, bg='#34495e', height=HEIGHT)
@@ -81,6 +85,14 @@ class EditorToolbar:
         # --- Распорка ---
         spacer = tk.Frame(self.row, bg='#34495e')
         spacer.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        # --- Группа 2: кнопка «Проверить синтаксис» ---
+        self.btn_check_syntax = self._make_btn(
+            self.row, '⚙ Проверить синтаксис',
+            lambda: self._on_check_syntax() if self._on_check_syntax else None,
+        )
+        self.btn_check_syntax.pack(side=tk.LEFT, padx=(5, 5), pady=8)
+        self._set_btn_disabled(self.btn_check_syntax)
 
         # --- Группа 2: кнопка «Поиск» ---
         self.btn_search = self._make_btn(
@@ -121,6 +133,13 @@ class EditorToolbar:
             self._set_btn_enabled(self.btn_search)
         else:
             self._set_btn_disabled(self.btn_search)
+
+    def set_check_syntax_enabled(self, enabled):
+        """Включить/выключить кнопку «Проверить синтаксис»."""
+        if enabled:
+            self._set_btn_enabled(self.btn_check_syntax)
+        else:
+            self._set_btn_disabled(self.btn_check_syntax)
 
     # ------------------------------------------------------------------
     # Вспомогательное
