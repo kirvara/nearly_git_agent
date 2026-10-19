@@ -2,18 +2,14 @@
 """
 Тулбар вкладки «Редактор».
 
-Класс EditorToolbar: кнопки редактирования + индикатор раскладки.
+Класс EditorToolbar: кнопки редактирования + индикатор раскладки + поиск.
 
 Компоновка:
     ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть] [⚙ Проверить синтаксис] [🔍 Поиск]
-
-Индикатор раскладки — слева (как в «Консоли» и «Файлах»).
-Кнопки редактирования — группа 1.
-Кнопки «Проверить синтаксис» и «Поиск» — группа 2 (справа).
+    (при нажатии Поиск появляется панель: [Поиск: ___] [Далее] [Ранее] [✖] [Строка: _] [Перейти])
 
 Тулбар — только каркас: кнопки вызывают колбэки, логика
-(сохранение, отмена, диалоги, проверка синтаксиса) живёт в EditableController
-(ui/editor/editable.py, задача 1.3b.6-new).
+живет в EditableController (ui/editor/editable.py).
 """
 
 import tkinter as tk
@@ -26,36 +22,61 @@ HEIGHT = 50
 
 
 class EditorToolbar:
-    """Верхняя панель вкладки «Редактор».
-
-    Использование:
-        tb = EditorToolbar(parent, gui,
-                           on_save=...,
-                           on_undo=...,
-                           on_close=...,
-                           on_search=...,
-                           on_check_syntax=...)
-        tb.pack(fill=tk.X)
-    """
+    """Верхняя панель вкладки «Редактор»."""
 
     def __init__(self, parent, gui,
                  on_save=None,
                  on_undo=None,
                  on_close=None,
-                 on_search=None,
-                 on_check_syntax=None):
+                 on_search=None,  # Оставлено для совместимости
+                 on_check_syntax=None,
+                 on_search_toggle=None,
+                 on_search_next=None,
+                 on_search_prev=None,
+                 on_go_to_line=None):
         self._gui = gui
         self._on_save = on_save
         self._on_undo = on_undo
         self._on_close = on_close
         self._on_search = on_search
         self._on_check_syntax = on_check_syntax
+        self._on_search_toggle = on_search_toggle
+        self._on_search_next = on_search_next
+        self._on_search_prev = on_search_prev
+        self._on_go_to_line = on_go_to_line
 
         # --- Внешний Frame ---
         self.frame = tk.Frame(parent, bg='#34495e', height=HEIGHT)
         self.frame.pack_propagate(False)
 
-        # ==================== Единственная строка ====================
+        # ==================== Панель поиска (скрытая) ====================
+        self.search_frame = tk.Frame(self.frame, bg='#34495e', height=40)
+        self.search_frame.pack_propagate(False)
+        
+        tk.Label(self.search_frame, text='Поиск:', bg='#34495e', fg='white', font=('Segoe UI', 10)).pack(side=tk.LEFT, padx=(10, 5))
+        
+        self.search_entry = tk.Entry(self.search_frame, font=('Consolas', 10), width=30)
+        self.search_entry.pack(side=tk.LEFT, padx=5, pady=5)
+        self.search_entry.bind('<Return>', lambda e: self._on_search_next() if self._on_search_next else None)
+        
+        # Кнопки навигации
+        self.btn_search_next = tk.Button(self.search_frame, text='Далее', command=lambda: self._on_search_next() if self._on_search_next else None, bg='#3498db', fg='white', bd=0, padx=10)
+        self.btn_search_next.pack(side=tk.LEFT, padx=2)
+        
+        self.btn_search_prev = tk.Button(self.search_frame, text='Ранее', command=lambda: self._on_search_prev() if self._on_search_prev else None, bg='#3498db', fg='white', bd=0, padx=10)
+        self.btn_search_prev.pack(side=tk.LEFT, padx=2)
+
+        tk.Button(self.search_frame, text='✖', command=self.hide_search, bg='#e74c3c', fg='white', bd=0, padx=10).pack(side=tk.LEFT, padx=5)
+
+        # === Переход на строку ===
+        tk.Label(self.search_frame, text='Строка:', bg='#34495e', fg='white', font=('Segoe UI', 10)).pack(side=tk.LEFT, padx=(20, 5))
+        self.line_entry = tk.Entry(self.search_frame, font=('Consolas', 10), width=5)
+        self.line_entry.pack(side=tk.LEFT, padx=5, pady=5)
+        self.line_entry.bind('<Return>', lambda e: self._on_go_to_line() if self._on_go_to_line else None)
+        self.btn_go_to_line = tk.Button(self.search_frame, text='Перейти', command=lambda: self._on_go_to_line() if self._on_go_to_line else None, bg='#3498db', fg='white', bd=0, padx=10)
+        self.btn_go_to_line.pack(side=tk.LEFT, padx=2)
+
+        # ==================== Основная строка ====================
         self.row = tk.Frame(self.frame, bg='#34495e', height=50)
         self.row.pack(side=tk.TOP, fill=tk.X)
         self.row.pack_propagate(False)
@@ -97,10 +118,9 @@ class EditorToolbar:
         # --- Группа 2: кнопка «Поиск» ---
         self.btn_search = self._make_btn(
             self.row, '🔍 Поиск',
-            lambda: self._on_search() if self._on_search else None,
+            lambda: self.show_search() if self._on_search_toggle else None,
         )
         self.btn_search.pack(side=tk.LEFT, padx=(5, 15), pady=8)
-        self._set_btn_disabled(self.btn_search)
 
     # ------------------------------------------------------------------
     # Публичный интерфейс: состояния кнопок
@@ -140,6 +160,30 @@ class EditorToolbar:
             self._set_btn_enabled(self.btn_check_syntax)
         else:
             self._set_btn_disabled(self.btn_check_syntax)
+
+    # ------------------------------------------------------------------
+    # Публичный интерфейс: панель поиска
+    # ------------------------------------------------------------------
+
+    def show_search(self):
+        """Показать панель поиска."""
+        self.search_frame.pack(side=tk.TOP, fill=tk.X, before=self.row)
+        self.search_entry.focus_set()
+        self.search_entry.select_range(0, tk.END)
+        if self._on_search_toggle:
+            self._on_search_toggle(True)
+
+    def hide_search(self):
+        """Скрыть панель поиска."""
+        self.search_frame.pack_forget()
+        if self._on_search_toggle:
+            self._on_search_toggle(False)
+            
+    def get_search_query(self):
+        return self.search_entry.get().strip()
+
+    def get_line_number(self):
+        return self.line_entry.get().strip()
 
     # ------------------------------------------------------------------
     # Вспомогательное
