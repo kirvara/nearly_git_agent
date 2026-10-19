@@ -96,6 +96,97 @@ class EditableController:
         self._panel.undo()
         self._update_buttons()
 
+    def toggle_search(self, show=True):
+        """Показать/скрыть панель поиска."""
+        if show:
+            self._toolbar.show_search()
+        else:
+            self._toolbar.hide_search()
+
+    def search_next(self):
+        """Найти следующее вхождение."""
+        query = self._toolbar.get_search_query()
+        if not query:
+            return
+
+        # Удаляем старую подсветку
+        self._panel.text.tag_remove('find_all', '1.0', tk.END)
+        self._panel.text.tag_remove('find_current', '1.0', tk.END)
+
+        # Ищем все вхождения
+        start = '1.0'
+        count = 0
+        first_pos = None
+        
+        while True:
+            pos = self._panel.text.search(query, start, stopindex=tk.END, nocase=True)
+            if not pos:
+                break
+            end = f'{pos}+{len(query)}c'
+            self._panel.text.tag_add('find_all', pos, end)
+            
+            if first_pos is None:
+                first_pos = pos
+            count += 1
+            start = end
+
+        if count == 0:
+            self._status.show_text(f'Не найдено: "{query}"')
+            return
+
+        # Находим следующее вхождение после курсора
+        insert_pos = self._panel.text.index(tk.INSERT)
+        pos = self._panel.text.search(query, insert_pos, stopindex=tk.END, nocase=True)
+        if not pos:
+            pos = first_pos  # Если дошли до конца, начинаем сначала
+
+        end = f'{pos}+{len(query)}c'
+        self._panel.text.tag_add('find_current', pos, end)
+        self._panel.text.mark_set(tk.INSERT, end)
+        self._panel.text.see(pos)
+        self._status.show_text(f'Найдено: {count} вхождений "{query}"')
+
+    def search_prev(self):
+        """Найти предыдущее вхождение."""
+        query = self._toolbar.get_search_query()
+        if not query:
+            return
+
+        # Удаляем старую подсветку
+        self._panel.text.tag_remove('find_all', '1.0', tk.END)
+        self._panel.text.tag_remove('find_current', '1.0', tk.END)
+
+        # Ищем все вхождения
+        start = '1.0'
+        count = 0
+        last_pos = None
+        
+        while True:
+            pos = self._panel.text.search(query, start, stopindex=tk.END, nocase=True)
+            if not pos:
+                break
+            end = f'{pos}+{len(query)}c'
+            self._panel.text.tag_add('find_all', pos, end)
+            last_pos = pos
+            count += 1
+            start = end
+
+        if count == 0:
+            self._status.show_text(f'Не найдено: "{query}"')
+            return
+
+        # Находим предыдущее вхождение до курсора
+        insert_pos = self._panel.text.index(tk.INSERT)
+        pos = self._panel.text.search(query, insert_pos, stopindex='1.0', backwards=True, nocase=True)
+        if not pos:
+            pos = last_pos  # Если дошли до начала, начинаем с конца
+
+        end = f'{pos}+{len(query)}c'
+        self._panel.text.tag_add('find_current', pos, end)
+        self._panel.text.mark_set(tk.INSERT, pos)
+        self._panel.text.see(pos)
+        self._status.show_text(f'Найдено: {count} вхождений "{query}"')
+
     def check_syntax(self):
         """Проверить синтаксис текущего файла (поддерживает .py и блоки ```python в .md)."""
         from core.syntax_check import check_text
