@@ -107,3 +107,66 @@ def check_json(text: str, filename: str = '<editor>') -> str | None:
         line = e.lineno if e.lineno is not None else '?'
         return f'{filename}:{line}: {e.msg}'
     return None
+
+
+# ---------------------------------------------------------------------------
+# Сбор ошибок для редактора (.py и .md с блоками ```python)
+# ---------------------------------------------------------------------------
+
+def collect_editor_errors(
+    text: str,
+    full_path: str,
+    rel_path: str = 'файл',
+) -> list[str]:
+    """Собрать ошибки синтаксиса для текста редактора.
+
+    Поддерживает:
+      - .py  — проверяется весь текст целиком;
+      - .md  — проверяются все блоки ```python ... ``` по отдельности;
+      - прочие расширения — возвращается пустой список.
+
+    Чистая функция: не знает про tkinter, не пишет на диск.
+    Возвращает список строк вида 'файл:строка: сообщение'.
+    Пустой список — ошибок нет (или проверка неприменима).
+    """
+    import re
+
+    if full_path.endswith('.md'):
+        blocks = re.findall(r'```python\n(.*?)\n```', text, re.DOTALL)
+        errors: list[str] = []
+        for i, block in enumerate(blocks):
+            err = check_text(block, f'{rel_path} (блок {i + 1})')
+            if err:
+                errors.append(err)
+        return errors
+
+    if full_path.endswith('.py'):
+        err = check_text(text, rel_path)
+        return [err] if err else []
+
+    return []
+
+
+# ---------------------------------------------------------------------------
+# Единый барьер: сохранение / коммит / архивация
+# ---------------------------------------------------------------------------
+
+def ensure_clean(
+    text: str,
+    full_path: str,
+    rel_path: str = 'файл',
+) -> str | None:
+    """Барьер: None, если синтаксис чистый; иначе готовое сообщение для UI.
+
+    Единая точка проверки для сохранения, коммита и архивации.
+    Сообщение уже на русском и содержит номера строк.
+    """
+    errors = collect_editor_errors(text, full_path, rel_path)
+    if not errors:
+        return None
+
+    head = 'Операция отменена: найдены ошибки синтаксиса.'
+    body = '\n'.join(errors[:10])
+    if len(errors) > 10:
+        body += f'\n...и ещё {len(errors) - 10}'
+    return head + '\n\n' + body
