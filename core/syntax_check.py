@@ -13,54 +13,11 @@ IGNORED_DIRS и IGNORED_PATTERNS (те же, что при архивации).
 from __future__ import annotations
 
 import os
-import py_compile
+import re
 
-from core.files import FileSystemExplorer
+# Реэкспорт из нового пакета для обратной совместимости
 from core.syntax.checks import SyntaxIssue, check_text, check_json
-
-
-def check_syntax(project_root: str | os.PathLike) -> list[SyntaxIssue]:
-    """Проверить синтаксис всех .py в проекте.
-
-    Возвращает список ошибок (пустой, если всё хорошо).
-    Исключений не бросает: недоступные файлы пропускаются.
-    """
-    root = os.path.abspath(project_root)
-    explorer = FileSystemExplorer(root)
-
-    issues: list[SyntaxIssue] = []
-    _walk(explorer, root, "", issues)
-    issues.sort(key=lambda i: i.rel_path)
-    return issues
-
-
-def _walk(
-    explorer: FileSystemExplorer,
-    root: str,
-    rel_dir: str,
-    issues: list[SyntaxIssue],
-) -> None:
-    """Рекурсивный обход директории. Накапливает ошибки в issues."""
-    for entry in explorer.list_dir(rel_dir):
-        if entry.is_dir:
-            _walk(explorer, root, entry.rel_path, issues)
-            continue
-
-        if not entry.name.endswith(".py"):
-            continue
-
-        full_path = os.path.join(root, entry.rel_path.replace("/", os.sep))
-        try:
-            py_compile.compile(full_path, doraise=True)
-        except py_compile.PyCompileError as e:
-            issues.append(SyntaxIssue(
-                rel_path=entry.rel_path,
-                message=str(e),
-            ))
-        except (OSError, ValueError):
-            # Файл исчез между scandir и компиляцией, или кодировка
-            # имени не влезла — не наша забота, пропускаем.
-            continue
+from core.syntax.project import check_syntax
 
 
 # ---------------------------------------------------------------------------
@@ -72,19 +29,7 @@ def collect_editor_errors(
     full_path: str,
     rel_path: str = 'файл',
 ) -> list[str]:
-    """Собрать ошибки синтаксиса для текста редактора.
-
-    Поддерживает:
-      - .py  — проверяется весь текст целиком;
-      - .md  — проверяются все блоки ```python ... ``` по отдельности;
-      - прочие расширения — возвращается пустой список.
-
-    Чистая функция: не знает про tkinter, не пишет на диск.
-    Возвращает список строк вида 'файл:строка: сообщение'.
-    Пустой список — ошибок нет (или проверка неприменима).
-    """
-    import re
-
+    """Собрать ошибки синтаксиса для текста редактора."""
     if full_path.endswith('.md'):
         blocks = re.findall(r'```python\n(.*?)\n```', text, re.DOTALL)
         errors: list[str] = []
@@ -110,11 +55,7 @@ def ensure_clean(
     full_path: str,
     rel_path: str = 'файл',
 ) -> str | None:
-    """Барьер: None, если синтаксис чистый; иначе готовое сообщение для UI.
-
-    Единая точка проверки для сохранения, коммита и архивации.
-    Сообщение уже на русском и содержит номера строк.
-    """
+    """Барьер: None, если синтаксис чистый; иначе готовое сообщение для UI."""
     errors = collect_editor_errors(text, full_path, rel_path)
     if not errors:
         return None
@@ -129,29 +70,18 @@ def ensure_clean(
 def ensure_clean_files(
     files: list[tuple[str, str]],
 ) -> list[str]:
-    """Проверить список изменённых файлов перед коммитом/архивацией.
-
-    Принимает список кортежей (full_path, rel_path).
-    Возвращает список сообщений об ошибках. Пустой список — всё чисто.
-    """
+    """Проверить список изменённых файлов перед коммитом/архивацией."""
     errors: list[str] = []
     for full_path, rel_path in files:
-        # Проверяем только .py и .md, как в редакторе
         if not (full_path.endswith('.py') or full_path.endswith('.md')):
             continue
-
         try:
-            # Читаем файл как текст. errors='replace' чтобы не падать
-            # на бинарных/сломанных файлах (compile сам выдаст ошибку).
             with open(full_path, 'r', encoding='utf-8', errors='replace') as f:
                 text = f.read()
-
             err = ensure_clean(text, full_path, rel_path)
             if err:
                 errors.append(err)
         except OSError:
-            # Файл удалён или недоступен — пропускаем.
-            # Если он должен был быть в коммите, git сам об этом скажет.
             continue
 
     return errors
