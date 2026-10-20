@@ -1,87 +1,27 @@
 # -*- coding: utf-8 -*-
 """Проверка синтаксиса всех .py файлов проекта.
 
-Использует py_compile (stdlib, не выполняет код — только парсит).
-
-Обход — через FileSystemExplorer из core.files, чтобы уважать
-IGNORED_DIRS и IGNORED_PATTERNS (те же, что при архивации).
-Список исключений НЕ дублируется.
-
-Не зависит от tkinter.
+Фасад для обратной совместимости.
+Все функции перенесены в пакет core/syntax/.
 """
 
 from __future__ import annotations
 
-import os
-import re
-
-# Реэкспорт из нового пакета для обратной совместимости
+# Реэкспорт из нового пакета
 from core.syntax.checks import SyntaxIssue, check_text, check_json
+from core.syntax.editor import (
+    collect_editor_errors,
+    ensure_clean,
+    ensure_clean_files,
+)
 from core.syntax.project import check_syntax
 
-
-# ---------------------------------------------------------------------------
-# Сбор ошибок для редактора (.py и .md с блоками ```python)
-# ---------------------------------------------------------------------------
-
-def collect_editor_errors(
-    text: str,
-    full_path: str,
-    rel_path: str = 'файл',
-) -> list[str]:
-    """Собрать ошибки синтаксиса для текста редактора."""
-    if full_path.endswith('.md'):
-        blocks = re.findall(r'```python\n(.*?)\n```', text, re.DOTALL)
-        errors: list[str] = []
-        for i, block in enumerate(blocks):
-            err = check_text(block, f'{rel_path} (блок {i + 1})')
-            if err:
-                errors.append(err)
-        return errors
-
-    if full_path.endswith('.py'):
-        err = check_text(text, rel_path)
-        return [err] if err else []
-
-    return []
-
-
-# ---------------------------------------------------------------------------
-# Единый барьер: сохранение / коммит / архивация
-# ---------------------------------------------------------------------------
-
-def ensure_clean(
-    text: str,
-    full_path: str,
-    rel_path: str = 'файл',
-) -> str | None:
-    """Барьер: None, если синтаксис чистый; иначе готовое сообщение для UI."""
-    errors = collect_editor_errors(text, full_path, rel_path)
-    if not errors:
-        return None
-
-    head = 'Операция отменена: найдены ошибки синтаксиса.'
-    body = '\n'.join(errors[:10])
-    if len(errors) > 10:
-        body += f'\n...и ещё {len(errors) - 10}'
-    return head + '\n\n' + body
-
-
-def ensure_clean_files(
-    files: list[tuple[str, str]],
-) -> list[str]:
-    """Проверить список изменённых файлов перед коммитом/архивацией."""
-    errors: list[str] = []
-    for full_path, rel_path in files:
-        if not (full_path.endswith('.py') or full_path.endswith('.md')):
-            continue
-        try:
-            with open(full_path, 'r', encoding='utf-8', errors='replace') as f:
-                text = f.read()
-            err = ensure_clean(text, full_path, rel_path)
-            if err:
-                errors.append(err)
-        except OSError:
-            continue
-
-    return errors
+__all__ = [
+    'SyntaxIssue',
+    'check_syntax',
+    'check_text',
+    'check_json',
+    'collect_editor_errors',
+    'ensure_clean',
+    'ensure_clean_files',
+]
