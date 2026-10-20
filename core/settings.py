@@ -31,6 +31,7 @@ DEFAULT_SETTINGS = {
     # --- Коммит ---
     'confirm_before_commit': False,
     'tests_before_commit': False,
+    'syntax_check_mode': 'full',
 
     # --- Уведомления ---
     'notify_statusbar': True,

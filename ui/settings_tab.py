@@ -4,7 +4,7 @@
 Функция build_settings_tab(gui) создаёт содержимое вкладки.
 
 Хранит:
-- Подтверждать перед коммитом
+- Коммит: подтверждение, режим проверки синтаксиса (full/dynamic)
 - Архив: включение, интервал, отложить, поведение при закрытии, ротация
 - Облако: копирование, папка, проверка (блок виден только при включённом облаке)
 - Журнал: лимит записей
@@ -255,8 +255,47 @@ def _build_commit_section(parent, gui):
     )
     confirm_check.pack(anchor='w')
 
+    # --- Режим проверки синтаксиса ---
+    mode_row = tk.Frame(commit_frame, bg='#ecf0f1')
+    mode_row.pack(anchor='w', pady=(8, 0))
+
+    tk.Label(
+        mode_row,
+        text='Проверка синтаксиса:',
+        bg='#ecf0f1',
+        font=('Segoe UI', 10),
+    ).pack(side=tk.LEFT)
+
+    syntax_mode_var = tk.StringVar(
+        value=str(gui.settings_data.get('syntax_check_mode', 'full'))
+    )
+    syntax_mode_combo = ttk.Combobox(
+        mode_row,
+        textvariable=syntax_mode_var,
+        values=['full', 'dynamic'],
+        state='readonly',
+        width=10,
+        font=('Consolas', 10),
+    )
+    syntax_mode_combo.pack(side=tk.LEFT, padx=(5, 5))
+    
+    # Привязка к сохранению
+    syntax_mode_combo.bind(
+        '<<ComboboxSelected>>',
+        lambda e: _on_change(gui, 'syntax_check_mode', syntax_mode_var.get())
+    )
+
+    tk.Label(
+        mode_row,
+        text='(full — весь проект, dynamic — только изменённые)',
+        bg='#ecf0f1',
+        font=('Segoe UI', 9),
+        fg='#7f8c8d',
+    ).pack(side=tk.LEFT)
+
     return {
         'settings_confirm_var': confirm_var,
+        'settings_syntax_mode_var': syntax_mode_var,
     }
 
 
@@ -780,6 +819,8 @@ def _reset_to_defaults(gui):
         gui.settings_confirm_var.set(gui.settings_data['confirm_before_commit'])
     if hasattr(gui, 'tests_before_commit_var'):
         gui.tests_before_commit_var.set(gui.settings_data['tests_before_commit'])
+    if hasattr(gui, 'settings_syntax_mode_var'):
+        gui.settings_syntax_mode_var.set(gui.settings_data['syntax_check_mode'])
     if hasattr(gui, 'settings_archive_enabled_var'):
         gui.settings_archive_enabled_var.set(gui.settings_data['archive_enabled'])
     if hasattr(gui, 'settings_archive_interval_var'):

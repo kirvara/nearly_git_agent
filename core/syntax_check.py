@@ -170,3 +170,32 @@ def ensure_clean(
     if len(errors) > 10:
         body += f'\n...и ещё {len(errors) - 10}'
     return head + '\n\n' + body
+def ensure_clean_files(
+    files: list[tuple[str, str]],
+) -> list[str]:
+    """Проверить список изменённых файлов перед коммитом/архивацией.
+
+    Принимает список кортежей (full_path, rel_path).
+    Возвращает список сообщений об ошибках. Пустой список — всё чисто.
+    """
+    errors: list[str] = []
+    for full_path, rel_path in files:
+        # Проверяем только .py и .md, как в редакторе
+        if not (full_path.endswith('.py') or full_path.endswith('.md')):
+            continue
+
+        try:
+            # Читаем файл как текст. errors='replace' чтобы не падать
+            # на бинарных/сломанных файлах (compile сам выдаст ошибку).
+            with open(full_path, 'r', encoding='utf-8', errors='replace') as f:
+                text = f.read()
+
+            err = ensure_clean(text, full_path, rel_path)
+            if err:
+                errors.append(err)
+        except OSError:
+            # Файл удалён или недоступен — пропускаем.
+            # Если он должен был быть в коммите, git сам об этом скажет.
+            continue
+
+    return errors
