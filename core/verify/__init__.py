@@ -8,6 +8,7 @@ from .base import VerifyIssue, VerifyReport, LEVEL_ERROR, LEVEL_WARNING, LEVEL_I
 from .imports import check_imports
 from .vault import check_vault
 from .tests_runner import run_tests
+from .style import check_style
 
 __all__ = [
     'VerifyIssue',
@@ -18,4 +19,5 @@ __all__ = [
     'check_imports',
     'check_vault',
     'run_tests',
+    'check_style',
 ]
