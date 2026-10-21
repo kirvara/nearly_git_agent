@@ -10,6 +10,10 @@
 
 Тулбар — только каркас: кнопки вызывают колбэки, логика
 живет в EditableController (ui/editor/editable.py).
+
+Принцип: ядро владеет состоянием, GUI отображает.
+show_search/hide_search — только визуал, без уведомления.
+Клик «Поиск» и ✖ — событие в ядро через _on_search_toggle.
 """
 
 import tkinter as tk
@@ -52,21 +56,26 @@ class EditorToolbar:
         # ==================== Панель поиска (скрытая) ====================
         self.search_frame = tk.Frame(self.frame, bg='#34495e', height=40)
         self.search_frame.pack_propagate(False)
-        
+
         tk.Label(self.search_frame, text='Поиск:', bg='#34495e', fg='white', font=('Segoe UI', 10)).pack(side=tk.LEFT, padx=(10, 5))
-        
+
         self.search_entry = tk.Entry(self.search_frame, font=('Consolas', 10), width=30)
         self.search_entry.pack(side=tk.LEFT, padx=5, pady=5)
         self.search_entry.bind('<Return>', lambda e: self._on_search_next() if self._on_search_next else None)
-        
+
         # Кнопки навигации
         self.btn_search_next = tk.Button(self.search_frame, text='Далее', command=lambda: self._on_search_next() if self._on_search_next else None, bg='#3498db', fg='white', bd=0, padx=10)
         self.btn_search_next.pack(side=tk.LEFT, padx=2)
-        
+
         self.btn_search_prev = tk.Button(self.search_frame, text='Ранее', command=lambda: self._on_search_prev() if self._on_search_prev else None, bg='#3498db', fg='white', bd=0, padx=10)
         self.btn_search_prev.pack(side=tk.LEFT, padx=2)
 
-        tk.Button(self.search_frame, text='✖', command=self.hide_search, bg='#e74c3c', fg='white', bd=0, padx=10).pack(side=tk.LEFT, padx=5)
+        # Кнопка закрытия поиска: событие в ядро (False = "скрой")
+        tk.Button(
+            self.search_frame, text='✖',
+            command=lambda: self._on_search_toggle(False) if self._on_search_toggle else self.hide_search(),
+            bg='#e74c3c', fg='white', bd=0, padx=10,
+        ).pack(side=tk.LEFT, padx=5)
 
         # === Переход на строку ===
         tk.Label(self.search_frame, text='Строка:', bg='#34495e', fg='white', font=('Segoe UI', 10)).pack(side=tk.LEFT, padx=(20, 5))
@@ -116,9 +125,10 @@ class EditorToolbar:
         self._set_btn_disabled(self.btn_check_syntax)
 
         # --- Группа 2: кнопка «Поиск» ---
+        # Клик — событие в ядро: _on_search_toggle(None) = "переключи сам".
         self.btn_search = self._make_btn(
             self.row, '🔍 Поиск',
-            lambda: self.show_search() if self._on_search_toggle else None,
+            lambda: self._on_search_toggle(None) if self._on_search_toggle else None,
         )
         self.btn_search.pack(side=tk.LEFT, padx=(5, 15), pady=8)
 
@@ -166,23 +176,21 @@ class EditorToolbar:
     # ------------------------------------------------------------------
 
     def show_search(self):
-        """Показать панель поиска."""
+        """Показать панель поиска (только визуал, без уведомления ядра)."""
         self.search_frame.pack(side=tk.TOP, fill=tk.X, before=self.row)
         self.search_entry.focus_set()
         self.search_entry.select_range(0, tk.END)
-        if self._on_search_toggle:
-            self._on_search_toggle(True)
 
     def hide_search(self):
-        """Скрыть панель поиска."""
+        """Скрыть панель поиска (только визуал, без уведомления ядра)."""
         self.search_frame.pack_forget()
-        if self._on_search_toggle:
-            self._on_search_toggle(False)
-            
+
     def get_search_query(self):
+        """Вернуть текущий поисковый запрос."""
         return self.search_entry.get().strip()
 
     def get_line_number(self):
+        """Вернуть номер строки для перехода."""
         return self.line_entry.get().strip()
 
     # ------------------------------------------------------------------

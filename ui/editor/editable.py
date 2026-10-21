@@ -29,8 +29,8 @@ class EditableController:
         self._toolbar.btn_undo.config(command=self.undo)
         self._toolbar.btn_close.config(command=self.exit)
         self._toolbar.btn_check_syntax.config(command=self.check_syntax)
-        
-        # Привязка кнопок поиска и перехода (они уже настроены в тулбаре через лямбды, 
+
+        # Привязка кнопок поиска и перехода (они уже настроены в тулбаре через лямбды,
         # но для надежности можно переопределить здесь, если нужно)
         # self._toolbar.btn_search_next.config(command=self.search_next)
         # self._toolbar.btn_search_prev.config(command=self.search_prev)
@@ -45,19 +45,19 @@ class EditableController:
 
     def enter(self, full_path, rel_path):
         self._panel.show_file(full_path, rel_path)
-        
+
         # Читаем настройку из GUI (по умолчанию False — можно редактировать)
         is_readonly = self._gui.settings_data.get('editor_read_only', False)
-        
+
         # Если настройка включена — передаем False (не редактируем), иначе True (редактируем)
         self._panel.set_editable(not is_readonly)
-        
+
         # Обновляем статус и кнопки
         if is_readonly:
             self._status.show_text(f'Только чтение: {rel_path}')
         else:
             self._status.show_editing(rel_path)
-            
+
         self._update_buttons()
 
     def apply_form_data(self, title: str, category: str):
@@ -65,7 +65,7 @@ class EditableController:
         meta = self._panel.get_yaml_meta()
         if not meta:
             return
-            
+
         changed = False
         if meta.get('title') != title:
             meta['title'] = title
@@ -73,7 +73,7 @@ class EditableController:
         if (meta.get('category') or meta.get('type')) != category:
             meta['category'] = category
             changed = True
-            
+
         if changed:
             # Помечаем, что есть изменения (для кнопки Сохранить)
             self._panel.text.insert(tk.END, " ")
@@ -114,8 +114,17 @@ class EditableController:
         self._panel.undo()
         self._update_buttons()
 
-    def toggle_search(self, show=True):
-        """Показать/скрыть панель поиска."""
+    def toggle_search(self, show=None):
+        """Показать/скрыть панель поиска.
+
+        Ядро владеет состоянием: show=None — переключить,
+        show=True/False — явно показать/скрыть.
+        """
+        if not hasattr(self, '_search_visible'):
+            self._search_visible = False
+        if show is None:
+            show = not self._search_visible
+        self._search_visible = show
         if show:
             self._toolbar.show_search()
         else:
@@ -135,14 +144,14 @@ class EditableController:
         start = '1.0'
         count = 0
         first_pos = None
-        
+
         while True:
             pos = self._panel.text.search(query, start, stopindex=tk.END, nocase=True)
             if not pos:
                 break
             end = f'{pos}+{len(query)}c'
             self._panel.text.tag_add('find_all', pos, end)
-            
+
             if first_pos is None:
                 first_pos = pos
             count += 1
@@ -178,7 +187,7 @@ class EditableController:
         start = '1.0'
         count = 0
         last_pos = None
-        
+
         while True:
             pos = self._panel.text.search(query, start, stopindex=tk.END, nocase=True)
             if not pos:
@@ -321,13 +330,13 @@ class EditableController:
         """Закрыть файл перед сменой режима (Проект/Vault)."""
         if not self._panel.get_full_path():
             return True
-            
+
         if not self._panel.is_modified():
             self._panel.close_file()
             self._status.show_text('Готов')
             self._update_buttons()
             return True
-            
+
         rel_path = self._panel.get_rel_path() or 'файл'
         answer = messagebox.askyesnocancel(
             'Сменить режим',
@@ -338,10 +347,10 @@ class EditableController:
             '    Отмена  — остаться в текущем режиме',
             parent=self._gui.root,
         )
-        
+
         if answer is None:
             return False
-            
+
         if answer:
             block = self._syntax_block_message()
             if block:
@@ -360,7 +369,7 @@ class EditableController:
                     self._gui.vault_table.refresh()
                 except Exception:
                     pass
-            
+
         self._panel.close_file()
         self._update_buttons()
         return True
