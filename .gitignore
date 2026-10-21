@@ -42,3 +42,6 @@ tools/private_key.pem
 tools/public_key.pem
 license.json
 license.json.bak
+htmlcov/
+.coverage
+*.pyc

@@ -1,0 +1,21 @@
+# -*- coding: utf-8 -*-
+# Настройки замера покрытия (dev-инструмент, не рантайм).
+# Считаем только core/ — без GUI (ui/), точки входа и тестов.
+
+[run]
+source = core
+omit =
+    ui/*
+    main.py
+    tests/*
+    vault/*
+    backups/*
+    htmlcov/*
+    */__init__.py
+
+[report]
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:
+    raise NotImplementedError
+    pass
