@@ -1,0 +1,17 @@
+# -*- coding: utf-8 -*-
+"""Пакет версификации NearlyGitAgent (L2-L5).
+
+Фасад: единый тип VerifyIssue/VerifyReport и точка входа run_verification.
+"""
+
+from .base import VerifyIssue, VerifyReport, LEVEL_ERROR, LEVEL_WARNING, LEVEL_INFO
+from .imports import check_imports
+
+__all__ = [
+    'VerifyIssue',
+    'VerifyReport',
+    'LEVEL_ERROR',
+    'LEVEL_WARNING',
+    'LEVEL_INFO',
+    'check_imports',
+]
