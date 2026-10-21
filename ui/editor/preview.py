@@ -7,6 +7,7 @@ from tkinter import ttk
 
 from core.editor_io import write_text
 from ui.editor.coding import decode_bytes
+from ui.editor.highlight import highlight_python, COLORS
 from ui.text_helpers import attach_context_menu, attach_copy_select_bindings
 from core.vault import split_front_matter, merge_front_matter
 
@@ -17,6 +18,7 @@ from core.vault import split_front_matter, merge_front_matter
 
 PREVIEW_MAX_BYTES = 1024 * 1024      # 1 МБ
 PREVIEW_MAX_LINES = 10_000
+HIGHLIGHT_MAX_CHARS = 100_000        # Не подсвечивать слишком большие файлы
 
 
 # ---------------------------------------------------------------------------
@@ -78,6 +80,14 @@ class PreviewPanel:
         # --- Теги для поиска ---
         self.text.tag_config('find_all', background='#f39c12', foreground='#2c3e50')
         self.text.tag_config('find_current', background='#e74c3c', foreground='white')
+
+        # --- Теги для подсветки синтаксиса ---
+        for tag, color in COLORS.items():
+            self.text.tag_config(f'syntax_{tag}', foreground=color)
+            
+        # Поиск должен быть поверх подсветки
+        self.text.tag_raise('find_current')
+        self.text.tag_raise('find_all')
 
         # --- Копирование/выделение (Ctrl+C, Ctrl+V, Ctrl+A) ---
         attach_copy_select_bindings(self.text, root)
@@ -222,6 +232,9 @@ class PreviewPanel:
         self._encoding = encoding or 'utf-8'
         self._form_dirty = False
 
+        # Подсветка синтаксиса
+        self._apply_syntax_highlight()
+
     # ------------------------------------------------------------------
     # Публичный интерфейс: редактирование
     # ------------------------------------------------------------------
@@ -341,6 +354,7 @@ class PreviewPanel:
         if not self._editable:
             return
         self._notify_modified()
+        self._apply_syntax_highlight()
 
     def _notify_modified(self):
         if self._on_modified_change:
@@ -348,3 +362,36 @@ class PreviewPanel:
                 self._on_modified_change(self.is_modified())
             except Exception:
                 pass
+
+    # ------------------------------------------------------------------
+    # Внутреннее: подсветка
+    # ------------------------------------------------------------------
+
+    def _apply_syntax_highlight(self):
+        """Навесить теги синтаксиса на текст (только для .py)."""
+        if not self._full_path or not self._full_path.endswith('.py'):
+            return
+
+        # Удалить старые теги синтаксиса
+        for tag in COLORS:
+            self.text.tag_remove(f'syntax_{tag}', '1.0', tk.END)
+
+        # Текст начинается с 3-й строки (после header и разделителя)
+        body = self.text.get('3.0', tk.END)
+        
+        if len(body) > HIGHLIGHT_MAX_CHARS:
+            return
+
+        spans = highlight_python(body)
+        if not spans:
+            return
+
+        # Смещение: body начинается с 3.0
+        for (start, end, tag) in spans:
+            start_idx = self.text.index(f'3.0+{start}c')
+            end_idx = self.text.index(f'3.0+{end}c')
+            self.text.tag_add(f'syntax_{tag}', start_idx, end_idx)
+
+        # Поиск должен оставаться поверх
+        self.text.tag_raise('find_current')
+        self.text.tag_raise('find_all')
