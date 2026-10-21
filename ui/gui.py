@@ -199,8 +199,18 @@ class NearlyGitAgentGUI:
             answer = self._show_archive_timer_dialog(minutes_since)
 
             if answer == 'do':
-                from ui.git_tab import _do_archive
-                _do_archive(self)
+                from core.archive_flow import do_archive_once
+                from core.archive import ArchiveReason
+                project_root = self.agent.cwd or ""
+                settings_snapshot = dict(self.settings_data)
+                try:
+                    do_archive_once(
+                        project_root,
+                        settings_snapshot,
+                        ArchiveReason.TIMER,
+                    )
+                except Exception as e:
+                    self.notify(f"Ошибка архивации: {e}", kind="error")
             elif answer == 'snooze':
                 snooze_min = int(self.settings_data.get('archive_snooze_minutes', 15))
                 self._archive_snooze_until = time.time() + snooze_min * 60
