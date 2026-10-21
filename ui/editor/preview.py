@@ -8,6 +8,9 @@ from tkinter import ttk
 from core.editor_io import write_text
 from ui.editor.coding import decode_bytes
 from ui.editor.highlight import highlight_python, COLORS
+from ui.editor.markdown_parser import (
+    parse_markdown, TAG_H1, TAG_H2, TAG_H3, TAG_BOLD, TAG_ITALIC, TAG_CODE, TAG_LIST
+)
 from ui.text_helpers import attach_context_menu, attach_copy_select_bindings
 from core.vault import split_front_matter, merge_front_matter
 
@@ -81,11 +84,20 @@ class PreviewPanel:
         self.text.tag_config('find_all', background='#f39c12', foreground='#2c3e50')
         self.text.tag_config('find_current', background='#e74c3c', foreground='white')
 
-        # --- Теги для подсветки синтаксиса ---
+        # --- Теги для подсветки синтаксиса (Python) ---
         for tag, color in COLORS.items():
             self.text.tag_config(f'syntax_{tag}', foreground=color)
-            
-        # Поиск должен быть поверх подсветки
+
+        # --- Теги для Markdown ---
+        self.text.tag_config(TAG_H1, font=('Consolas', 16, 'bold'), foreground='#e74c3c')
+        self.text.tag_config(TAG_H2, font=('Consolas', 14, 'bold'), foreground='#e67e22')
+        self.text.tag_config(TAG_H3, font=('Consolas', 12, 'bold'), foreground='#f1c40f')
+        self.text.tag_config(TAG_BOLD, font=('Consolas', 10, 'bold'))
+        self.text.tag_config(TAG_ITALIC, font=('Consolas', 10, 'italic'))
+        self.text.tag_config(TAG_CODE, font=('Courier New', 10), background='#34495e')
+        self.text.tag_config(TAG_LIST, foreground='#3498db')
+
+        # Поиск должен перекрывать подсветку.
         self.text.tag_raise('find_current')
         self.text.tag_raise('find_all')
 
@@ -93,7 +105,6 @@ class PreviewPanel:
         attach_copy_select_bindings(self.text, root)
 
         # --- Контекстное меню (правый клик) ---
-        # «Вставить» доступно только в режиме редактирования.
         attach_context_menu(
             self.text,
             root,
@@ -232,7 +243,7 @@ class PreviewPanel:
         self._encoding = encoding or 'utf-8'
         self._form_dirty = False
 
-        # Подсветка синтаксиса
+        # Подсветка синтаксиса / Markdown
         self._apply_syntax_highlight()
 
     # ------------------------------------------------------------------
@@ -368,29 +379,36 @@ class PreviewPanel:
     # ------------------------------------------------------------------
 
     def _apply_syntax_highlight(self):
-        """Навесить теги синтаксиса на текст (только для .py)."""
-        if not self._full_path or not self._full_path.endswith('.py'):
+        """Навесить теги синтаксиса (Python или Markdown) на текущий текст."""
+        if not self._full_path:
             return
 
-        # Удалить старые теги синтаксиса
+        # Удалить старые теги
         for tag in COLORS:
             self.text.tag_remove(f'syntax_{tag}', '1.0', tk.END)
-
-        # Текст начинается с 3-й строки (после header и разделителя)
-        body = self.text.get('3.0', tk.END)
         
+        for tag in [TAG_H1, TAG_H2, TAG_H3, TAG_BOLD, TAG_ITALIC, TAG_CODE, TAG_LIST]:
+            self.text.tag_remove(tag, '1.0', tk.END)
+
+        body = self.text.get('3.0', tk.END)
         if len(body) > HIGHLIGHT_MAX_CHARS:
             return
 
-        spans = highlight_python(body)
-        if not spans:
-            return
-
-        # Смещение: body начинается с 3.0
-        for (start, end, tag) in spans:
-            start_idx = self.text.index(f'3.0+{start}c')
-            end_idx = self.text.index(f'3.0+{end}c')
-            self.text.tag_add(f'syntax_{tag}', start_idx, end_idx)
+        # --- Python ---
+        if self._full_path.endswith('.py'):
+            spans = highlight_python(body)
+            for (start, end, tag) in spans:
+                start_idx = self.text.index(f'3.0+{start}c')
+                end_idx = self.text.index(f'3.0+{end}c')
+                self.text.tag_add(f'syntax_{tag}', start_idx, end_idx)
+        
+        # --- Markdown ---
+        elif self._full_path.endswith('.md'):
+            spans = parse_markdown(body)
+            for (start, end, tag) in spans:
+                start_idx = self.text.index(f'3.0+{start}c')
+                end_idx = self.text.index(f'3.0+{end}c')
+                self.text.tag_add(tag, start_idx, end_idx)
 
         # Поиск должен оставаться поверх
         self.text.tag_raise('find_current')
