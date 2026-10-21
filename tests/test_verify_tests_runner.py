@@ -1,0 +1,95 @@
+# -*- coding: utf-8 -*-
+"""Тесты L5: прогон тестов подпроцессом (core/verify/tests_runner.py).
+
+Реальный прогон 431 теста не делаем — подменяем subprocess.run через mock.
+"""
+
+import os
+import sys
+import tempfile
+import shutil
+import unittest
+from unittest.mock import patch, MagicMock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from core.verify.tests_runner import run_tests, SUCCESS_MARKER
+from core.verify.base import LEVEL_ERROR, LEVEL_WARNING
+
+
+def _make_runner(root):
+    """Создать заглушку tests/run_tests.py."""
+    d = os.path.join(root, 'tests')
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, 'run_tests.py')
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write('# stub\n')
+    return p
+
+
+class TestRunTests(unittest.TestCase):
+    """Проверка run_tests на мок-подпроцессе."""
+
+    def setUp(self):
+        """Временный корень проекта с раннером."""
+        self.root = tempfile.mkdtemp()
+        _make_runner(self.root)
+
+    def tearDown(self):
+        """Удалить временный корень."""
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_no_runner_warning(self):
+        """Нет run_tests.py — warning, ok=True."""
+        empty = tempfile.mkdtemp()
+        try:
+            r = run_tests(empty)
+            self.assertTrue(r.ok)
+            self.assertTrue(any(i.code == 'TESTS_NO_RUNNER' for i in r.issues))
+        finally:
+            shutil.rmtree(empty, ignore_errors=True)
+
+    @patch('core.verify.tests_runner.subprocess.run')
+    def test_success(self, mrun):
+        """Returncode 0 и маркер — отчёт пустой."""
+        mrun.return_value = MagicMock(returncode=0, stdout=SUCCESS_MARKER, stderr='')
+        r = run_tests(self.root)
+        self.assertTrue(r.ok)
+        self.assertEqual(len(r.issues), 0)
+
+    @patch('core.verify.tests_runner.subprocess.run')
+    def test_failure(self, mrun):
+        """Returncode 1 — error TESTS_FAILED, есть хвост."""
+        mrun.return_value = MagicMock(returncode=1, stdout='FAILED test_x\n', stderr='')
+        r = run_tests(self.root)
+        self.assertFalse(r.ok)
+        self.assertTrue(any(i.code == 'TESTS_FAILED' and i.level == LEVEL_ERROR for i in r.issues))
+
+    @patch('core.verify.tests_runner.subprocess.run')
+    def test_marker_missing(self, mrun):
+        """Returncode 0, но маркера нет — тоже error."""
+        mrun.return_value = MagicMock(returncode=0, stdout='Ran 10 tests', stderr='')
+        r = run_tests(self.root)
+        self.assertFalse(r.ok)
+
+    @patch('core.verify.tests_runner.subprocess.run')
+    def test_timeout(self, mrun):
+        """Таймаут — TESTS_TIMEOUT."""
+        from subprocess import TimeoutExpired
+        mrun.side_effect = TimeoutExpired(cmd='x', timeout=1)
+        r = run_tests(self.root, timeout=1)
+        self.assertFalse(r.ok)
+        self.assertTrue(any(i.code == 'TESTS_TIMEOUT' for i in r.issues))
+
+    @patch('core.verify.tests_runner.subprocess.run')
+    def test_on_output_called(self, mrun):
+        """Колбэк on_output получает вывод."""
+        mrun.return_value = MagicMock(returncode=0, stdout=SUCCESS_MARKER, stderr='')
+        seen = []
+        run_tests(self.root, on_output=seen.append)
+        self.assertEqual(len(seen), 1)
+        self.assertIn(SUCCESS_MARKER, seen[0])
+
+
+if __name__ == '__main__':
+    unittest.main()
