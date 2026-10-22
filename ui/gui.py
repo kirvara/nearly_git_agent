@@ -11,6 +11,7 @@
 
 Горячие клавиши (английская раскладка):
   Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+F, F3, Shift+F3, Escape
+  Ctrl+F5 — перезапуск программы (с восстановлением контекста)
 Индикатор раскладки показывает текущий язык ввода (ENG/РУС).
 
 Таймер архивации:
@@ -98,6 +99,7 @@ class NearlyGitAgentGUI:
         self.root.bind('<F3>', lambda e: self.find_next())
         self.root.bind('<Shift-F3>', lambda e: self.find_prev())
         self.root.bind('<Escape>', lambda e: self.hide_find_panel())
+        self.root.bind('<Control-F5>', lambda e: self._on_restart())
 
         self.root.protocol('WM_DELETE_WINDOW', self.on_closing)
 
@@ -343,6 +345,12 @@ class NearlyGitAgentGUI:
         file_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label='Файл', menu=file_menu)
         file_menu.add_command(label='Выход', command=self.on_closing)
+        file_menu.add_separator()
+        file_menu.add_command(
+            label='Перезапуск программы',
+            command=self._on_restart,
+            accelerator='Ctrl+F5',
+        )
 
         edit_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label='Правка', menu=edit_menu)
@@ -896,11 +904,108 @@ class NearlyGitAgentGUI:
             '  Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A\n'
             '  Ctrl+F — поиск\n'
             '  F3 — далее, Shift+F3 — ранее\n'
+            '  Ctrl+F5 — перезапуск программы\n'
             '  Escape — закрыть поиск\n\n'
             '------------------------------\n'
             'По вопросам Pro-версии и поддержки:\n'
             'ВКонтакте: https://vk.ru/id171455168\n'
             'Email: wkirvara@gmail.com'
+        )
+
+    # ==================== Перезапуск ====================
+
+    def _on_restart(self):
+        """Перезапустить приложение по Ctrl+F5.
+
+        Перед рестартом — барьер синтаксиса для активного dirty-буфера.
+        Если битый — окно ошибок, рестарт прерван, state не сохраняется.
+        Если чисто — сохраняем буфер на диск, собираем RestartState,
+        store.save, root.destroy, launcher.restart.
+        """
+        from core.restart import store
+        from core.restart.launcher import restart
+        from ui.widgets.error_list_dialog import show_error_list
+
+        panel = getattr(self, 'editor_panel', None)
+        controller = getattr(self, 'editor_controller', None)
+
+        # 1. Барьер синтаксиса для активного dirty-буфера
+        if panel is not None and controller is not None and panel.is_modified():
+            issues = controller._syntax_errors()
+            if issues:
+                show_error_list(
+                    self.root,
+                    'Перезапуск невозможен',
+                    'Обнаружены синтаксические ошибки, перезапуск в '
+                    'данный момент невозможен. Исправьте синтаксис '
+                    'в указанных файлах и повторите попытку.',
+                    list(issues),
+                )
+                return
+            # Чисто — сохранить активный буфер на диск
+            ok, err = panel.save_to_disk()
+            if not ok:
+                show_error_list(
+                    self.root,
+                    'Перезапуск невозможен',
+                    f'Не удалось сохранить файл: {err}',
+                    [],
+                )
+                return
+
+        # 2. Собрать state
+        state = self._collect_restart_state()
+
+        # 3. Сохранить state
+        try:
+            store.save(state)
+        except OSError as e:
+            # Не блокируем рестарт — просто не восстановим контекст
+            self.notify(f'restart: state не сохранён: {e}', kind='error')
+
+        # 4. Уничтожить окно и перезапустить
+        self.root.destroy()
+        restart()
+
+    def _collect_restart_state(self):
+        """Собрать RestartState из текущего состояния GUI."""
+        from core.restart.state import RestartState
+
+        panel = getattr(self, 'editor_panel', None)
+        notebook = getattr(self, 'notebook', None)
+        root = getattr(self, 'root', None)
+
+        active_file_rel = None
+        cursor_index = None
+        yaml_meta = None
+        if panel is not None and panel.get_full_path():
+            active_file_rel = panel.get_rel_path()
+            try:
+                cursor_index = panel.text.index('insert')
+            except Exception:
+                cursor_index = None
+            yaml_meta = panel.get_yaml_meta() or None
+
+        active_tab_index = 0
+        if notebook is not None:
+            try:
+                active_tab_index = notebook.index(notebook.select())
+            except Exception:
+                active_tab_index = 0
+
+        geometry = None
+        if root is not None:
+            try:
+                geometry = root.geometry()
+            except Exception:
+                geometry = None
+
+        return RestartState(
+            active_file_rel=active_file_rel,
+            cursor_index=cursor_index,
+            yaml_meta=yaml_meta,
+            active_tab_index=active_tab_index,
+            geometry=geometry,
         )
 
     # ==================== Закрытие ====================
