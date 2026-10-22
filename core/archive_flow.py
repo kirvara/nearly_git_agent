@@ -17,10 +17,11 @@
 - не обновляет last_archive_time в настройках (это вызывающий код).
 
 Поле stage в результате говорит GUI, где остановились:
-- 'empty' — нечего архивировать;
-- 'pc'    — упал шаг создания архива;
-- 'cloud' — упал шаг копирования в облако;
-- 'done'  — всё прошло успешно.
+- 'empty'  — нечего архивировать;
+- 'syntax' — барьер синтаксиса не пройден (issues заполнены);
+- 'pc'     — упал шаг создания архива;
+- 'cloud'  — упал шаг копирования в облако;
+- 'done'   — всё прошло успешно.
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ from core.journal import JournalEntry, append_failure, mark_resolved
 class ArchiveFlowResult:
     """Результат run_archive_flow()."""
     ok: bool
-    stage: str = 'done'      # 'empty' | 'pc' | 'cloud' | 'done'
+    stage: str = 'done'      # 'empty' | 'syntax' | 'pc' | 'cloud' | 'done'
     archive_path: Path | None = None
     cloud_path: Path | None = None
     pc_error: str | None = None
@@ -60,6 +61,7 @@ class ArchiveFlowResult:
     pruned: int = 0
     journaled: bool = False
     resolved_count: int = 0
+    issues: list | None = None   # list[SyntaxIssue] при stage='syntax'
 
 
 # ---------------------------------------------------------------------------
@@ -256,14 +258,16 @@ def do_archive_once(
 
     Внутри:
     1. get_changed_files(project_root)
-    2. run_archive_flow(...)
-    3. при ok=True — обновить last_archive_time в settings.json.
+    2. барьер синтаксиса по набору (vault/ и удалённые — skipped)
+    3. run_archive_flow(...)
+    4. при ok=True — обновить last_archive_time в settings.json.
 
     Возвращает ArchiveFlowResult. Исключений не бросает
     (все ошибки попадают в результат).
 
     Используется:
-    - ui/git_tab._do_archive (в потоке);
+    - ui/git/git_archive.run_archive (в потоке);
+    - ui/gui._archive_tick (таймер);
     - ui/gui.on_closing (синхронно, при закрытии окна).
 
     Не делает: не показывает диалогов, не пишет в панель GUI,
@@ -292,6 +296,16 @@ def do_archive_once(
         files.extend(vault_files)
     else:
         files = vault_files
+
+    # 1.2 Барьер синтаксиса: «всё или ничего» по набору
+    from core.syntax.barrier import check_changed_files
+    barrier = check_changed_files(files, project_root)
+    if not barrier.ok:
+        return ArchiveFlowResult(
+            ok=False,
+            stage='syntax',
+            issues=barrier.issues,
+        )
 
     # 2. Прогон архивации
     result = run_archive_flow(
