@@ -25,6 +25,7 @@
 - archive_on_close_ask=True — диалог
   [Архивировать] [Выход без архивации] [Отмена].
 - Иначе — архивируем молча.
+- При syntax/pc/cloud — F-диалог, «Отмена» отменяет закрытие.
 """
 
 import time
@@ -204,13 +205,18 @@ class NearlyGitAgentGUI:
                 project_root = self.agent.cwd or ""
                 settings_snapshot = dict(self.settings_data)
                 try:
-                    do_archive_once(
+                    result = do_archive_once(
                         project_root,
                         settings_snapshot,
                         ArchiveReason.TIMER,
                     )
                 except Exception as e:
                     self.notify(f"Ошибка архивации: {e}", kind="error")
+                    result = None
+
+                if result is not None and result.stage == 'syntax':
+                    from ui.git.git_archive import show_syntax_block
+                    show_syntax_block(self, result)
             elif answer == 'snooze':
                 snooze_min = int(self.settings_data.get('archive_snooze_minutes', 15))
                 self._archive_snooze_until = time.time() + snooze_min * 60
@@ -900,6 +906,7 @@ class NearlyGitAgentGUI:
            [Архивировать] [Выход без архивации] [Отмена].
         4. Иначе — архивируем молча.
         5. «Архивировать» — синхронный do_archive_once, потом закрытие.
+        6. При syntax/pc/cloud — F-диалог, «Отмена» отменяет закрытие.
         """
         if self._archive_timer_id is not None:
             try:
@@ -923,12 +930,18 @@ class NearlyGitAgentGUI:
                 self.root.destroy()
                 return
 
-        self._archive_on_close_now()
+        if not self._archive_on_close_now():
+            self._schedule_archive_tick()
+            return
 
         self.root.destroy()
 
-    def _archive_on_close_now(self):
-        """Синхронная архивация при закрытии."""
+    def _archive_on_close_now(self) -> bool:
+        """Синхронная архивация при закрытии.
+
+        Возвращает True, если можно закрываться; False — отмена
+        закрытия (F-диалог: пользователь выбрал «Исправить»/«Отмена»).
+        """
         from tkinter import messagebox
         from core.archive import ArchiveReason
         from core.archive_flow import do_archive_once
@@ -950,28 +963,61 @@ class NearlyGitAgentGUI:
                 )
             except Exception:
                 pass
-            return
+            return False
+
+        # P1: барьер синтаксиса — F-диалог «Исправить / Выйти без архива»
+        if result.stage == 'syntax':
+            answer = self._show_close_syntax_dialog(result.issues or [])
+            return answer == 'exit'
 
         if result.stage == 'empty':
-            return
+            return True
 
         if result.stage == 'pc':
-            try:
-                messagebox.showerror(
-                    'Архив не создан',
-                    result.pc_message or 'Не удалось создать архив.',
-                )
-            except Exception:
-                pass
-        elif result.stage == 'cloud':
-            try:
-                messagebox.showwarning(
-                    'Облако недоступно',
-                    'Архив создан на диске, но не скопирован в облако.\n'
-                    + (result.cloud_message or ''),
-                )
-            except Exception:
-                pass
+            return self._show_close_error_dialog(
+                'Архив не создан',
+                result.pc_message or 'Не удалось создать архив.',
+            )
+        if result.stage == 'cloud':
+            return self._show_close_error_dialog(
+                'Облако недоступно',
+                'Архив создан на диске, но не скопирован в облако.\n'
+                + (result.cloud_message or ''),
+            )
+
+        # done — молча (A: успех при закрытии без окна)
+        return True
+
+    def _show_close_syntax_dialog(self, issues) -> str:
+        """F-диалог при закрытии: syntax-ошибки.
+
+        Возвращает 'exit' (выйти без архива) или 'fix' (отмена закрытия).
+        """
+        from tkinter import messagebox
+        from ui.widgets.error_list_format import format_issues_for_dialog
+
+        root = self.agent.cwd or ''
+        lines = format_issues_for_dialog(issues, root)
+        body = (
+            'Обнаружены синтаксические ошибки, архив не создан.\n'
+            'Исправьте синтаксис и повторите попытку.\n\n'
+            + '\n'.join(lines[:10])
+        )
+        if len(lines) > 10:
+            body += f'\n…и ещё {len(lines) - 10}'
+
+        return 'exit' if messagebox.askyesno(
+            'Архив не создан',
+            body + '\n\nВсё равно выйти?',
+        ) else 'fix'
+
+    def _show_close_error_dialog(self, title: str, message: str) -> bool:
+        """F-диалог при закрытии: pc/cloud. True = выйти, False = отмена."""
+        from tkinter import messagebox
+        return messagebox.askyesno(
+            title,
+            message + '\n\nВсё равно выйти?',
+        )
 
     def _show_close_archive_dialog(self):
         """Диалог при закрытии: Архивировать / Выход без архивации / Отмена.
