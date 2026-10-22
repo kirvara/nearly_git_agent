@@ -214,9 +214,18 @@ class NearlyGitAgentGUI:
                     self.notify(f"Ошибка архивации: {e}", kind="error")
                     result = None
 
-                if result is not None and result.stage == 'syntax':
-                    from ui.git.git_archive import show_syntax_block
-                    show_syntax_block(self, result)
+                if result is not None:
+                    from ui.git.git_archive import (
+                        show_syntax_block,
+                        show_pc_cloud_error,
+                        on_archive_result,
+                    )
+                    if result.stage == 'syntax':
+                        show_syntax_block(self, result)
+                    elif result.stage in ('pc', 'cloud'):
+                        show_pc_cloud_error(self, result)
+                    elif result.stage == 'done':
+                        on_archive_result(self, result)
             elif answer == 'snooze':
                 snooze_min = int(self.settings_data.get('archive_snooze_minutes', 15))
                 self._archive_snooze_until = time.time() + snooze_min * 60
@@ -982,6 +991,7 @@ class NearlyGitAgentGUI:
             return self._show_close_error_dialog(
                 'Облако недоступно',
                 'Архив создан на диске, но не скопирован в облако.\n'
+                f'Путь: {result.archive_path}\n'
                 + (result.cloud_message or ''),
             )
 

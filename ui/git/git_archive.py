@@ -6,9 +6,10 @@
 
 Что здесь:
 - run_archive(gui)        — создать delta-архив;
-- on_archive_result(...)  — показать результат delta;
+- on_archive_result(...)  — показать результат delta (done);
 - on_archive_blocked(...) — показать ошибки синтаксиса (stage='syntax');
 - show_syntax_block(...)  — единая точка показа окна ошибок;
+- show_pc_cloud_error(...) — единая точка показа ошибок pc/cloud;
 - run_full_archive(gui)   — создать полный архив;
 - on_full_archive_result  — показать результат full;
 - _show_archive_result_dialog(...) — кастомное окно с путями и копированием.
@@ -59,6 +60,10 @@ def run_archive(gui):
             gui.root.after(0, on_archive_blocked, gui, result)
             return
 
+        if result.stage in ('pc', 'cloud'):
+            gui.root.after(0, show_pc_cloud_error, gui, result)
+            return
+
         gui.root.after(0, on_archive_result, gui, result)
 
     threading.Thread(target=worker, daemon=True).start()
@@ -90,13 +95,14 @@ def on_archive_blocked(gui, result):
 
 
 def on_archive_result(gui, result):
-    """Показать результат delta-архивации (только в кастомном окне)."""
+    """Показать результат delta-архивации (stage='done')."""
     from ui.spinner import stop_spinner
 
     stop_spinner(gui.git_status, text='Готов', color='#2ecc71')
 
-    # Всплывающее окно (с возможностью копирования)
-    _show_archive_result_dialog(gui, "Delta-архив", result.archive_path, result.cloud_path)
+    _show_archive_result_dialog(
+        gui, "Delta-архив", result.archive_path, result.cloud_path,
+    )
 
 
 def show_syntax_block(gui, result):
@@ -119,6 +125,32 @@ def show_syntax_block(gui, result):
         INTRO_ARCHIVE_SYNTAX,
         lines,
     )
+
+
+def show_pc_cloud_error(gui, result):
+    """Показать окно с сообщением об ошибке pc/cloud (P2).
+
+    pc    — архив не создан (ошибка ОС);
+    cloud — архив на диске есть, но облако упало.
+    """
+    from ui.widgets.error_list_dialog import show_error_list
+
+    if result.stage == 'pc':
+        title = 'Архив не создан'
+        intro = (
+            'Создание архива в данный момент невозможно: '
+            f'{result.pc_message or "неизвестная ошибка"}.'
+        )
+        lines = []
+    else:  # cloud
+        title = 'Облако недоступно'
+        intro = (
+            'Архив на диске создан, но не скопирован в облако: '
+            f'{result.cloud_message or "неизвестная ошибка"}.'
+        )
+        lines = [f'• {result.archive_path}'] if result.archive_path else []
+
+    show_error_list(gui.root, title, intro, lines)
 
 
 # ---------------------------------------------------------------------------
