@@ -1015,6 +1015,39 @@ class NearlyGitAgentGUI:
             geometry=geometry,
         )
 
+    def _apply_restart_state(self, state) -> None:
+        """Применить RestartState после старта: геометрия, вкладка, файл, курсор."""
+        # Геометрия
+        if state.geometry:
+            try:
+                self.root.geometry(state.geometry)
+            except Exception:
+                pass
+
+        # Активная вкладка
+        if self.notebook is not None:
+            try:
+                self.notebook.select(state.active_tab_index)
+            except Exception:
+                pass
+
+        # Активный файл + курсор
+        if state.active_file_rel:
+            panel = getattr(self, 'editor_panel', None)
+            controller = getattr(self, 'editor_controller', None)
+            if panel is not None and controller is not None:
+                full_path = str(self.project_root / state.active_file_rel)
+                try:
+                    controller.enter(full_path, state.active_file_rel)
+                except Exception:
+                    return
+                if state.cursor_index:
+                    try:
+                        panel.text.mark_set('insert', state.cursor_index)
+                        panel.text.see(state.cursor_index)
+                    except Exception:
+                        pass
+
     # ==================== Закрытие ====================
 
     def on_closing(self):
