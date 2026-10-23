@@ -14,8 +14,9 @@
   Ctrl+F5 — перезапуск программы (с восстановлением контекста)
 Индикатор раскладки показывает текущий язык ввода (ENG/РУС).
 
-Таймер архивации:
-- Раз в 60 секунд _archive_tick проверяет should_archive.
+Таймер архивации (вынесен в ui/archive_tick.py):
+- Состояние (_archive_*) хранится в gui.
+- Раз в 60 секунд archive_tick проверяет should_archive.
 - Back-off: если проверки подряд пусты, git дёргается реже (до 15 мин).
 - Логика back-off — в core.archive_schedule (тестируется отдельно).
 - Диалог с тремя кнопками: Сделать / Отложить N мин / Больше не спрашивать.
@@ -61,7 +62,7 @@ class NearlyGitAgentGUI:
         # Корень проекта — из agent.cwd (единый источник правды).
         self.project_root = Path(self.agent.cwd) if self.agent.cwd else Path.cwd()
 
-        # Состояние таймера архивации.
+        # Состояние таймера архивации (используется в ui/archive_tick.py).
         self._archive_snooze_until = 0.0
         self._archive_timer_id = None
         # Back-off: сколько подряд проверок не дали изменений.
@@ -146,195 +147,19 @@ class NearlyGitAgentGUI:
         msg = app_journal.format_pending_message(pending)
         self.notify(msg, kind='warning')
 
-    # ==================== Таймер архивации ====================
+    # ==================== Таймер архивации (делегаты в ui/archive_tick.py) ====================
 
     def _schedule_archive_tick(self):
-        """Запланировать следующий тик таймера архивации (60 сек)."""
-        self._archive_timer_id = self.root.after(60_000, self._archive_tick)
+        from ui.archive_tick import schedule_archive_tick
+        return schedule_archive_tick(self)
 
     def _archive_tick(self):
-        """Тик таймера: проверить, не пора ли предложить архивацию."""
-        from datetime import datetime
-        from core.files import get_changed_files
-        from core.archive import should_archive
-        from core.archive_schedule import should_skip_tick, next_empty_ticks
-
-        try:
-            if not self.settings_data.get('archive_enabled', False):
-                self._schedule_archive_tick()
-                return
-
-            if time.time() < self._archive_snooze_until:
-                self._schedule_archive_tick()
-                return
-
-            if self.agent.busy:
-                self._schedule_archive_tick()
-                return
-
-            # Back-off: если недавние проверки были пустыми,
-            # пропускаем этот тик, чтобы не дёргать git зря.
-            if should_skip_tick(
-                    self._archive_empty_ticks,
-                    self._archive_ticks_since_check):
-                self._archive_ticks_since_check += 1
-                self._schedule_archive_tick()
-                return
-
-            self._archive_ticks_since_check = 0
-
-            files = get_changed_files(self.agent.cwd)
-            self._archive_empty_ticks = next_empty_ticks(
-                self._archive_empty_ticks, not files
-            )
-
-            reason = should_archive(files, self.settings_data,
-                                    now=datetime.now())
-            if reason is None:
-                self._schedule_archive_tick()
-                return
-
-            last_ts = self.settings_data.get('last_archive_time', 0) or 0
-            if last_ts > 0:
-                minutes_since = int((time.time() - last_ts) / 60)
-            else:
-                minutes_since = 0
-
-            answer = self._show_archive_timer_dialog(minutes_since)
-
-            if answer == 'do':
-                from core.archive_flow import do_archive_once
-                from core.archive import ArchiveReason
-                project_root = self.agent.cwd or ""
-                settings_snapshot = dict(self.settings_data)
-                try:
-                    result = do_archive_once(
-                        project_root,
-                        settings_snapshot,
-                        ArchiveReason.TIMER,
-                    )
-                except Exception as e:
-                    self.notify(f"Ошибка архивации: {e}", kind="error")
-                    result = None
-
-                if result is not None:
-                    from ui.git.git_archive import (
-                        show_syntax_block,
-                        show_pc_cloud_error,
-                        on_archive_result,
-                    )
-                    if result.stage == 'syntax':
-                        show_syntax_block(self, result)
-                    elif result.stage in ('pc', 'cloud'):
-                        show_pc_cloud_error(self, result)
-                    elif result.stage == 'done':
-                        on_archive_result(self, result)
-            elif answer == 'snooze':
-                snooze_min = int(self.settings_data.get('archive_snooze_minutes', 15))
-                self._archive_snooze_until = time.time() + snooze_min * 60
-            elif answer == 'never':
-                self.settings_data['archive_enabled'] = False
-                try:
-                    app_settings.save_settings(self.settings_data)
-                except Exception:
-                    pass
-
-        except Exception as e:
-            try:
-                self.notify(f'Ошибка таймера архивации: {e}', kind='error')
-            except Exception:
-                pass
-
-        self._schedule_archive_tick()
+        from ui.archive_tick import archive_tick
+        return archive_tick(self)
 
     def _show_archive_timer_dialog(self, minutes_since):
-        """Диалог таймера: Сделать / Отложить N мин / Больше не спрашивать."""
-        dialog = tk.Toplevel(self.root)
-        dialog.title('Архивация')
-        dialog.geometry('460x200')
-        dialog.resizable(False, False)
-        dialog.transient(self.root)
-        dialog.grab_set()
-        dialog.configure(bg='#ecf0f1')
-
-        result = {'answer': 'snooze'}
-
-        if minutes_since > 0:
-            question = f'Работа не архивировалась {minutes_since} мин.'
-        else:
-            question = 'Работа ещё не архивировалась.'
-
-        tk.Label(
-            dialog,
-            text=question,
-            font=('Segoe UI', 11),
-            bg='#ecf0f1',
-            fg='#2c3e50',
-        ).pack(pady=(20, 5))
-
-        tk.Label(
-            dialog,
-            text='Создать архив изменений?',
-            font=('Segoe UI', 11, 'bold'),
-            bg='#ecf0f1',
-            fg='#2c3e50',
-        ).pack(pady=(0, 20))
-
-        btn_frame = tk.Frame(dialog, bg='#ecf0f1')
-        btn_frame.pack(pady=10)
-
-        def close(answer):
-            result['answer'] = answer
-            dialog.destroy()
-
-        tk.Button(
-            btn_frame,
-            text='Сделать',
-            command=lambda: close('do'),
-            bg='#27ae60',
-            fg='white',
-            font=('Segoe UI', 10, 'bold'),
-            padx=20, pady=5,
-            bd=0,
-            cursor='hand2',
-            activebackground='#229954',
-            activeforeground='white',
-        ).pack(side=tk.LEFT, padx=5)
-
-        tk.Button(
-            btn_frame,
-            text=f'Отложить {self.settings_data.get("archive_snooze_minutes", 15)} мин',
-            command=lambda: close('snooze'),
-            bg='#3498db',
-            fg='white',
-            font=('Segoe UI', 10),
-            padx=20, pady=5,
-            bd=0,
-            cursor='hand2',
-            activebackground='#2980b9',
-            activeforeground='white',
-        ).pack(side=tk.LEFT, padx=5)
-
-        tk.Button(
-            btn_frame,
-            text='Больше не спрашивать',
-            command=lambda: close('never'),
-            bg='#95a5a6',
-            fg='white',
-            font=('Segoe UI', 10),
-            padx=20, pady=5,
-            bd=0,
-            cursor='hand2',
-            activebackground='#7f8c8d',
-            activeforeground='white',
-        ).pack(side=tk.LEFT, padx=5)
-
-        dialog.protocol('WM_DELETE_WINDOW', lambda: close('snooze'))
-        dialog.bind('<Return>', lambda e: close('do'))
-        dialog.bind('<Escape>', lambda e: close('snooze'))
-
-        dialog.wait_window()
-        return result['answer']
+        from ui.archive_tick import show_archive_timer_dialog
+        return show_archive_timer_dialog(self, minutes_since)
 
     # ==================== Меню (делегаты в ui/menu.py) ====================
 
