@@ -106,3 +106,11 @@ def acquire_lock(project_root):
 
     atexit.register(_remove_lock, lock_path)
     return True
+def release_lock(project_root):
+    """Удалить lock-файл (если есть).
+
+    Вызывается перед мягкой перезагрузкой (os.execv), чтобы новый
+    образ процесса мог взять lock заново (PID при execv не меняется,
+    и старый lock блокировал бы сам себя).
+    """
+    _remove_lock(get_lock_path(project_root))

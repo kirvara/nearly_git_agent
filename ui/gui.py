@@ -38,6 +38,7 @@ from ui.layout import get_keyboard_layout, attach_layout_indicator
 from core import settings as app_settings
 from core import journal as app_journal
 from core.licensing import is_pro
+from core.single_instance import release_lock
 
 
 class NearlyGitAgentGUI:
@@ -920,7 +921,7 @@ class NearlyGitAgentGUI:
         Перед рестартом — барьер синтаксиса для активного dirty-буфера.
         Если битый — окно ошибок, рестарт прерван, state не сохраняется.
         Если чисто — сохраняем буфер на диск, собираем RestartState,
-        store.save, root.destroy, launcher.restart.
+        store.save, release_lock, root.destroy, launcher.restart.
         """
         from core.restart import store
         from core.restart.launcher import restart
@@ -962,6 +963,12 @@ class NearlyGitAgentGUI:
         except OSError as e:
             # Не блокируем рестарт — просто не восстановим контекст
             self.notify(f'restart: state не сохранён: {e}', kind='error')
+
+        # 3.5 Освободить lock, чтобы новый процесс взял его заново
+        try:
+            release_lock(self.project_root)
+        except Exception:
+            pass
 
         # 4. Уничтожить окно и перезапустить
         self.root.destroy()
@@ -1007,40 +1014,6 @@ class NearlyGitAgentGUI:
             active_tab_index=active_tab_index,
             geometry=geometry,
         )
-
-    def _apply_restart_state(self, state) -> None:
-        """Применить RestartState после старта: геометрия, вкладка, файл, курсор."""
-        # Геометрия
-        if state.geometry:
-            try:
-                self.root.geometry(state.geometry)
-            except Exception:
-                pass
-
-        # Активная вкладка
-        if self.notebook is not None:
-            try:
-                self.notebook.select(state.active_tab_index)
-            except Exception:
-                pass
-
-        # Активный файл + курсор
-        if state.active_file_rel:
-            panel = getattr(self, 'editor_panel', None)
-            controller = getattr(self, 'editor_controller', None)
-            if panel is not None and controller is not None:
-                full_path = str(self.project_root / state.active_file_rel)
-                try:
-                    controller.enter(full_path, state.active_file_rel)
-                except Exception:
-                    return
-                if state.cursor_index:
-                    try:
-                        panel.text.mark_set('insert', state.cursor_index)
-                        panel.text.see(state.cursor_index)
-                    except Exception:
-                        pass
-
 
     # ==================== Закрытие ====================
 
@@ -1246,6 +1219,7 @@ class NearlyGitAgentGUI:
 
         dialog.wait_window()
         return result['answer']
+
 
 def _try_restore_state(app) -> None:
     """Попробовать восстановить состояние после рестарта."""
