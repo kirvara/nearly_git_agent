@@ -336,59 +336,19 @@ class NearlyGitAgentGUI:
         dialog.wait_window()
         return result['answer']
 
-    # ==================== Меню ====================
+    # ==================== Меню (делегаты в ui/menu.py) ====================
 
     def create_menu(self):
-        """Создать главное меню."""
-        menubar = tk.Menu(self.root)
-        self.root.config(menu=menubar)
-
-        file_menu = tk.Menu(menubar, tearoff=0)
-        menubar.add_cascade(label='Файл', menu=file_menu)
-        file_menu.add_command(label='Выход', command=self.on_closing)
-        file_menu.add_separator()
-        file_menu.add_command(
-            label='Перезапуск программы',
-            command=self._on_restart,
-            accelerator='Ctrl+F5',
-        )
-
-        edit_menu = tk.Menu(menubar, tearoff=0)
-        menubar.add_cascade(label='Правка', menu=edit_menu)
-        edit_menu.add_command(label='Вырезать', command=self.edit_cut, accelerator='Ctrl+X')
-        edit_menu.add_command(label='Копировать', command=self.edit_copy, accelerator='Ctrl+C')
-        edit_menu.add_command(label='Вставить', command=self.edit_paste, accelerator='Ctrl+V')
-        edit_menu.add_separator()
-        edit_menu.add_command(label='Выделить всё', command=self.edit_select_all, accelerator='Ctrl+A')
-        edit_menu.add_separator()
-        edit_menu.add_command(label='Найти в выводе', command=self.show_find_panel, accelerator='Ctrl+F')
-        edit_menu.add_command(label='Найти далее', command=self.find_next, accelerator='F3')
-        edit_menu.add_command(label='Найти ранее', command=self.find_prev, accelerator='Shift+F3')
-
-        archive_menu = tk.Menu(menubar, tearoff=0)
-        menubar.add_cascade(label='Архивация', menu=archive_menu)
-        archive_menu.add_command(
-            label='Создать дельта-архив', 
-            command=lambda: self._run_archive_from_menu()
-        )
-        archive_menu.add_command(
-            label='Создать полный архив', 
-            command=lambda: self._run_full_archive_from_menu()
-        )
-
-        help_menu = tk.Menu(menubar, tearoff=0)
-        menubar.add_cascade(label='Помощь', menu=help_menu)
-        help_menu.add_command(label='О программе', command=self.show_about)
+        from ui.menu import create_menu
+        return create_menu(self)
 
     def _run_archive_from_menu(self):
-        """Вызов создания дельта-архива из главного меню."""
-        from ui.git.git_archive import run_archive
-        run_archive(self)
+        from ui.menu import run_archive_from_menu
+        return run_archive_from_menu(self)
 
     def _run_full_archive_from_menu(self):
-        """Вызов создания полного архива из главного меню."""
-        from ui.git.git_archive import run_full_archive
-        run_full_archive(self)
+        from ui.menu import run_full_archive_from_menu
+        return run_full_archive_from_menu(self)
 
     def create_notebook(self):
         """Создать вкладки."""
