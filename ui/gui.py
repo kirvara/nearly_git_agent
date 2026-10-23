@@ -3,7 +3,7 @@
 Графический интерфейс NearlyGitAgent (Tkinter).
 
 Главное окно с вкладками:
-- Консоль — ввод команд
+- Консоль — ввод команд (вынесена в ui/console_tab.py)
 - Тесты — запуск тестов
 - Git — git-операции
 - Файлы — работа с файлами
@@ -397,7 +397,8 @@ class NearlyGitAgentGUI:
 
         self.tab_console = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_console, text='Консоль')
-        self.build_console_tab()
+        from ui.console_tab import build_console_tab
+        build_console_tab(self)
 
         self.tab_tests = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_tests, text='Тесты')
@@ -424,362 +425,77 @@ class NearlyGitAgentGUI:
         from ui.settings_tab import build_settings_tab
         build_settings_tab(self)
 
-    def build_console_tab(self):
-        """Построить вкладку 'Консоль'."""
-        input_frame = tk.Frame(self.tab_console, bg='#34495e', height=50)
-        input_frame.pack(fill=tk.X)
-        input_frame.pack_propagate(False)
-
-        attach_layout_indicator(input_frame, self)
-
-        tk.Label(
-            input_frame,
-            text='>',
-            font=('Consolas', 12, 'bold'),
-            bg='#34495e',
-            fg='#2ecc71'
-        ).pack(side=tk.LEFT, padx=(0, 5))
-
-        self.console_input = tk.Entry(
-            input_frame,
-            font=('Consolas', 11),
-            bg='#ecf0f1',
-            fg='#2c3e50'
-        )
-        self.console_input.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5, pady=10)
-
-        self.console_input.bind('<Return>', lambda e: self.execute_console_command())
-        self.console_input.bind('<Button-3>', self.show_input_menu)
-        self.console_input.bind('<Control-v>', lambda e: self.paste_to_input())
-        self.console_input.bind('<Control-c>', lambda e: self.copy_from_input())
-        self.console_input.bind('<Control-x>', lambda e: self.cut_from_input())
-        self.console_input.bind('<Control-a>', lambda e: self.select_all_input())
-
-        tk.Button(
-            input_frame,
-            text='Выполнить',
-            command=self.execute_console_command,
-            bg='#27ae60',
-            fg='white',
-            font=('Segoe UI', 10, 'bold'),
-            padx=15,
-            bd=0,
-            activebackground='#229954',
-            activeforeground='white'
-        ).pack(side=tk.RIGHT, padx=10)
-
-        output_container = tk.Frame(self.tab_console, bg='#2c3e50')
-        output_container.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
-
-        self.find_frame = tk.Frame(output_container, bg='#34495e', height=40)
-        self.find_frame.pack_propagate(False)
-
-        tk.Label(
-            self.find_frame,
-            text='Поиск:',
-            font=('Segoe UI', 10),
-            bg='#34495e',
-            fg='white'
-        ).pack(side=tk.LEFT, padx=(10, 5))
-
-        self.find_entry = tk.Entry(
-            self.find_frame,
-            font=('Consolas', 10),
-            bg='#ecf0f1',
-            fg='#2c3e50',
-            width=30
-        )
-        self.find_entry.pack(side=tk.LEFT, padx=5, pady=5)
-        self.find_entry.bind('<Return>', lambda e: self.find_next())
-
-        tk.Button(
-            self.find_frame,
-            text='Далее',
-            command=self.find_next,
-            bg='#3498db',
-            fg='white',
-            font=('Segoe UI', 9),
-            bd=0,
-            padx=10
-        ).pack(side=tk.LEFT, padx=3)
-
-        tk.Button(
-            self.find_frame,
-            text='Ранее',
-            command=self.find_prev,
-            bg='#3498db',
-            fg='white',
-            font=('Segoe UI', 9),
-            bd=0,
-            padx=10
-        ).pack(side=tk.LEFT, padx=3)
-
-        tk.Button(
-            self.find_frame,
-            text='Закрыть',
-            command=self.hide_find_panel,
-            bg='#95a5a6',
-            fg='white',
-            font=('Segoe UI', 9),
-            bd=0,
-            padx=10
-        ).pack(side=tk.LEFT, padx=3)
-
-        main_frame = tk.Frame(output_container, bg='#2c3e50')
-        main_frame.pack(fill=tk.BOTH, expand=True)
-
-        self.console_output = tk.Text(
-            main_frame,
-            font=('Consolas', 10),
-            wrap=tk.WORD,
-            bg='#2c3e50',
-            fg='#ecf0f1',
-            insertbackground='white',
-            padx=8,
-            pady=8,
-            bd=0,
-            highlightthickness=0
-        )
-        self.console_output.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-
-        self.console_output.bind('<Button-3>', self.show_output_menu)
-        self.console_output.bind('<Control-c>', lambda e: self.copy_from_output())
-        self.console_output.bind('<Control-a>', lambda e: self.select_all_output())
-
-        scroll_frame = tk.Frame(main_frame, bg='#34495e', width=32)
-        scroll_frame.pack(side=tk.RIGHT, fill=tk.Y)
-        scroll_frame.pack_propagate(False)
-
-        tk.Button(
-            scroll_frame,
-            text='⬆',
-            command=self.scroll_to_top,
-            bg='#34495e',
-            fg='white',
-            font=('Segoe UI', 14, 'bold'),
-            bd=0,
-            relief=tk.FLAT,
-            activebackground='#2c3e50',
-            activeforeground='white',
-            cursor='hand2'
-        ).pack(side=tk.TOP, fill=tk.X)
-
-        scrollbar = ttk.Scrollbar(
-            scroll_frame,
-            orient=tk.VERTICAL,
-            command=self.console_output.yview
-        )
-        scrollbar.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
-        self.console_output.config(yscrollcommand=scrollbar.set)
-
-        tk.Button(
-            scroll_frame,
-            text='⬇',
-            command=self.scroll_to_bottom,
-            bg='#34495e',
-            fg='white',
-            font=('Segoe UI', 14, 'bold'),
-            bd=0,
-            relief=tk.FLAT,
-            activebackground='#2c3e50',
-            activeforeground='white',
-            cursor='hand2'
-        ).pack(side=tk.BOTTOM, fill=tk.X)
-
-        self.console_output.insert(tk.END, 'NearlyGitAgent GUI v0.2\n')
-        self.console_output.insert(tk.END, '=' * 50 + '\n')
-        self.console_output.insert(tk.END, 'Введите команду (например: помощь)\n')
-        self.console_output.insert(tk.END, 'Ctrl+F — поиск, F3 — далее, Shift+F3 — ранее\n')
-        self.console_output.insert(tk.END, 'Индикатор раскладки слева (ENG — зелёный, РУС — красный)\n')
-        self.console_output.insert(tk.END, 'Горячие клавиши работают в английской раскладке\n\n')
-        self.console_output.config(state=tk.DISABLED)
-
-        self.console_output.tag_config('find_all', background='#f39c12', foreground='#2c3e50')
-        self.console_output.tag_config('find_current', background='#e74c3c', foreground='white')
-
     def update_layout_indicator(self):
         """Обновить индикатор раскладки клавиатуры."""
         pass
 
+    # ==================== Консоль (делегаты в ui/console_tab.py) ====================
+
     def scroll_to_top(self):
-        """Прокрутить в начало вывода."""
-        self.console_output.see('1.0')
-        self.console_output.yview_moveto(0)
+        from ui.console_tab import scroll_to_top
+        return scroll_to_top(self)
 
     def scroll_to_bottom(self):
-        """Прокрутить в конец вывода."""
-        self.console_output.see(tk.END)
-        self.console_output.yview_moveto(1.0)
+        from ui.console_tab import scroll_to_bottom
+        return scroll_to_bottom(self)
 
     def show_find_panel(self):
-        """Показать панель поиска."""
-        if not self.find_visible:
-            self.find_frame.pack(fill=tk.X, before=self.console_output.master)
-            self.find_visible = True
-        self.find_entry.focus_set()
-        self.find_entry.select_range(0, tk.END)
-        return 'break'
+        from ui.console_tab import show_find_panel
+        return show_find_panel(self)
 
     def hide_find_panel(self):
-        """Скрыть панель поиска."""
-        if self.find_visible:
-            self.find_frame.pack_forget()
-            self.find_visible = False
-        self.console_output.tag_remove('find_all', '1.0', tk.END)
-        self.console_output.tag_remove('find_current', '1.0', tk.END)
-        return 'break'
-
-    def highlight_all(self, query):
-        """Подсветить все вхождения запроса."""
-        self.console_output.tag_remove('find_all', '1.0', tk.END)
-        self.console_output.tag_remove('find_current', '1.0', tk.END)
-        if not query:
-            return 0
-        count = 0
-        start = '1.0'
-        while True:
-            pos = self.console_output.search(query, start, stopindex=tk.END, nocase=True)
-            if not pos:
-                break
-            end = f'{pos}+{len(query)}c'
-            self.console_output.tag_add('find_all', pos, end)
-            start = end
-            count += 1
-        return count
+        from ui.console_tab import hide_find_panel
+        return hide_find_panel(self)
 
     def find_next(self):
-        """Найти следующее вхождение."""
-        query = self.find_entry.get().strip()
-        if not query:
-            return 'break'
-        self.find_query = query
-        count = self.highlight_all(query)
-        pos = self.console_output.search(query, tk.INSERT, stopindex=tk.END, nocase=True)
-        if not pos:
-            pos = self.console_output.search(query, '1.0', stopindex=tk.END, nocase=True)
-        if pos:
-            end = f'{pos}+{len(query)}c'
-            self.console_output.tag_remove('find_current', '1.0', tk.END)
-            self.console_output.tag_add('find_current', pos, end)
-            self.console_output.mark_set(tk.INSERT, end)
-            self.console_output.see(pos)
-            self.status_bar.config(text=f'Найдено: {count} вхождений "{query}"')
-        else:
-            self.status_bar.config(text=f'Не найдено: "{query}"')
-        return 'break'
+        from ui.console_tab import find_next
+        return find_next(self)
 
     def find_prev(self):
-        """Найти предыдущее вхождение."""
-        query = self.find_entry.get().strip()
-        if not query:
-            return 'break'
-        self.find_query = query
-        count = self.highlight_all(query)
-        pos = self.console_output.search(query, tk.INSERT, stopindex='1.0', backwards=True, nocase=True)
-        if not pos:
-            pos = self.console_output.search(query, tk.END, stopindex='1.0', backwards=True, nocase=True)
-        if pos:
-            end = f'{pos}+{len(query)}c'
-            self.console_output.tag_remove('find_current', '1.0', tk.END)
-            self.console_output.tag_add('find_current', pos, end)
-            self.console_output.mark_set(tk.INSERT, pos)
-            self.console_output.see(pos)
-            self.status_bar.config(text=f'Найдено: {count} вхождений "{query}"')
-        else:
-            self.status_bar.config(text=f'Не найдено: "{query}"')
-        return 'break'
+        from ui.console_tab import find_prev
+        return find_prev(self)
 
     def show_input_menu(self, event):
-        """Показать контекстное меню (правый клик) для поля ввода."""
-        menu = tk.Menu(self.root, tearoff=0)
-        menu.add_command(label='Вырезать', command=self.cut_from_input)
-        menu.add_command(label='Копировать', command=self.copy_from_input)
-        menu.add_command(label='Вставить', command=self.paste_to_input)
-        menu.add_separator()
-        menu.add_command(label='Выделить всё', command=self.select_all_input)
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        from ui.console_tab import show_input_menu
+        return show_input_menu(self, event)
 
     def show_output_menu(self, event):
-        """Показать контекстное меню (правый клик) для области вывода."""
-        menu = tk.Menu(self.root, tearoff=0)
-        menu.add_command(label='Копировать', command=self.copy_from_output)
-        menu.add_command(label='Выделить всё', command=self.select_all_output)
-        menu.add_separator()
-        menu.add_command(label='Найти в выводе', command=self.show_find_panel)
-        menu.add_separator()
-        menu.add_command(label='В начало', command=self.scroll_to_top)
-        menu.add_command(label='В конец', command=self.scroll_to_bottom)
-        menu.add_separator()
-        menu.add_command(label='Очистить вывод', command=self.clear_output)
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        from ui.console_tab import show_output_menu
+        return show_output_menu(self, event)
 
     def paste_to_input(self):
-        """Вставить из буфера обмена в поле ввода."""
-        try:
-            text = self.root.clipboard_get()
-            self.console_input.insert(tk.INSERT, text)
-        except tk.TclError:
-            pass
-        return 'break'
+        from ui.console_tab import paste_to_input
+        return paste_to_input(self)
 
     def copy_from_input(self):
-        """Копировать выделенное из поля ввода."""
-        try:
-            if self.console_input.selection_present():
-                text = self.console_input.selection_get()
-                self.root.clipboard_clear()
-                self.root.clipboard_append(text)
-        except tk.TclError:
-            pass
-        return 'break'
+        from ui.console_tab import copy_from_input
+        return copy_from_input(self)
 
     def cut_from_input(self):
-        """Вырезать выделенное из поля ввода."""
-        try:
-            if self.console_input.selection_present():
-                text = self.console_input.selection_get()
-                self.root.clipboard_clear()
-                self.root.clipboard_append(text)
-                self.console_input.delete(tk.SEL_FIRST, tk.SEL_LAST)
-        except tk.TclError:
-            pass
-        return 'break'
+        from ui.console_tab import cut_from_input
+        return cut_from_input(self)
 
     def select_all_input(self):
-        """Выделить всё в поле ввода."""
-        self.console_input.select_range(0, tk.END)
-        self.console_input.icursor(tk.END)
-        return 'break'
+        from ui.console_tab import select_all_input
+        return select_all_input(self)
 
     def copy_from_output(self):
-        """Копировать выделенное из области вывода."""
-        try:
-            if self.console_output.tag_ranges(tk.SEL):
-                text = self.console_output.get(tk.SEL_FIRST, tk.SEL_LAST)
-                self.root.clipboard_clear()
-                self.root.clipboard_append(text)
-        except tk.TclError:
-            pass
-        return 'break'
+        from ui.console_tab import copy_from_output
+        return copy_from_output(self)
 
     def select_all_output(self):
-        """Выделить всё в области вывода."""
-        self.console_output.tag_add(tk.SEL, '1.0', tk.END)
-        self.console_output.mark_set(tk.INSERT, '1.0')
-        self.console_output.see(tk.INSERT)
-        return 'break'
+        from ui.console_tab import select_all_output
+        return select_all_output(self)
 
     def clear_output(self):
-        """Очистить область вывода."""
-        self.console_output.config(state=tk.NORMAL)
-        self.console_output.delete('1.0', tk.END)
-        self.console_output.config(state=tk.DISABLED)
+        from ui.console_tab import clear_output
+        return clear_output(self)
+
+    def execute_console_command(self):
+        from ui.console_tab import execute_console_command
+        return execute_console_command(self)
+
+    # ==================== Правка ====================
 
     def _edit_action(self, action):
         """Применить действие к активному виджету (поле ввода, вывод или редактор)."""
@@ -834,62 +550,6 @@ class NearlyGitAgentGUI:
 
     def edit_select_all(self):
         self._edit_action('select_all')
-
-    def execute_console_command(self):
-        """Выполнить команду в консоли.
-
-        Особые случаи (обрабатываются в UI, агенту не передаются):
-        - 'очистить' — очистить область вывода, агент не вызывается.
-        Особый вывод:
-        - 'покажи <файл>' — если включена галочка console_clear_before_show,
-          область вывода очищается ПЕРЕД вставкой листинга; после вставки
-          курсор и скролл перемещаются в начало.
-        """
-        command = self.console_input.get().strip()
-        if not command:
-            return
-
-        self.console_input.delete(0, tk.END)
-
-        # Особый случай: команда 'очистить' — только UI
-        if command.lower() == 'очистить':
-            self.clear_output()
-            return
-
-        # Особый случай: 'покажи <файл>' — очистка и скролл
-        parts = command.split(maxsplit=1)
-        is_show = (parts[0].lower() == 'покажи')
-        clear_before_show = bool(
-            self.settings_data.get('console_clear_before_show', True)
-        )
-
-        if is_show and clear_before_show:
-            self.clear_output()
-
-        self.console_output.config(state=tk.NORMAL)
-        if not is_show or not clear_before_show:
-            # Эхо команды — только если НЕ чистим под показ.
-            self.console_output.insert(tk.END, f'> {command}\n')
-        # Если чистим и это показ — эхо не пишем, чтобы листинг был чистым.
-
-        try:
-            result = self.agent.execute(command)
-            self.console_output.insert(tk.END, f'{result}\n\n')
-        except Exception as e:
-            self.console_output.insert(tk.END, f'ОШИБКА: {e}\n\n')
-
-        if is_show:
-            # Листинг: прокрутить в начало, курсор — в начало.
-            self.console_output.mark_set(tk.INSERT, '1.0')
-            self.console_output.see('1.0')
-            self.console_output.yview_moveto(0)
-        else:
-            self.console_output.see(tk.END)
-
-        self.console_output.config(state=tk.DISABLED)
-
-        if not self.agent.running:
-            self.on_closing()
 
     def show_about(self):
         """О программе."""
