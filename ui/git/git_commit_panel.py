@@ -17,7 +17,12 @@
 Зависимости:
 - do_commit, generate_commit — из ui.git.git_commit;
 - get_areas — из core.commit_areas;
-- attach_layout_indicator — из ui.layout.
+- attach_layout_indicator — из ui.layout;
+- attach_context_menu, attach_copy_select_bindings — из ui.text_helpers (tk.Text);
+- attach_entry_context_menu, attach_entry_copy_bindings — из ui.text_helpers (tk.Entry).
+
+Контекстное меню и Ctrl+V привязаны к полям Заголовок (tk.Entry)
+и Тело (tk.Text). Область (ttk.Combobox) — отдельный шаг, там API другой.
 """
 
 import tkinter as tk
@@ -26,6 +31,10 @@ from tkinter import ttk
 from core.commit_areas import get_areas
 from ui.layout import attach_layout_indicator
 from ui.git.git_commit import do_commit, generate_commit
+from ui.text_helpers import (
+    attach_context_menu, attach_copy_select_bindings,
+    attach_entry_context_menu, attach_entry_copy_bindings,
+)
 
 
 def build_commit_panel(gui):
@@ -88,6 +97,9 @@ def build_commit_panel(gui):
     )
     commit_subject_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(5, 5))
 
+    attach_entry_context_menu(commit_subject_entry, gui.root)
+    attach_entry_copy_bindings(commit_subject_entry, gui.root)
+
     commit_subject_counter = tk.Label(
         row1,
         text='0/50',
@@ -122,6 +134,9 @@ def build_commit_panel(gui):
         pady=4
     )
     commit_body_text.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(5, 5))
+
+    attach_context_menu(commit_body_text, gui.root)
+    attach_copy_select_bindings(commit_body_text, gui.root)
 
     commit_body_counter = tk.Label(
         row2,
