@@ -8,8 +8,9 @@ fallback на DEFAULT_AREAS, фильтрация не-строк.
 
 import unittest
 
-from core.commit_areas import DEFAULT_AREAS, get_areas
-
+from core.commit_areas import (
+    DEFAULT_AREAS, get_areas, is_valid_scope, remember_scope,
+)
 
 class TestGetAreasDefaults(unittest.TestCase):
     """Fallback на DEFAULT_AREAS."""
@@ -99,6 +100,153 @@ class TestDefaultAreas(unittest.TestCase):
         for area in ('ui', 'core', 'tests'):
             self.assertIn(area, DEFAULT_AREAS)
 
+class TestIsValidScope(unittest.TestCase):
+    """Валидация scope: только [a-z0-9_-], пустая строка валидна."""
+
+    def test_empty_string(self):
+        """Пустая строка валидна — scope необязателен."""
+        self.assertTrue(is_valid_scope(''))
+
+    def test_none(self):
+        """None трактуется как пустая строка — валидна."""
+        self.assertTrue(is_valid_scope(None))
+
+    def test_not_string(self):
+        """Не-строка — невалидна."""
+        self.assertFalse(is_valid_scope(123))
+        self.assertFalse(is_valid_scope([]))
+        self.assertFalse(is_valid_scope({}))
+
+    def test_simple_lowercase(self):
+        """Простое слово строчными — валидно."""
+        self.assertTrue(is_valid_scope('git'))
+        self.assertTrue(is_valid_scope('ui'))
+        self.assertTrue(is_valid_scope('core'))
+        self.assertTrue(is_valid_scope('archive'))
+
+    def test_digits(self):
+        """Цифры допустимы."""
+        self.assertTrue(is_valid_scope('v2'))
+        self.assertTrue(is_valid_scope('2fa'))
+        self.assertTrue(is_valid_scope('123'))
+
+    def test_underscore(self):
+        """Подчёркивание допустимо."""
+        self.assertTrue(is_valid_scope('my_scope'))
+        self.assertTrue(is_valid_scope('a_b_c'))
+
+    def test_hyphen(self):
+        """Дефис допустим."""
+        self.assertTrue(is_valid_scope('git-commit'))
+        self.assertTrue(is_valid_scope('syntax-check'))
+        self.assertTrue(is_valid_scope('a-b-c'))
+
+    def test_mixed(self):
+        """Смесь допустимых символов — валидно."""
+        self.assertTrue(is_valid_scope('git-commit_v2'))
+
+    def test_uppercase_rejected(self):
+        """Заглавные буквы — невалидно."""
+        self.assertFalse(is_valid_scope('UI'))
+        self.assertFalse(is_valid_scope('Git'))
+        self.assertFalse(is_valid_scope('CORE'))
+
+    def test_cyrillic_rejected(self):
+        """Кириллица — невалидно."""
+        self.assertFalse(is_valid_scope('гит'))
+        self.assertFalse(is_valid_scope('тест'))
+        self.assertFalse(is_valid_scope('модуль'))
+
+    def test_space_rejected(self):
+        """Пробел — невалидно."""
+        self.assertFalse(is_valid_scope('git commit'))
+        self.assertFalse(is_valid_scope(' git'))
+        self.assertFalse(is_valid_scope('git '))
+
+    def test_special_chars_rejected(self):
+        """Спецсимволы — невалидно (защита от инъекций)."""
+        self.assertFalse(is_valid_scope('git;rm'))
+        self.assertFalse(is_valid_scope('git|rm'))
+        self.assertFalse(is_valid_scope('git$'))
+        self.assertFalse(is_valid_scope('git`'))
+        self.assertFalse(is_valid_scope('git(commit)'))
+        self.assertFalse(is_valid_scope('git.commit'))
+        self.assertFalse(is_valid_scope('git/commit'))
+        self.assertFalse(is_valid_scope('git!'))
+        self.assertFalse(is_valid_scope('git@'))
+
+class TestRememberScope(unittest.TestCase):
+    """remember_scope: добавление в историю с проверками."""
+
+    def test_adds_new_scope(self):
+        """Новый валидный scope добавляется."""
+        s = {'commit_areas': ['ui', 'core']}
+        self.assertTrue(remember_scope(s, 'git'))
+        self.assertIn('git', s['commit_areas'])
+
+    def test_returns_false_if_already_present(self):
+        """Уже есть — не добавляется, False."""
+        s = {'commit_areas': ['ui', 'core', 'git']}
+        self.assertFalse(remember_scope(s, 'git'))
+        self.assertEqual(s['commit_areas'].count('git'), 1)
+
+    def test_returns_false_for_invalid(self):
+        """Невалидный scope — не добавляется."""
+        s = {'commit_areas': ['ui']}
+        self.assertFalse(remember_scope(s, 'UI'))
+        self.assertFalse(remember_scope(s, 'гит'))
+        self.assertFalse(remember_scope(s, 'git commit'))
+        self.assertNotIn('UI', s['commit_areas'])
+        self.assertNotIn('гит', s['commit_areas'])
+
+    def test_returns_false_for_empty(self):
+        """Пустой scope — не добавляется."""
+        s = {'commit_areas': ['ui']}
+        self.assertFalse(remember_scope(s, ''))
+        self.assertFalse(remember_scope(s, '   '))
+
+    def test_returns_false_for_non_string(self):
+        """Не-строка — не добавляется."""
+        s = {'commit_areas': ['ui']}
+        self.assertFalse(remember_scope(s, 123))
+        self.assertFalse(remember_scope(s, None))
+
+    def test_returns_false_for_not_dict_settings(self):
+        """settings не dict — False, без исключений."""
+        self.assertFalse(remember_scope(None, 'git'))
+        self.assertFalse(remember_scope('str', 'git'))
+        self.assertFalse(remember_scope([], 'git'))
+
+    def test_strips_whitespace(self):
+        """Пробелы по краям обрезаются."""
+        s = {'commit_areas': ['ui']}
+        self.assertTrue(remember_scope(s, '  git  '))
+        self.assertIn('git', s['commit_areas'])
+        self.assertNotIn('  git  ', s['commit_areas'])
+
+    def test_sorts_list(self):
+        """Список сортируется по алфавиту."""
+        s = {'commit_areas': ['ui', 'core']}
+        remember_scope(s, 'archive')
+        remember_scope(s, 'git')
+        self.assertEqual(s['commit_areas'], ['archive', 'core', 'git', 'ui'])
+
+    def test_no_duplicates(self):
+        """Повторное добавление не плодит дубликаты."""
+        s = {'commit_areas': ['ui']}
+        remember_scope(s, 'git')
+        remember_scope(s, 'git')
+        remember_scope(s, 'git')
+        self.assertEqual(s['commit_areas'].count('git'), 1)
+
+    def test_uses_default_when_no_settings_key(self):
+        """Если ключа commit_areas нет — берётся DEFAULT_AREAS + новый."""
+        s = {}
+        self.assertTrue(remember_scope(s, 'custom-zone'))
+        self.assertIn('custom-zone', s['commit_areas'])
+        # DEFAULT_AREAS тоже попали (потому что get_areas вернул их)
+        self.assertIn('ui', s['commit_areas'])
+        self.assertIn('core', s['commit_areas'])
 
 if __name__ == '__main__':
     unittest.main()
