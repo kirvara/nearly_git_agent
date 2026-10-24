@@ -10,6 +10,8 @@
 - try_restore_state(app) — consume() и применить при старте.
 """
 
+import os
+
 
 def on_restart(gui):
     """Перезапустить приложение по Ctrl+F5.
@@ -72,7 +74,13 @@ def on_restart(gui):
 
 
 def collect_restart_state(gui):
-    """Собрать RestartState из текущего состояния GUI."""
+    """Собрать RestartState из текущего состояния GUI.
+
+    active_file_rel ВСЕГДА относительно project_root (в т.ч. для файлов
+    из vault: "vault/plans/..."), иначе apply_restart_state не найдёт
+    файл: panel.get_rel_path() для vault-файлов отдаёт путь относительно
+    vault_root (без префикса "vault/").
+    """
     from core.restart.state import RestartState
 
     panel = getattr(gui, 'editor_panel', None)
@@ -82,8 +90,15 @@ def collect_restart_state(gui):
     active_file_rel = None
     cursor_index = None
     yaml_meta = None
-    if panel is not None and panel.get_full_path():
-        active_file_rel = panel.get_rel_path()
+    full_path = panel.get_full_path() if panel is not None else None
+    if full_path:
+        try:
+            active_file_rel = os.path.relpath(full_path, gui.project_root)
+        except ValueError:
+            # Разные диски (Windows) — откат на прежнее поведение.
+            active_file_rel = panel.get_rel_path()
+        if active_file_rel:
+            active_file_rel = active_file_rel.replace(os.sep, '/')
         try:
             cursor_index = panel.text.index('insert')
         except Exception:
