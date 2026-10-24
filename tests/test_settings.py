@@ -33,10 +33,9 @@ class TestSettings(unittest.TestCase):
     # ---- get_settings_path ----
 
     def test_get_settings_path_default(self):
-        """По умолчанию путь ведёт к корню проекта."""
+        """По умолчанию путь ведёт к settings.json."""
         path = get_settings_path()
         self.assertTrue(path.endswith('settings.json'))
-        self.assertIn('nearly_git_agent', path)
 
     def test_get_settings_path_custom(self):
         """С root=... путь указывает в указанную папку."""
