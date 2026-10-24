@@ -232,6 +232,7 @@ def build_commit_panel(gui):
     # ---- закрепление на gui ----
     gui.git_commit_type_var = commit_type_var
     gui.git_commit_scope_var = commit_scope_var
+    gui.git_commit_scope_combo = commit_scope_combo
     gui.git_commit_subject_var = commit_subject_var
     gui.git_commit_body_text = commit_body_text
     gui.git_commit_subject_counter = commit_subject_counter

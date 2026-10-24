@@ -30,6 +30,8 @@ from tkinter import messagebox
 from ui.spinner import start_spinner, stop_spinner
 from ui.git.git_output import clear_git_output
 from ui.git.git_commit_dialog import ask_files_for_commit
+from core.commit_areas import is_valid_scope, remember_scope, get_areas
+from core import settings as app_settings
 
 
 # ---------------------------------------------------------------------------
@@ -140,21 +142,52 @@ def build_cc_message(gui):
 def do_commit(gui):
     """Создать коммит.
 
-    Если включено «Прогонять тесты перед коммитом» — сначала тесты.
-    Если включено «Подтверждать перед коммитом» — диалог выбора файлов.
-    Иначе — git add -A.
+    Проверки по порядку:
+    1. Заголовок — не пуст.
+    2. Scope — валиден (только a-z, 0-9, _, -).
+    3. Если scope валиден и новый — запомнить в истории.
+    4. Прогон тестов (если включено).
+    5. Диалог выбора файлов (если включено) → коммит.
     """
     cc_message = build_cc_message(gui)
     if cc_message is None:
         messagebox.showwarning('Предупреждение', 'Введите заголовок коммита')
         return
 
+    # Валидация scope — до тестов и до диалога файлов.
+    scope = gui.git_commit_scope_var.get().strip()
+    if not is_valid_scope(scope):
+        messagebox.showwarning(
+            'Ошибка',
+            'Область может содержать только a-z, 0-9, _, -. '
+            'Исправьте или оставьте пустым.'
+        )
+        # Вернуть фокус в поле scope, чтобы пользователь сразу поправил.
+        try:
+            combo = getattr(gui, 'git_commit_scope_combo', None)
+            if combo is not None:
+                combo.focus_set()
+        except Exception:
+            pass
+        return
+
+    # Автодобавление scope в историю (если не пуст и ещё не там).
+    if scope:
+        added = remember_scope(gui.settings_data, scope)
+        if added:
+            app_settings.save_settings(gui.settings_data)
+            try:
+                combo = getattr(gui, 'git_commit_scope_combo', None)
+                if combo is not None:
+                    combo['values'] = tuple(get_areas(gui.settings_data))
+            except Exception:
+                pass
+
     if gui.settings_data.get('tests_before_commit', False):
         run_tests_for_commit(gui, cc_message)
         return
 
     continue_commit(gui, cc_message)
-
 
 # ---------------------------------------------------------------------------
 # Прогон тестов перед коммитом
