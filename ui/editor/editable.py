@@ -37,6 +37,11 @@ class EditableController:
         # self._toolbar.btn_go_to_line.config(command=self.go_to_line)
 
         self._panel.set_on_modified_change(self._on_modified_change)
+
+        # Отслеживание позиции курсора (Стр. N стлб. M)
+        self._panel.text.bind('<KeyRelease>', self._update_position)
+        self._panel.text.bind('<ButtonRelease-1>', self._update_position)
+
         self._update_buttons()
 
     # ------------------------------------------------------------------
@@ -58,6 +63,7 @@ class EditableController:
         else:
             self._status.show_editing(rel_path)
 
+        self._update_position()
         self._update_buttons()
 
     def apply_form_data(self, title: str, category: str):
@@ -237,6 +243,7 @@ class EditableController:
         self._panel.text.mark_set(tk.INSERT, target_index)
         self._panel.text.see(target_index)
         self._panel.text.focus_set()
+        self._update_position()
         self._status.show_text(f'Переход на строку {line_num}')
 
     def check_syntax(self):
@@ -423,6 +430,15 @@ class EditableController:
 
     def _on_modified_change(self, changed):
         self._update_buttons()
+
+    def _update_position(self, event=None):
+        """Обновить в тулбаре позицию курсора (Стр. N стлб. M)."""
+        try:
+            idx = self._panel.text.index(tk.INSERT)
+            line, col = idx.split('.')
+            self._toolbar.set_position(int(line), int(col) + 1)
+        except Exception:
+            pass
 
     def _update_buttons(self):
         modified = self._panel.is_modified()

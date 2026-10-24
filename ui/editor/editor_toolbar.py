@@ -2,10 +2,10 @@
 """
 Тулбар вкладки «Редактор».
 
-Класс EditorToolbar: кнопки редактирования + индикатор раскладки + поиск.
+Класс EditorToolbar: кнопки редактирования + индикатор раскладки + поиск + позиция курсора.
 
 Компоновка:
-    ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть] [⚙ Проверить синтаксис] [🔍 Поиск]
+    ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть]  (распорка)  Стр. N стлб. M  [⚙ Проверить синтаксис] [🔍 Поиск]
     (при нажатии Поиск появляется панель: [Поиск: ___] [Далее] [Ранее] [✖] [Строка: _] [Перейти])
 
 Тулбар — только каркас: кнопки вызывают колбэки, логика
@@ -116,6 +116,17 @@ class EditorToolbar:
         spacer = tk.Frame(self.row, bg='#34495e')
         spacer.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
+        # --- Позиция курсора (не кликабельно, только отображение) ---
+        self.position_label = tk.Label(
+            self.row,
+            text='Стр. 1 стлб. 1',
+            bg='#34495e',
+            fg='#ecf0f1',
+            font=('Consolas', 9),
+            padx=10,
+        )
+        self.position_label.pack(side=tk.LEFT, padx=(5, 5), pady=8)
+
         # --- Группа 2: кнопка «Проверить синтаксис» ---
         self.btn_check_syntax = self._make_btn(
             self.row, '⚙ Проверить синтаксис',
@@ -170,6 +181,13 @@ class EditorToolbar:
             self._set_btn_enabled(self.btn_check_syntax)
         else:
             self._set_btn_disabled(self.btn_check_syntax)
+
+    def set_position(self, line, col):
+        """Обновить отображение позиции курсора (Стр. N стлб. M)."""
+        try:
+            self.position_label.config(text=f'Стр. {int(line)} стлб. {int(col)}')
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Публичный интерфейс: панель поиска
