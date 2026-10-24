@@ -1,17 +1,34 @@
 # -*- coding: utf-8 -*-
-"""Утилиты для tk.Text — контекстное меню, копирование, вставка, выделение.
+"""Утилиты для tk.Text и tk.Entry — контекстное меню, копирование, вставка, выделение.
 
 Общие для всех вкладок GUI. Используется так:
 
-    from ui.text_helpers import attach_context_menu, attach_copy_select_bindings
+    from ui.text_helpers import (
+        attach_context_menu, attach_copy_select_bindings,
+        attach_entry_context_menu, attach_entry_copy_bindings,
+    )
+
+    # Для tk.Text:
     attach_context_menu(output_widget, root,
                         clear_callback=lambda: my_clear_fn(),
                         readonly_check=lambda: not widget_is_editable)
     attach_copy_select_bindings(output_widget, root)
+
+    # Для tk.Entry:
+    attach_entry_context_menu(entry_widget, root)
+    attach_entry_copy_bindings(entry_widget, root)
+
+Функции для tk.Text используют tag_ranges/mark_set (Text API).
+Функции для tk.Entry используют selection/icursor (Entry API).
+Это разные виджеты, дублировать реализацию нельзя.
 """
 
 import tkinter as tk
 
+
+# ---------------------------------------------------------------------------
+# tk.Text
+# ---------------------------------------------------------------------------
 
 def _copy_selection(text_widget, root):
     """Копировать выделенное из tk.Text в буфер обмена."""
@@ -101,3 +118,97 @@ def attach_copy_select_bindings(text_widget, root):
     text_widget.bind('<Control-c>', lambda e: _copy_selection(text_widget, root))
     text_widget.bind('<Control-v>', lambda e: _paste(text_widget, root))
     text_widget.bind('<Control-a>', lambda e: _select_all(text_widget))
+
+
+# ---------------------------------------------------------------------------
+# tk.Entry
+# ---------------------------------------------------------------------------
+
+def _entry_copy(entry_widget, root):
+    """Копировать выделенное из tk.Entry в буфер обмена."""
+    try:
+        if entry_widget.selection_present():
+            text = entry_widget.selection_get()
+            root.clipboard_clear()
+            root.clipboard_append(text)
+    except tk.TclError:
+        pass
+    return 'break'
+
+
+def _entry_cut(entry_widget, root):
+    """Вырезать выделенное из tk.Entry в буфер обмена."""
+    try:
+        if entry_widget.selection_present():
+            text = entry_widget.selection_get()
+            root.clipboard_clear()
+            root.clipboard_append(text)
+            entry_widget.delete(tk.SEL_FIRST, tk.SEL_LAST)
+    except tk.TclError:
+        pass
+    return 'break'
+
+
+def _entry_paste(entry_widget, root):
+    """Вставить из буфера обмена в tk.Entry."""
+    try:
+        text = root.clipboard_get()
+    except tk.TclError:
+        return 'break'
+    try:
+        entry_widget.delete(tk.SEL_FIRST, tk.SEL_LAST)
+    except tk.TclError:
+        pass
+    entry_widget.insert(tk.INSERT, text)
+    return 'break'
+
+
+def _entry_select_all(entry_widget):
+    """Выделить весь текст в tk.Entry."""
+    entry_widget.focus_set()
+    entry_widget.select_range(0, tk.END)
+    entry_widget.icursor(tk.END)
+    return 'break'
+
+
+def attach_entry_context_menu(entry_widget, root):
+    """Повесить правое контекстное меню на tk.Entry.
+
+    Пункты: Вырезать, Копировать, Вставить, Выделить всё.
+    """
+    menu = tk.Menu(root, tearoff=0)
+    menu.add_command(
+        label='Вырезать',
+        command=lambda: _entry_cut(entry_widget, root)
+    )
+    menu.add_command(
+        label='Копировать',
+        command=lambda: _entry_copy(entry_widget, root)
+    )
+    menu.add_command(
+        label='Вставить',
+        command=lambda: _entry_paste(entry_widget, root)
+    )
+    menu.add_separator()
+    menu.add_command(
+        label='Выделить всё',
+        command=lambda: _entry_select_all(entry_widget)
+    )
+
+    def show(event):
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    entry_widget.bind('<Button-3>', show)
+    # Возвращаем menu, чтобы tkinter не удалил его сборщиком мусора
+    entry_widget._context_menu = menu
+
+
+def attach_entry_copy_bindings(entry_widget, root):
+    """Повесить Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A на tk.Entry."""
+    entry_widget.bind('<Control-c>', lambda e: _entry_copy(entry_widget, root))
+    entry_widget.bind('<Control-v>', lambda e: _entry_paste(entry_widget, root))
+    entry_widget.bind('<Control-x>', lambda e: _entry_cut(entry_widget, root))
+    entry_widget.bind('<Control-a>', lambda e: _entry_select_all(entry_widget))
