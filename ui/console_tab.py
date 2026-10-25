@@ -10,17 +10,22 @@
   select_all_input, copy_from_output, select_all_output);
 - скролл (scroll_to_top, scroll_to_bottom);
 - очистка (clear_output);
-- выполнение команд (execute_console_command).
+- выполнение команд (execute_console_command) и фоновый запуск тестов.
 
 Состояние (find_visible, find_query, виджеты) хранится в gui:
 - gui.tab_console, gui.console_input, gui.console_output,
 - gui.find_frame, gui.find_entry, gui.find_visible, gui.find_query.
 """
 
+import os
+import subprocess
+import threading
+
 import tkinter as tk
 from tkinter import ttk
 
 from ui.layout import attach_layout_indicator
+from ui.spinner import start_spinner, stop_spinner
 
 
 def build_console_tab(gui):
@@ -395,6 +400,67 @@ def clear_output(gui):
 # Выполнение команд
 # ---------------------------------------------------------------------------
 
+def _console_append(gui, text):
+    """Дописать текст в console_output."""
+    gui.console_output.config(state=tk.NORMAL)
+    gui.console_output.insert(tk.END, text)
+    gui.console_output.see(tk.END)
+    gui.console_output.config(state=tk.DISABLED)
+
+
+def _run_tests_in_console(gui, argument):
+    """Фоновая команда `тесты` с анимированным индикатором."""
+    project_root = getattr(gui, 'project_root', None)
+    if project_root is None:
+        _console_append(gui, 'ОШИБКА: project_root не задан\n\n')
+        return
+
+    # Запускаем анимированное троеточие в статус-баре
+    start_spinner(gui.status_bar, 'Тесты: выполняется', color='#f39c12')
+
+    def worker():
+        try:
+            cmd = ['python', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.']
+            env = os.environ.copy()
+            env['PYTHONIOENCODING'] = 'utf-8'
+            env['PYTHONUTF8'] = '1'
+
+            out_text = ''
+            rc = -1
+            
+            with gui.agent.busy_context('тесты'):
+                proc = subprocess.run(
+                    cmd,
+                    cwd=str(project_root),
+                    capture_output=True,
+                    text=True,
+                    encoding='utf-8',
+                    errors='replace',
+                    timeout=600,
+                    env=env,
+                )
+                out_text = (proc.stdout or '') + (proc.stderr or '')
+                rc = proc.returncode
+
+        except Exception as e:
+            import traceback
+            out_text = f'ОШИБКА В ФОНОВОМ ПОТОКЕ:\n{traceback.format_exc()}\n'
+            rc = -1
+
+        def finish():
+            _console_append(gui, out_text + '\n')
+            if rc == 0:
+                _console_append(gui, '=' * 50 + '\nВСЕ ТЕСТЫ ПРОЙДЕНЫ\n\n')
+                stop_spinner(gui.status_bar, text='Тесты: OK', color='#2ecc71')
+            else:
+                _console_append(gui, f'=' * 50 + f'\nТЕСТЫ ПРОВАЛЕНЫ (код {rc})\n\n')
+                stop_spinner(gui.status_bar, text='Тесты: FAILED', color='#e74c3c')
+
+        gui.root.after(0, finish)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
 def execute_console_command(gui):
     """Выполнить команду в консоли (из gui.console_input)."""
     command = gui.console_input.get().strip()
@@ -407,8 +473,19 @@ def execute_console_command(gui):
         clear_output(gui)
         return
 
+    # Фоновые команды (не через agent.execute)
     parts = command.split(maxsplit=1)
-    is_show = (parts[0].lower() == 'покажи')
+    cmd_name = parts[0].lower()
+    cmd_arg = parts[1] if len(parts) > 1 else ''
+
+    if cmd_name == 'тесты':
+        gui.console_output.config(state=tk.NORMAL)
+        gui.console_output.insert(tk.END, f'> {command}\n')
+        gui.console_output.config(state=tk.DISABLED)
+        _run_tests_in_console(gui, cmd_arg)
+        return
+
+    is_show = (cmd_name == 'покажи')
     clear_before_show = bool(
         gui.settings_data.get('console_clear_before_show', True)
     )
