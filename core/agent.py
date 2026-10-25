@@ -115,6 +115,8 @@ class Agent:
             return self.cmd_run(argument)
         elif command == 'обнови-коммит':
             return self.cmd_amend(argument)
+        elif command == 'git':
+            return self.cmd_git(argument)
         elif command == 'git-статус' or command == 'git-status':
             return self.cmd_git_status()
         elif command == 'git-лог' or command == 'git-log':
@@ -141,6 +143,7 @@ class Agent:
             '  git-статус  (git-status)     — что изменено в рабочей копии\n'
             '  git-диф     (git-diff)       — текущие изменения\n'
             '  git-лог [N] (git-log)        — последние N коммитов (по умолчанию 10)\n'
+            '  git <подкоманда>             — проброс read-only git (status, log, diff, branch, show, blame, reflog, remote -v)\n'
             '  предложи-коммит              — предложение CC-сообщения (Ollama)\n\n'
             'Меняющие (с предупреждением, можно отменить)\n'
             '  ⚠ открой <файл>              — открыть в Блокноте (создаст пустой, если нет)\n'
@@ -225,6 +228,34 @@ class Agent:
         result = git_ops.amend_commit_message(argument, cwd=self.cwd)
         if result['success']:
             return 'Сообщение коммита обновлено'
+        return f"Ошибка: {result['stderr']}"
+
+    def cmd_git(self, argument):
+        """Проброс read-only git-подкоманд."""
+        if not argument:
+            return 'Использование: git <подкоманда> [аргументы]'
+        
+        parts = argument.split(maxsplit=1)
+        subcmd = parts[0].lower()
+        
+        allowed = {'status', 'log', 'diff', 'branch', 'show', 'blame', 'reflog', 'remote'}
+        if subcmd not in allowed:
+            return (f"Команда `git {subcmd}` пока не поддерживается в Консоли "
+                    f"(во избежание случайных изменений).\n"
+                    f"Доступны: {', '.join(sorted(allowed))}.")
+        
+        if subcmd == 'remote' and len(parts) > 1:
+            if parts[1].strip() not in ('-v', '--verbose'):
+                return "Разрешено только `git remote -v` (просмотр)."
+
+        git_args = [subcmd]
+        if len(parts) > 1:
+            git_args.extend(parts[1].split())
+
+        result = git_ops.run_git_args(git_args, cwd=self.cwd)
+        if result['success']:
+            output = result['stdout'].strip()
+            return output if output else '(пусто)'
         return f"Ошибка: {result['stderr']}"
 
     def cmd_git_status(self):

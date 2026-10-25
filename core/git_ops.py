@@ -164,6 +164,7 @@ def git_commit(subject, body='', files=None, cwd=None):
     return run_command(cmd, cwd=cwd)
 
 
+
 def detect_scope(cwd=None):
     """
     Определить область коммита по изменённым файлам.
@@ -223,3 +224,8 @@ def detect_scope(cwd=None):
                     return scope
 
     return ''
+
+
+def run_git_args(args_list, cwd=None):
+    """Запустить git с готовым списком аргументов (через run_command)."""
+    return run_command(['git'] + args_list, cwd=cwd)
