@@ -32,6 +32,15 @@
 Возвращает JobHandle (или None, если подтверждение отклонено).
 
 Вывод процесса идёт построчно в gui.console_output. UI не блокируется.
+
+Настройки подтверждений (читаются из gui.settings_data, дефолты —
+безопасные, ключей может не быть):
+- confirm_changing (bool, дефолт True): показывать ли окно ⚠.
+  False — опытный режим, ⚠-команды выполняются без диалога.
+- confirm_dangerous — читается, но на ⛔ НЕ влияет: слово-барьер
+  (FORCE/RESTORE/RESET) не отключается настройками никогда.
+  Опытный разработчик тоже ошибается, устаёт, отвлекается —
+  последний барьер для необратимого не снимаем.
 """
 
 import queue
@@ -55,8 +64,15 @@ def _append(gui, text):
 
 def _ask_confirm(gui, title, confirm, confirm_word,
                  confirm_title, confirm_message, confirm_warning):
-    """Показать нужное окно подтверждения. True — выполнять."""
+    """Показать нужное окно подтверждения. True — выполнять.
+
+    ⚠ (confirm_changing) отключается настройкой confirm_changing=False.
+    ⛔ (confirm_dangerous, слово) — всегда окно, настройкой не снимается.
+    """
+    settings = getattr(gui, 'settings_data', None) or {}
+
     if confirm_word is not None:
+        # ⛔: слово-барьер не отключается настройками никогда.
         dlg_title = confirm_title or confirm or title
         dlg_message = confirm_message or (
             'Выполнить «{}»?\n\nДействие необратимо.'.format(title)
@@ -70,6 +86,9 @@ def _ask_confirm(gui, title, confirm, confirm_word,
         )
 
     if confirm is not None:
+        # ⚠: опытный режим может отключить диалог.
+        if not settings.get('confirm_changing', True):
+            return True
         dlg_title = confirm_title or title
         dlg_message = confirm_message or (
             'Выполнить «{}»?'.format(title)
