@@ -3,7 +3,7 @@
 Графический интерфейс NearlyGitAgent (Tkinter).
 
 Главное окно с вкладками:
-- Консоль — ввод команд (вынесена в ui/console_tab.py)
+- Консоль — ввод команд (вынесена в ui/console_ui/)
 - Тесты — запуск тестов
 - Git — git-операции
 - Файлы — работа с файлами
@@ -37,7 +37,7 @@ class NearlyGitAgentGUI:
     def __init__(self, root, agent):
         """
         Инициализация GUI.
-        
+
         Параметры:
         - root: главное окно Tk
         - agent: экземпляр Agent
@@ -171,7 +171,7 @@ class NearlyGitAgentGUI:
 
         self.tab_console = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_console, text='Консоль')
-        from ui.console_tab import build_console_tab
+        from ui.console_ui.tab import build_console_tab
         build_console_tab(self)
 
         self.tab_tests = tk.Frame(self.notebook, bg='#ecf0f1')
@@ -203,70 +203,70 @@ class NearlyGitAgentGUI:
         """Обновить индикатор раскладки клавиатуры."""
         pass
 
-    # ==================== Консоль (делегаты в ui/console_tab.py) ====================
+    # ==================== Консоль (делегаты в ui/console_ui/) ====================
 
     def scroll_to_top(self):
-        from ui.console_tab import scroll_to_top
+        from ui.console_ui.scroll import scroll_to_top
         return scroll_to_top(self)
 
     def scroll_to_bottom(self):
-        from ui.console_tab import scroll_to_bottom
+        from ui.console_ui.scroll import scroll_to_bottom
         return scroll_to_bottom(self)
 
     def show_find_panel(self):
-        from ui.console_tab import show_find_panel
+        from ui.console_ui.find import show_find_panel
         return show_find_panel(self)
 
     def hide_find_panel(self):
-        from ui.console_tab import hide_find_panel
+        from ui.console_ui.find import hide_find_panel
         return hide_find_panel(self)
 
     def find_next(self):
-        from ui.console_tab import find_next
+        from ui.console_ui.find import find_next
         return find_next(self)
 
     def find_prev(self):
-        from ui.console_tab import find_prev
+        from ui.console_ui.find import find_prev
         return find_prev(self)
 
     def show_input_menu(self, event):
-        from ui.console_tab import show_input_menu
+        from ui.console_ui.clipboard import show_input_menu
         return show_input_menu(self, event)
 
     def show_output_menu(self, event):
-        from ui.console_tab import show_output_menu
+        from ui.console_ui.clipboard import show_output_menu
         return show_output_menu(self, event)
 
     def paste_to_input(self):
-        from ui.console_tab import paste_to_input
+        from ui.console_ui.clipboard import paste_to_input
         return paste_to_input(self)
 
     def copy_from_input(self):
-        from ui.console_tab import copy_from_input
+        from ui.console_ui.clipboard import copy_from_input
         return copy_from_input(self)
 
     def cut_from_input(self):
-        from ui.console_tab import cut_from_input
+        from ui.console_ui.clipboard import cut_from_input
         return cut_from_input(self)
 
     def select_all_input(self):
-        from ui.console_tab import select_all_input
+        from ui.console_ui.clipboard import select_all_input
         return select_all_input(self)
 
     def copy_from_output(self):
-        from ui.console_tab import copy_from_output
+        from ui.console_ui.clipboard import copy_from_output
         return copy_from_output(self)
 
     def select_all_output(self):
-        from ui.console_tab import select_all_output
+        from ui.console_ui.clipboard import select_all_output
         return select_all_output(self)
 
     def clear_output(self):
-        from ui.console_tab import clear_output
+        from ui.console_ui.clipboard import clear_output
         return clear_output(self)
 
     def execute_console_command(self):
-        from ui.console_tab import execute_console_command
+        from ui.console_ui.execute import execute_console_command
         return execute_console_command(self)
 
     # ==================== Правка ====================
@@ -275,11 +275,11 @@ class NearlyGitAgentGUI:
         """Применить действие к активному виджету (поле ввода, вывод или редактор)."""
         import tkinter as tk
         from ui.text_helpers import _copy_selection, _paste, _select_all
-        
+
         focused = self.root.focus_get()
         if not focused:
             return
-            
+
         try:
             # Если это поле ввода (Entry) — используем его нативные методы
             if isinstance(focused, tk.Entry):
@@ -292,8 +292,8 @@ class NearlyGitAgentGUI:
                 elif action == 'select_all':
                     self.select_all_input()
                 return
-                
-            # Для всех остальных (tk.Text — консоль, git, тесты, редактор) 
+
+            # Для всех остальных (tk.Text — консоль, git, тесты, редактор)
             # используем универсальные функции из text_helpers
             if isinstance(focused, tk.Text):
                 if action == 'copy':
