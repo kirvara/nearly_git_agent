@@ -27,21 +27,25 @@ BTN_CANCEL_ACTIVE = '#7f8c8d'
 
 
 def _center_on_parent(dlg, parent):
-    """Центрировать окно dlg относительно parent."""
-    dlg.update_idletasks()
+    """Центрировать окно dlg относительно parent (с учётом размера)."""
     pw = parent.winfo_width()
     ph = parent.winfo_height()
     px = parent.winfo_rootx()
     py = parent.winfo_rooty()
-    w = dlg.winfo_width()
-    h = dlg.winfo_height()
+
+    # Запрашиваем размер по содержимому, а не текущий (который может быть 1x1).
+    w = dlg.winfo_reqwidth()
+    h = dlg.winfo_reqheight()
+
     x = px + (pw - w) // 2
     y = py + (ph - h) // 2
     if x < 0:
         x = 0
     if y < 0:
         y = 0
-    dlg.geometry('+{}+{}'.format(x, y))
+
+    # Явно задаём и размер, и позицию.
+    dlg.geometry('{}x{}+{}+{}'.format(w, h, x, y))
 
 
 def _build_dialog(parent, title, message, warning, ok_text,
@@ -86,7 +90,8 @@ def _build_dialog(parent, title, message, warning, ok_text,
             font=('Segoe UI', 10, 'bold'),
         ).pack(fill=tk.X, pady=(10, 0))
 
-    buttons = tk.Frame(dlg, bg=BG, padx=18, pady=(0, 15))
+    # pady в конструкторе Frame — только одно число; кортеж — в pack().
+    buttons = tk.Frame(dlg, bg=BG, padx=18, pady=15)
     buttons.pack(fill=tk.X)
 
     def _on_ok():
@@ -95,6 +100,22 @@ def _build_dialog(parent, title, message, warning, ok_text,
 
     def _on_cancel():
         dlg.destroy()
+
+    # Кнопка «Отмена» — слева, «Выполнить/word» — справа (как в Windows).
+    tk.Button(
+        buttons,
+        text='Отмена',
+        command=_on_cancel,
+        bg=BTN_CANCEL,
+        fg='white',
+        font=('Segoe UI', 10),
+        activebackground=BTN_CANCEL_ACTIVE,
+        activeforeground='white',
+        bd=0,
+        padx=15,
+        pady=5,
+        cursor='hand2',
+    ).pack(side=tk.LEFT)
 
     tk.Button(
         buttons,
@@ -109,27 +130,16 @@ def _build_dialog(parent, title, message, warning, ok_text,
         padx=15,
         pady=5,
         cursor='hand2',
-    ).pack(side=tk.LEFT)
-
-    tk.Button(
-        buttons,
-        text='Отмена',
-        command=_on_cancel,
-        bg=BTN_CANCEL,
-        fg='white',
-        font=('Segoe UI', 10),
-        activebackground=BTN_CANCEL_ACTIVE,
-        activeforeground='white',
-        bd=0,
-        padx=15,
-        pady=5,
-        cursor='hand2',
     ).pack(side=tk.RIGHT)
 
     dlg.bind('<Escape>', lambda e: _on_cancel())
     dlg.protocol('WM_DELETE_WINDOW', _on_cancel)
 
+    # Даём Tk уложить виджеты, фиксируем минимальный размер и центрируем.
+    dlg.update_idletasks()
+    dlg.minsize(dlg.winfo_reqwidth(), dlg.winfo_reqheight())
     _center_on_parent(dlg, parent)
+
     dlg.wait_window()
     return result['ok']
 
