@@ -20,6 +20,7 @@
     background — «(фоновый запуск)»
     ui_only    — «(в Консоли)»
     dynamic_git — «git <подкоманда>» с перечислением из git_jobs
+                  (разрешённые и будущие — отдельными строками с отступом)
 """
 
 from core.console import commands as cmd_registry
@@ -42,12 +43,21 @@ def _format_name_with_aliases(cmd):
     return '{} ({})'.format(cmd.name, ', '.join(cmd.aliases))
 
 
-def _format_git_dynamic_hint():
-    """Подсказка для `git <подкоманда>` с динамическим списком.
+def _dynamic_git_name(cmd):
+    """Имя для dynamic_git: `git <подкоманда>`."""
+    if cmd.dynamic_git:
+        return '{} <подкоманда>'.format(cmd.name)
+    return _format_name_with_aliases(cmd)
 
-    Разрешённые (SAFE, enabled) — как есть.
-    Изменяющие/опасные (CHANGING/DANGEROUS, пока disabled) — в скобках
-    «пока не поддерживается: ...».
+
+def _git_dynamic_lines():
+    """Строки с отступом для `git <подкоманда>`.
+
+    Возвращает список строк (без базовой строки команды):
+        Разрешено: ...
+        Пока не поддерживается: ...
+        Опасные (пока не поддерживается): ...
+    Пустые группы опускаются.
     """
     allowed = git_jobs.list_allowed()
     registry = git_jobs.build_registry()
@@ -61,29 +71,30 @@ def _format_git_dynamic_hint():
         if e.level == git_jobs.DANGEROUS and not e.enabled
     )
 
-    parts = ['проброс read-only git ({})'.format(', '.join(allowed))]
+    lines = []
+    if allowed:
+        lines.append('    Разрешено: {}'.format(', '.join(allowed)))
     if future_changing:
-        parts.append(
-            'пока не поддерживается: {}'.format(', '.join(future_changing))
+        lines.append(
+            '    Пока не поддерживается: {}'.format(', '.join(future_changing))
         )
     if future_dangerous:
-        parts.append(
-            'опасные (пока не поддерживается): {}'.format(
+        lines.append(
+            '    Опасные (пока не поддерживается): {}'.format(
                 ', '.join(future_dangerous)
             )
         )
-    return '; '.join(parts)
+    return lines
 
 
-def _format_command_line(cmd):
-    """Одна строка помощи: `  ⚠ имя (алиасы) — hint (пометки)`."""
+def _format_command_lines(cmd):
+    """Строки помощи для одной команды.
+
+    Обычная команда — одна строка.
+    dynamic_git — базовая строка + подстроки с отступом.
+    """
     prefix = _level_prefix(cmd.level)
-    name = _format_name_with_aliases(cmd)
-
-    if cmd.dynamic_git:
-        hint = _format_git_dynamic_hint()
-    else:
-        hint = cmd.hint
+    name = _dynamic_git_name(cmd)
 
     marks = []
     if cmd.background:
@@ -95,7 +106,12 @@ def _format_command_line(cmd):
     if marks:
         suffix = ' ({})'.format(', '.join(marks))
 
-    return '  {}{}  — {}{}'.format(prefix, name, hint, suffix)
+    if cmd.dynamic_git:
+        base_hint = 'проброс read-only git'
+        base = '  {}{}  — {}{}'.format(prefix, name, base_hint, suffix)
+        return [base] + _git_dynamic_lines()
+
+    return ['  {}{}  — {}{}'.format(prefix, name, cmd.hint, suffix)]
 
 
 def build_help_text(registry=None):
@@ -114,7 +130,7 @@ def build_help_text(registry=None):
             continue
         lines.append(section)
         for cmd in items:
-            lines.append(_format_command_line(cmd))
+            lines.extend(_format_command_lines(cmd))
         lines.append('')
 
     # Убираем финальную пустую строку, чтобы не было «хвоста».

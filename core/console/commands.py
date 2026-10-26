@@ -117,10 +117,9 @@ def build_commands():
             name='тесты',
             level=SAFE,
             section=SECTIONS[0],
-            hint='прогнать тесты (фоновый запуск)',
+            hint='прогнать тесты',
             background=True,
         ),
-
         # --- Меняющие ---
         Command(
             name='открой',
