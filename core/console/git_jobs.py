@@ -13,6 +13,10 @@
     DANGEROUS — необратимо/разрушительно, нужно подтверждение со словом
                 (push --force; reset --hard/clean -fd — шаг 12).
 
+Поле background=True — команда выполняется фоново через
+ui.console_ui.background.run_job (сетевые операции: fetch, push, pull,
+push --force). Read-only (status, log, diff, ...) — синхронно.
+
 Реестр — единый источник правды для ui (помощь, подтверждения) и для
 фонового запуска push/pull/fetch через core.console.jobs.
 
@@ -33,7 +37,8 @@ class GitCommand:
     """Описание git-команды консоли: подкоманда, уровень, флаги."""
 
     def __init__(self, name, level, enabled, needs_confirm,
-                 needs_double_confirm, hint, confirm_word=None):
+                 needs_double_confirm, hint, confirm_word=None,
+                 background=False):
         """Создать описание git-команды."""
         self.name = name
         self.level = level
@@ -42,6 +47,7 @@ class GitCommand:
         self.needs_double_confirm = needs_double_confirm
         self.hint = hint
         self.confirm_word = confirm_word
+        self.background = background
 
 
 # Read-only подкоманды + fetch (сетевой, но не меняет рабочую копию).
@@ -57,6 +63,9 @@ _READ_ONLY = {
     'fetch': 'забрать изменения без слияния',
 }
 
+# Сетевые read-only: выполняются фоново.
+_READ_ONLY_BACKGROUND = {'fetch'}
+
 # Изменяющие подкоманды. На шаге 11 включены push/pull.
 # restore/checkout/stash остаются disabled до шага 12.
 _CHANGING_PLANS = {
@@ -68,6 +77,7 @@ _CHANGING_PLANS = {
 }
 
 _CHANGING_ENABLED = {'push', 'pull'}
+_CHANGING_BACKGROUND = {'push', 'pull'}
 
 # Опасные варианты. На шаге 11 включён push --force.
 # reset --hard / clean -fd остаются disabled до шага 12.
@@ -78,6 +88,7 @@ _DANGEROUS_PLANS = {
 }
 
 _DANGEROUS_ENABLED = {'push --force'}
+_DANGEROUS_BACKGROUND = {'push --force'}
 
 # Слова для кнопок-подтверждений ⛔-команд.
 _CONFIRM_WORDS = {
@@ -99,6 +110,7 @@ def build_registry():
             needs_confirm=False,
             needs_double_confirm=False,
             hint=hint,
+            background=(name in _READ_ONLY_BACKGROUND),
         )
 
     for name, hint in _CHANGING_PLANS.items():
@@ -109,6 +121,7 @@ def build_registry():
             needs_confirm=True,
             needs_double_confirm=False,
             hint=hint,
+            background=(name in _CHANGING_BACKGROUND),
         )
 
     for name, hint in _DANGEROUS_PLANS.items():
@@ -120,6 +133,7 @@ def build_registry():
             needs_double_confirm=True,
             hint=hint,
             confirm_word=_CONFIRM_WORDS.get(name),
+            background=(name in _DANGEROUS_BACKGROUND),
         )
 
     return registry

@@ -1,10 +1,13 @@
-﻿"""Выполнение команд консоли: разбор, подтверждение, вызов ядра.
+﻿# ui/console_ui/execute.py
+
+"""Выполнение команд консоли: разбор, подтверждение, вызов ядра.
 
 Единая точка диспетчеризации ввода из gui.console_input:
 - помощь — из core.console.help (реестр команд, не рукописный текст);
-- git <подкоманда> — через core.console.git_jobs.build_argv;
-  read-only выполняется синхронно (как раньше в agent.cmd_git),
-  изменяющие пока disabled (шаг 11 переведёт их на background.run_job);
+- git <подкоманда> — через core.console.git_jobs.classify/build_argv:
+  read-only (status/log/diff/...) — синхронно, как раньше в agent.cmd_git;
+  background=True (fetch/push/pull/push --force) — фоново через
+  background.run_job, с подтверждением (⚠/⛔) или без (fetch);
 - тесты — фоновый запуск через ui.console_ui.background.run_job;
 - очистить — clipboard.clear_output;
 - остальное — gui.agent.execute (команды агента).
@@ -26,6 +29,31 @@ from core.console import help as help_mod
 
 from ui.console_ui import background
 from ui.console_ui import clipboard
+
+
+# Обучающие тексты подтверждений для изменяющих git-команд.
+_GIT_CONFIRM_MESSAGES = {
+    'push': (
+        'Локальные коммиты будут отправлены в удалённый репозиторий.\n\n'
+        'Убедитесь, что вы в нужной ветке и отправляете только то, '
+        'что нужно.'
+    ),
+    'pull': (
+        'Будут забраны и слиты изменения из удалённого репозитория.\n\n'
+        'Возможны merge-конфликты — их придётся разрешать вручную.'
+    ),
+    'push --force': (
+        'Принудительная отправка перезапишет удалённую ветку.\n\n'
+        'Другие пользователи потеряют свои коммиты.'
+    ),
+}
+
+_GIT_CONFIRM_WARNINGS = {
+    'push --force': (
+        'ВНИМАНИЕ: перезапись удалённой ветки. '
+        'Отменить нельзя без reflog.'
+    ),
+}
 
 
 def _append(gui, text):
@@ -60,8 +88,45 @@ def _run_tests(gui, arg):
     )
 
 
+def _run_git_readonly(gui, git_args):
+    """Синхронный read-only git (status/log/diff/...)."""
+    result = git_ops.run_git_args(
+        git_args, cwd=getattr(gui, 'project_root', None)
+    )
+    if result['success']:
+        out = (result['stdout'] or '').strip()
+        _append(gui, (out if out else '(пусто)') + '\n\n')
+    else:
+        _append(gui, 'Ошибка: ' + (result['stderr'] or '') + '\n\n')
+
+
+def _run_git_background(gui, cmd, git_args):
+    """Фоновый git (fetch/push/pull/push --force) с подтверждением."""
+    title = 'git {}'.format(cmd.name)
+
+    confirm = None
+    confirm_word = None
+    if cmd.needs_confirm:
+        if cmd.confirm_word:
+            confirm_word = cmd.confirm_word
+        else:
+            confirm = cmd.name
+
+    background.run_job(
+        gui,
+        argv=git_args,
+        cwd=getattr(gui, 'project_root', None),
+        title=title,
+        confirm=confirm,
+        confirm_word=confirm_word,
+        confirm_title=title,
+        confirm_message=_GIT_CONFIRM_MESSAGES.get(cmd.name),
+        confirm_warning=_GIT_CONFIRM_WARNINGS.get(cmd.name),
+    )
+
+
 def _run_git(gui, argument):
-    """Разобрать `git <подкоманда> [аргументы]` и выполнить (read-only)."""
+    """Разобрать `git <подкоманда> [аргументы]` и выполнить."""
     if not argument:
         _append(gui, 'Использование: git <подкоманда> [аргументы]\n\n')
         return
@@ -70,20 +135,21 @@ def _run_git(gui, argument):
     subcmd = parts[0].lower()
     rest = parts[1].split() if len(parts) > 1 else []
 
+    cmd = git_jobs.classify(subcmd, rest)
+
+    # Валидация через build_argv (whitelist, remote -v).
     ok, argv_or_msg = git_jobs.build_argv(subcmd, rest)
     if not ok:
         _append(gui, argv_or_msg + '\n\n')
         return
 
-    # argv_or_msg == ['git', subcmd, ...]. Убираем 'git' — git_ops ждёт
-    # список аргументов без самого исполняемого файла.
+    if cmd is not None and cmd.background:
+        _run_git_background(gui, cmd, argv_or_msg)
+        return
+
+    # read-only (и всё прочее enabled, не помеченное background) — синхронно.
     git_args = argv_or_msg[1:]
-    result = git_ops.run_git_args(git_args, cwd=getattr(gui, 'project_root', None))
-    if result['success']:
-        out = (result['stdout'] or '').strip()
-        _append(gui, (out if out else '(пусто)') + '\n\n')
-    else:
-        _append(gui, 'Ошибка: ' + (result['stderr'] or '') + '\n\n')
+    _run_git_readonly(gui, git_args)
 
 
 def _run_help(gui):

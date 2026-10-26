@@ -89,6 +89,21 @@ class BuildRegistryTests(unittest.TestCase):
             self.assertTrue(entry.needs_double_confirm)
             self.assertTrue(entry.confirm_word)
 
+    def test_background_flags(self):
+        """background=True для сетевых; read-only и disabled — False."""
+        reg = git_jobs.build_registry()
+        # Сетевые — фоновые.
+        for name in ['fetch', 'push', 'pull', 'push --force']:
+            self.assertTrue(reg[name].background, name)
+        # Read-only (кроме fetch) — синхронные.
+        for name in ['status', 'log', 'diff', 'branch', 'show', 'blame',
+                     'reflog', 'remote']:
+            self.assertFalse(reg[name].background, name)
+        # Disabled (шаг 12) — пока не фоновые.
+        for name in ['restore', 'checkout', 'stash', 'reset --hard',
+                     'clean -fd']:
+            self.assertFalse(reg[name].background, name)
+
 
 class IsAllowedTests(unittest.TestCase):
     """Проверки is_allowed."""
