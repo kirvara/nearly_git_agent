@@ -1,33 +1,45 @@
-﻿"""Мост фоновых заданий ядра в Tk: очередь, after-поллинг, спиннер.
+﻿# ui/console_ui/background.py
+
+"""Мост фоновых заданий ядра в Tk: очередь, after-поллинг, спиннер.
 
 Единственное место, где соединяются:
 - core.console.jobs.run_process (ядро, поток-читатель);
 - Tk (queue.Queue + root.after-поллинг);
 - ui.spinner (start_spinner / stop_spinner);
-- tkinter.messagebox (подтверждения для изменяющих команд).
+- ui.console_ui.dialogs (окна подтверждения для изменяющих/опасных
+  команд — свои Tk.Toplevel, без messagebox.askyesno).
 
 Контракт:
     run_job(gui, argv, cwd=..., title=..., on_done=None,
-            confirm=None, confirm_text=None) -> JobHandle | None
+            confirm=None, confirm_word=None,
+            confirm_title=None, confirm_message=None,
+            confirm_warning=None) -> JobHandle | None
 
-- argv       — список аргументов процесса.
-- cwd        — рабочая директория (по умолчанию gui.project_root).
-- title      — метка для спиннера и статус-бара.
-- on_done    — callable(rc), вызывается из UI-потока по завершении.
-- confirm    — str: если задан, сначала messagebox.askyesno с этим текстом.
-- confirm_text — необязательный заголовок messagebox.
+- argv           — список аргументов процесса.
+- cwd            — рабочая директория (по умолчанию gui.project_root).
+- title          — метка для спиннера и статус-бара.
+- on_done        — callable(rc), вызывается из UI-потока по завершении.
+- confirm        — str: если задан, окно ⚠ (confirm_changing) с
+                   кнопками «Выполнить»/«Отмена». Строка используется
+                   как заголовок, если не задан confirm_title.
+- confirm_word   — str: если задан, окно ⛔ (confirm_dangerous) с
+                   красной кнопкой-словом (FORCE/RESTORE/RESET) /
+                   «Отмена». Приоритетнее confirm, если заданы оба.
+- confirm_title  — заголовок окна подтверждения.
+- confirm_message — развёрнутый текст окна (обучающая сторона).
+- confirm_warning — красная строка-предупреждение (str или None).
 
-Возвращает JobHandle (или None, если confirm отклонён).
+Возвращает JobHandle (или None, если подтверждение отклонено).
 
 Вывод процесса идёт построчно в gui.console_output. UI не блокируется.
 """
 
 import queue
 import tkinter as tk
-from tkinter import messagebox
 
 from core.console import jobs
 from ui.spinner import start_spinner, stop_spinner
+from ui.console_ui import dialogs
 
 
 POLL_MS = 50
@@ -41,21 +53,56 @@ def _append(gui, text):
     gui.console_output.config(state=tk.DISABLED)
 
 
+def _ask_confirm(gui, title, confirm, confirm_word,
+                 confirm_title, confirm_message, confirm_warning):
+    """Показать нужное окно подтверждения. True — выполнять."""
+    if confirm_word is not None:
+        dlg_title = confirm_title or confirm or title
+        dlg_message = confirm_message or (
+            'Выполнить «{}»?\n\nДействие необратимо.'.format(title)
+        )
+        return dialogs.confirm_dangerous(
+            parent=gui.root,
+            title=dlg_title,
+            message=dlg_message,
+            word=confirm_word,
+            warning=confirm_warning,
+        )
+
+    if confirm is not None:
+        dlg_title = confirm_title or title
+        dlg_message = confirm_message or (
+            'Выполнить «{}»?'.format(title)
+        )
+        return dialogs.confirm_changing(
+            parent=gui.root,
+            title=dlg_title,
+            message=dlg_message,
+            warning=confirm_warning,
+        )
+
+    return True
+
+
 def run_job(gui, argv, cwd=None, title='Задание', on_done=None,
-            confirm=None, confirm_text=None):
+            confirm=None, confirm_word=None,
+            confirm_title=None, confirm_message=None,
+            confirm_warning=None):
     """Запустить argv в фоне, строчки — в консоль, спиннер в статус-бар.
 
-    Возвращает JobHandle или None (если confirm отклонён).
+    Возвращает JobHandle или None (если подтверждение отклонено).
     """
-    if confirm is not None:
-        ok = messagebox.askyesno(
-            title or 'Подтверждение',
-            confirm_text or confirm,
-            parent=gui.root,
-        )
-        if not ok:
-            _append(gui, 'Отменено пользователем.\n\n')
-            return None
+    if not _ask_confirm(
+        gui,
+        title=title,
+        confirm=confirm,
+        confirm_word=confirm_word,
+        confirm_title=confirm_title,
+        confirm_message=confirm_message,
+        confirm_warning=confirm_warning,
+    ):
+        _append(gui, 'Отменено пользователем.\n\n')
+        return None
 
     if cwd is None:
         cwd = getattr(gui, 'project_root', None)
