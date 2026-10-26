@@ -1,22 +1,27 @@
-﻿"""Git-команды для консоли: whitelist, уровни опасности, сборка argv.
+﻿# core/console/git_jobs.py
+
+"""Git-команды для консоли: whitelist, уровни опасности, сборка argv.
 
 Модуль не зависит от Tk. Классифицирует git-подкоманды по степени
 опасности и собирает argv для запуска (через core.console.jobs или
 напрямую через git_ops).
 
 Уровни опасности:
-    SAFE      — только чтение, без подтверждения (status, log, diff...).
+    SAFE      — только чтение, без подтверждения (status, log, diff, fetch).
     CHANGING  — меняет рабочую копию/удалённый репозиторий, нужно
-                подтверждение (push, pull, fetch, restore, checkout, stash).
-    DANGEROUS — необратимо/разрушительно, нужно ДВОЙНОЕ подтверждение
-                (push --force, reset --hard, clean -fd).
+                подтверждение (push, pull; restore/checkout/stash — шаг 12).
+    DANGEROUS — необратимо/разрушительно, нужно подтверждение со словом
+                (push --force; reset --hard/clean -fd — шаг 12).
 
 Реестр — единый источник правды для ui (помощь, подтверждения) и для
-будущих шагов (фоновый запуск push/pull через core.console.jobs).
+фонового запуска push/pull/fetch через core.console.jobs.
 
-ВАЖНО: до шага 11 изменяющие команды помечены enabled=False и НЕ
-исполняются — поведение консоли сохраняется (read-only + отказ для
-push и т.п.). Флаг enabled переключим, когда будет фоновый мост.
+Статус на шаг 11:
+- SAFE:    status, log, diff, branch, show, blame, reflog, remote, fetch.
+- CHANGING enabled=True:  push, pull.
+- CHANGING enabled=False: restore, checkout, stash (шаг 12).
+- DANGEROUS enabled=True:  push --force.
+- DANGEROUS enabled=False: reset --hard, clean -fd (шаг 12).
 """
 
 SAFE = 'safe'
@@ -28,7 +33,7 @@ class GitCommand:
     """Описание git-команды консоли: подкоманда, уровень, флаги."""
 
     def __init__(self, name, level, enabled, needs_confirm,
-                 needs_double_confirm, hint):
+                 needs_double_confirm, hint, confirm_word=None):
         """Создать описание git-команды."""
         self.name = name
         self.level = level
@@ -36,9 +41,10 @@ class GitCommand:
         self.needs_confirm = needs_confirm
         self.needs_double_confirm = needs_double_confirm
         self.hint = hint
+        self.confirm_word = confirm_word
 
 
-# Read-only подкоманды, разрешённые сейчас (перенесено 1:1 из agent.cmd_git).
+# Read-only подкоманды + fetch (сетевой, но не меняет рабочую копию).
 _READ_ONLY = {
     'status': 'что изменено в рабочей копии',
     'log': 'последние коммиты',
@@ -48,23 +54,36 @@ _READ_ONLY = {
     'blame': 'кто менял строки файла',
     'reflog': 'история перемещений HEAD',
     'remote': 'удалённые репозитории (только -v/--verbose)',
+    'fetch': 'забрать изменения без слияния',
 }
 
-# Изменяющие подкоманды — заготовки на шаг 11/12. Пока enabled=False.
+# Изменяющие подкоманды. На шаге 11 включены push/pull.
+# restore/checkout/stash остаются disabled до шага 12.
 _CHANGING_PLANS = {
     'push': 'отправить коммиты в удалённый репозиторий',
     'pull': 'забрать и слить изменения из удалённого',
-    'fetch': 'забрать изменения без слияния',
     'restore': 'отменить изменения в файлах (необратимо)',
     'checkout': 'переключить ветку/файлы',
     'stash': 'спрятать/вернуть изменения',
 }
 
-# Опасные варианты — требуют двойного подтверждения (на шаг 11/12).
+_CHANGING_ENABLED = {'push', 'pull'}
+
+# Опасные варианты. На шаге 11 включён push --force.
+# reset --hard / clean -fd остаются disabled до шага 12.
 _DANGEROUS_PLANS = {
     'push --force': 'принудительная отправка, перезапишет удалённую ветку',
     'reset --hard': 'сброс рабочей копии и индекса (потеря изменений)',
     'clean -fd': 'удалить неотслеживаемые файлы и папки',
+}
+
+_DANGEROUS_ENABLED = {'push --force'}
+
+# Слова для кнопок-подтверждений ⛔-команд.
+_CONFIRM_WORDS = {
+    'push --force': 'FORCE',
+    'reset --hard': 'RESET',
+    'clean -fd': 'CLEAN',
 }
 
 
@@ -86,7 +105,7 @@ def build_registry():
         registry[name] = GitCommand(
             name=name,
             level=CHANGING,
-            enabled=False,
+            enabled=(name in _CHANGING_ENABLED),
             needs_confirm=True,
             needs_double_confirm=False,
             hint=hint,
@@ -96,17 +115,22 @@ def build_registry():
         registry[name] = GitCommand(
             name=name,
             level=DANGEROUS,
-            enabled=False,
+            enabled=(name in _DANGEROUS_ENABLED),
             needs_confirm=True,
             needs_double_confirm=True,
             hint=hint,
+            confirm_word=_CONFIRM_WORDS.get(name),
         )
 
     return registry
 
 
 def is_allowed(subcmd, registry=None):
-    """Проверить, разрешена ли подкоманда (уровень SAFE, enabled=True)."""
+    """Проверить, включена ли подкоманда (enabled=True).
+
+    Используется build_argv для решения «выполнять/отказать».
+    Для help (read-only список) — list_allowed (SAFE only).
+    """
     if registry is None:
         registry = build_registry()
     entry = registry.get(subcmd.lower())
@@ -114,7 +138,10 @@ def is_allowed(subcmd, registry=None):
 
 
 def list_allowed(registry=None):
-    """Вернуть отсортированный список разрешённых (SAFE) подкоманд."""
+    """Вернуть отсортированный список read-only (SAFE) подкоманд.
+
+    Для help-строки `git <подкоманда>`: только SAFE+enabled.
+    """
     if registry is None:
         registry = build_registry()
     return sorted(
@@ -135,13 +162,38 @@ def validate_remote_args(args):
     return True, ''
 
 
+def classify(subcmd, rest_args, registry=None):
+    """Определить запись GitCommand для подкоманды и аргументов.
+
+    Особый случай: `push` + (--force | -f | --force-with-lease) →
+    возвращает запись `push --force` (⛔, confirm_word='FORCE').
+
+    Возвращает GitCommand или None (неизвестная подкоманда).
+    """
+    if registry is None:
+        registry = build_registry()
+
+    sub = subcmd.lower()
+
+    if sub == 'push':
+        force_flags = {'--force', '-f', '--force-with-lease'}
+        if any(a in force_flags for a in rest_args):
+            return registry.get('push --force')
+
+    return registry.get(sub)
+
+
 def build_argv(subcmd, rest_args, registry=None):
     """Собрать argv для `git <subcmd> <rest_args>`.
 
     Возвращает (ok: bool, argv_or_message).
-    - Если подкоманда не разрешена — (False, текст отказа).
-    - Если remote с недопустимыми аргументами — (False, текст отказа).
+    - Если подкоманда не разрешена (disabled/неизвестна) — (False, текст).
+    - Если remote с недопустимыми аргументами — (False, текст).
     - Иначе — (True, ['git', subcmd, ...rest]).
+
+    Для изменяющих/опасных проверку подтверждения выполняет вызывающий
+    код (ui.console_ui.execute) через classify() + background.run_job.
+    build_argv только собирает argv и валидирует whitelist.
     """
     if registry is None:
         registry = build_registry()
