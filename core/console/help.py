@@ -1,4 +1,6 @@
-﻿"""Формирование текста команды «помощь» из реестра команд.
+﻿# core/console/help.py
+
+"""Формирование текста команды «помощь» из реестра команд.
 
 Источник правды — core.console.commands (реестр) и core.console.git_jobs
 (список git-подкоманд). Рукописного текста здесь нет: любые изменения
@@ -20,7 +22,8 @@
     background — «(фоновый запуск)»
     ui_only    — «(в Консоли)»
     dynamic_git — «git <подкоманда>» с перечислением из git_jobs
-                  (разрешённые и будущие — отдельными строками с отступом)
+                  (разрешённые, с подтверждением, будущие — отдельными
+                  строками с отступом)
 """
 
 from core.console import commands as cmd_registry
@@ -54,14 +57,24 @@ def _git_dynamic_lines():
     """Строки с отступом для `git <подкоманда>`.
 
     Возвращает список строк (без базовой строки команды):
-        Разрешено: ...
-        Пока не поддерживается: ...
-        Опасные (пока не поддерживается): ...
+        Разрешено: ...                       (SAFE enabled)
+        С подтверждением: ...                (CHANGING enabled)
+        С подтверждением словом: ...         (DANGEROUS enabled)
+        Пока не поддерживается: ...          (CHANGING disabled)
+        Опасные (пока не поддерживается): ... (DANGEROUS disabled)
     Пустые группы опускаются.
     """
     allowed = git_jobs.list_allowed()
     registry = git_jobs.build_registry()
 
+    enabled_changing = sorted(
+        name for name, e in registry.items()
+        if e.level == git_jobs.CHANGING and e.enabled
+    )
+    enabled_dangerous = sorted(
+        name for name, e in registry.items()
+        if e.level == git_jobs.DANGEROUS and e.enabled
+    )
     future_changing = sorted(
         name for name, e in registry.items()
         if e.level == git_jobs.CHANGING and not e.enabled
@@ -74,6 +87,16 @@ def _git_dynamic_lines():
     lines = []
     if allowed:
         lines.append('    Разрешено: {}'.format(', '.join(allowed)))
+    if enabled_changing:
+        lines.append(
+            '    С подтверждением: {}'.format(', '.join(enabled_changing))
+        )
+    if enabled_dangerous:
+        lines.append(
+            '    С подтверждением словом: {}'.format(
+                ', '.join(enabled_dangerous)
+            )
+        )
     if future_changing:
         lines.append(
             '    Пока не поддерживается: {}'.format(', '.join(future_changing))

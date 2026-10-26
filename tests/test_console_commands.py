@@ -1,4 +1,6 @@
-﻿"""Тесты реестра команд консоли (core/console/commands.py)."""
+﻿# tests/test_console_commands.py
+
+"""Тесты реестра команд консоли (core/console/commands.py)."""
 
 import unittest
 
@@ -181,14 +183,56 @@ class BuildHelpTextTests(unittest.TestCase):
         for name in git_jobs.list_allowed():
             self.assertIn(name, self.text, name)
 
-    def test_git_dynamic_hint_mentions_push(self):
-        """Строка `git` упоминает push (пока не поддерживается)."""
-        self.assertIn('push', self.text)
-        self.assertIn('пока не поддерживается', self.text)
+    def test_git_dynamic_hint_mentions_fetch(self):
+        """`fetch` — в «Разрешено» (SAFE + enabled)."""
+        self.assertIn('Разрешено:', self.text)
+        self.assertIn('fetch', self.text)
+
+    def test_git_dynamic_hint_shows_enabled_changing(self):
+        """`push`/`pull` — в «С подтверждением», `push --force` — «словом»."""
+        self.assertIn('С подтверждением:', self.text)
+        lines = [
+            ln for ln in self.text.splitlines()
+            if ln.strip().startswith('С подтверждением:')
+        ]
+        self.assertTrue(lines)
+        joined = '\n'.join(lines)
+        self.assertIn('push', joined)
+        self.assertIn('pull', joined)
+
+    def test_git_dynamic_hint_shows_enabled_dangerous(self):
+        """`push --force` — в «С подтверждением словом»."""
+        lines = [
+            ln for ln in self.text.splitlines()
+            if 'С подтверждением словом' in ln
+        ]
+        self.assertTrue(lines, 'нет строки «С подтверждением словом»')
+        self.assertIn('push --force', lines[0])
+
+    def test_git_dynamic_hint_mentions_future(self):
+        """`checkout`/`restore`/`stash` — «Пока не поддерживается»."""
+        lines = [
+            ln for ln in self.text.splitlines()
+            if ln.strip().startswith('Пока не поддерживается:')
+        ]
+        self.assertTrue(lines)
+        joined = '\n'.join(lines)
+        for name in ['checkout', 'restore', 'stash']:
+            self.assertIn(name, joined)
+
+    def test_git_dynamic_hint_mentions_future_dangerous(self):
+        """`reset --hard`/`clean -fd` — «Опасные (пока не поддерживается)»."""
+        lines = [
+            ln for ln in self.text.splitlines()
+            if 'Опасные (пока не поддерживается)' in ln
+        ]
+        self.assertTrue(lines)
+        joined = '\n'.join(lines)
+        self.assertIn('reset --hard', joined)
+        self.assertIn('clean -fd', joined)
 
     def test_background_mark(self):
         """`тесты` помечен «(фоновый запуск)»."""
-        # Ищем строку с «тесты» и проверяем пометку.
         lines = [ln for ln in self.text.splitlines() if 'тесты' in ln]
         self.assertTrue(any('фоновый запуск' in ln for ln in lines))
 
