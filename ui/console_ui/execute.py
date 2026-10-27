@@ -8,8 +8,8 @@
   read-only (status/log/diff/...) — синхронно, как раньше в agent.cmd_git;
   background=True (fetch/push/pull/push --force) — фоново через
   background.run_job, с подтверждением (⚠/⛔) или без (fetch);
-  needs_confirm=True, background=False (restore, checkout) — через
-  background.run_job синхронно (с диалогом, без спиннера);
+  needs_confirm=True, background=False (restore, checkout, stash) —
+  через background.run_job синхронно (с диалогом, без спиннера);
 - тесты — фоновый запуск через ui.console_ui.background.run_job;
 - очистить — clipboard.clear_output;
 - остальное — gui.agent.execute (команды агента).
@@ -47,6 +47,11 @@ _GIT_CONFIRM_MESSAGES = {
     'checkout': (
         'Произойдёт переключение ветки или восстановление файлов.\n\n'
         'Убедитесь, что вы переключаетесь на нужную ветку.'
+    ),
+    'stash': (
+        'Текущие незакоммиченные изменения будут спрятаны в стэш.\n\n'
+        'Рабочая копия станет чистой. Вернуть изменения можно '
+        'командой `git stash pop`.'
     ),
     'restore': (
         'Изменения в указанных файлах будут отменены.\n\n'
@@ -118,7 +123,7 @@ def _run_git_readonly(gui, git_args):
 def _run_git_background(gui, cmd, git_args):
     """Фоновый git (fetch/push/pull/push --force) с подтверждением.
 
-    Также используется для restore и checkout (background=False,
+    Также используется для restore, checkout и stash (background=False,
     но needs_confirm=True): диалог ⚠/⛔, затем синхронный запуск
     через jobs.run_process.
     """
@@ -183,7 +188,7 @@ def _run_git(gui, argument):
         return
 
     # Любая команда с подтверждением (⚠/⛔) идёт через run_job —
-    # даже если синхронная (restore, checkout). Без подтверждения
+    # даже если синхронная (restore, checkout, stash). Без подтверждения
     # не выполняется.
     if cmd is not None and (cmd.background or cmd.needs_confirm):
         _run_git_background(gui, cmd, argv_or_msg)

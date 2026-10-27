@@ -189,7 +189,7 @@ class BuildHelpTextTests(unittest.TestCase):
         self.assertIn('fetch', self.text)
 
     def test_git_dynamic_hint_shows_enabled_changing(self):
-        """`push`/`pull`/`checkout` — в «С подтверждением»."""
+        """`push`/`pull`/`checkout`/`stash` — в «С подтверждением»."""
         self.assertIn('С подтверждением:', self.text)
         lines = [
             ln for ln in self.text.splitlines()
@@ -200,6 +200,7 @@ class BuildHelpTextTests(unittest.TestCase):
         self.assertIn('push', joined)
         self.assertIn('pull', joined)
         self.assertIn('checkout', joined)
+        self.assertIn('stash', joined)
 
     def test_git_dynamic_hint_shows_enabled_dangerous(self):
         """`push --force` — в «С подтверждением словом»."""
@@ -220,15 +221,13 @@ class BuildHelpTextTests(unittest.TestCase):
         joined = '\n'.join(lines)
         self.assertIn('restore', joined)
 
-    def test_git_dynamic_hint_mentions_future(self):
-        """`stash` — «Пока не поддерживается»."""
+    def test_git_dynamic_hint_no_future_changing(self):
+        """«Пока не поддерживается» отсутствует — все изменяющие включены."""
         lines = [
             ln for ln in self.text.splitlines()
             if ln.strip().startswith('Пока не поддерживается:')
         ]
-        self.assertTrue(lines)
-        joined = '\n'.join(lines)
-        self.assertIn('stash', joined)
+        self.assertFalse(lines, 'строка «Пока не поддерживается» должна исчезнуть')
 
     def test_git_dynamic_hint_mentions_future_dangerous(self):
         """`reset --hard`/`clean -fd` — «Опасные (пока не поддерживается)»."""

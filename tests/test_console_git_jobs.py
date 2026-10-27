@@ -10,18 +10,19 @@ READ_ONLY_EXPECTED = [
     'status',
 ]
 
-# Изменяющие, включённые на шагах 11 (push/pull) и 12.3 (checkout).
-CHANGING_ENABLED = ['checkout', 'pull', 'push']
+# Изменяющие, включённые на шагах 11 (push/pull), 12.3 (checkout)
+# и 12.4 (stash).
+CHANGING_ENABLED = ['checkout', 'pull', 'push', 'stash']
 
-# Изменяющие, пока выключенные (шаг 12).
-CHANGING_DISABLED = ['stash']
+# Изменяющие, пока выключенные (шаг 12) — все включены.
+CHANGING_DISABLED = []
 
 CHANGING_EXPECTED = sorted(CHANGING_ENABLED + CHANGING_DISABLED)
 
 # Опасные, включённые на шагах 11 (push --force) и 12.2 (restore).
 DANGEROUS_ENABLED = ['push --force', 'restore']
 
-# Опасные, пока выключенные (шаг 12).
+# Опасные, пока выключенные (бэклог).
 DANGEROUS_DISABLED = ['clean -fd', 'reset --hard']
 
 DANGEROUS_EXPECTED = sorted(DANGEROUS_ENABLED + DANGEROUS_DISABLED)
@@ -43,7 +44,7 @@ class BuildRegistryTests(unittest.TestCase):
             self.assertTrue(entry.hint)
 
     def test_changing_enabled(self):
-        """push/pull/checkout: CHANGING, enabled, needs_confirm."""
+        """push/pull/checkout/stash: CHANGING, enabled, needs_confirm."""
         reg = git_jobs.build_registry()
         for name in CHANGING_ENABLED:
             self.assertIn(name, reg)
@@ -55,7 +56,7 @@ class BuildRegistryTests(unittest.TestCase):
             self.assertIsNone(entry.confirm_word)
 
     def test_changing_disabled(self):
-        """stash: CHANGING, disabled (шаг 12)."""
+        """Все изменяющие включены (шаг 12.4)."""
         reg = git_jobs.build_registry()
         for name in CHANGING_DISABLED:
             self.assertIn(name, reg)
@@ -79,7 +80,7 @@ class BuildRegistryTests(unittest.TestCase):
             self.assertEqual(entry.confirm_word, expected_words[name])
 
     def test_dangerous_disabled(self):
-        """reset --hard / clean -fd: DANGEROUS, disabled (шаг 12)."""
+        """reset --hard / clean -fd: DANGEROUS, disabled (бэклог)."""
         reg = git_jobs.build_registry()
         for name in DANGEROUS_DISABLED:
             self.assertIn(name, reg)
@@ -91,7 +92,7 @@ class BuildRegistryTests(unittest.TestCase):
             self.assertTrue(entry.confirm_word)
 
     def test_background_flags(self):
-        """background=True для сетевых; read-only, restore, checkout — False."""
+        """background=True для сетевых; read-only, restore, checkout, stash — False."""
         reg = git_jobs.build_registry()
         # Сетевые — фоновые.
         for name in ['fetch', 'push', 'pull', 'push --force']:
@@ -100,11 +101,12 @@ class BuildRegistryTests(unittest.TestCase):
         for name in ['status', 'log', 'diff', 'branch', 'show', 'blame',
                      'reflog', 'remote']:
             self.assertFalse(reg[name].background, name)
-        # restore и checkout — синхронные (локальные, быстрые).
+        # restore, checkout, stash — синхронные (локальные, быстрые).
         self.assertFalse(reg['restore'].background)
         self.assertFalse(reg['checkout'].background)
-        # Disabled (шаг 12) — пока не фоновые.
-        for name in ['stash', 'reset --hard', 'clean -fd']:
+        self.assertFalse(reg['stash'].background)
+        # Disabled (бэклог) — пока не фоновые.
+        for name in ['reset --hard', 'clean -fd']:
             self.assertFalse(reg[name].background, name)
 
 
@@ -117,12 +119,12 @@ class IsAllowedTests(unittest.TestCase):
             self.assertTrue(git_jobs.is_allowed(name), name)
 
     def test_changing_enabled_allowed(self):
-        """push/pull/checkout разрешены."""
+        """push/pull/checkout/stash разрешены."""
         for name in CHANGING_ENABLED:
             self.assertTrue(git_jobs.is_allowed(name), name)
 
     def test_changing_disabled_not_allowed(self):
-        """stash не разрешён (шаг 12)."""
+        """Все изменяющие включены (шаг 12.4)."""
         for name in CHANGING_DISABLED:
             self.assertFalse(git_jobs.is_allowed(name), name)
 
@@ -132,7 +134,7 @@ class IsAllowedTests(unittest.TestCase):
         self.assertTrue(git_jobs.is_allowed('restore'))
 
     def test_dangerous_disabled_not_allowed(self):
-        """reset --hard / clean -fd не разрешены (шаг 12)."""
+        """reset --hard / clean -fd не разрешены (бэклог)."""
         self.assertFalse(git_jobs.is_allowed('reset --hard'))
         self.assertFalse(git_jobs.is_allowed('clean -fd'))
 
@@ -147,6 +149,7 @@ class IsAllowedTests(unittest.TestCase):
         self.assertTrue(git_jobs.is_allowed('Log'))
         self.assertTrue(git_jobs.is_allowed('PUSH'))
         self.assertTrue(git_jobs.is_allowed('CHECKOUT'))
+        self.assertTrue(git_jobs.is_allowed('STASH'))
 
 
 class ListAllowedTests(unittest.TestCase):
@@ -157,13 +160,14 @@ class ListAllowedTests(unittest.TestCase):
         self.assertEqual(git_jobs.list_allowed(), READ_ONLY_EXPECTED)
 
     def test_excludes_changing_and_dangerous(self):
-        """list_allowed — только SAFE, без push/pull/force/restore/checkout."""
+        """list_allowed — только SAFE, без push/pull/force/restore/checkout/stash."""
         allowed = git_jobs.list_allowed()
         self.assertNotIn('push', allowed)
         self.assertNotIn('pull', allowed)
         self.assertNotIn('restore', allowed)
         self.assertNotIn('push --force', allowed)
         self.assertNotIn('checkout', allowed)
+        self.assertNotIn('stash', allowed)
 
 
 class ValidateRemoteArgsTests(unittest.TestCase):
@@ -261,6 +265,14 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(cmd.level, git_jobs.CHANGING)
         self.assertIsNone(cmd.confirm_word)
 
+    def test_stash(self):
+        """`stash` -> запись stash (⚠)."""
+        cmd = git_jobs.classify('stash', [])
+        self.assertIsNotNone(cmd)
+        self.assertEqual(cmd.name, 'stash')
+        self.assertEqual(cmd.level, git_jobs.CHANGING)
+        self.assertIsNone(cmd.confirm_word)
+
     def test_unknown(self):
         """`merge` -> None."""
         self.assertIsNone(git_jobs.classify('merge', []))
@@ -341,8 +353,20 @@ class BuildArgvTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(argv, ['git', 'checkout', 'main'])
 
+    def test_stash_enabled(self):
+        """`git stash` разрешён (шаг 12.4, ⚠)."""
+        ok, argv = git_jobs.build_argv('stash', [])
+        self.assertTrue(ok)
+        self.assertEqual(argv, ['git', 'stash'])
+
+    def test_stash_pop(self):
+        """`git stash pop` -> [git, stash, pop]."""
+        ok, argv = git_jobs.build_argv('stash', ['pop'])
+        self.assertTrue(ok)
+        self.assertEqual(argv, ['git', 'stash', 'pop'])
+
     def test_reset_hard_rejected(self):
-        """`git reset --hard` пока запрещён (шаг 12)."""
+        """`git reset --hard` пока запрещён (бэклог)."""
         ok, msg = git_jobs.build_argv('reset', ['--hard'])
         self.assertFalse(ok)
         self.assertIn('reset', msg)
