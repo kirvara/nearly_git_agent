@@ -87,7 +87,7 @@ class EditableController:
         """Применить форматирование к выделенному тексту."""
         text_widget = self._panel.text
 
-        # --- ДОБАВЛЕНО: Определяем .md это или .txt/.im ---
+        # Определяем .md это или .txt/.im
         full_path = self._panel.get_full_path() or ''
         is_markdown = full_path.lower().endswith('.md')
 
@@ -95,7 +95,6 @@ class EditableController:
         if not is_markdown:
             self._apply_visual_format(fmt_type)
             return
-        # --- КОНЕЦ ДОБАВЛЕННОГО ---
 
         # Если нет выделения — сообщаем и выходим.
         try:
@@ -480,7 +479,6 @@ class EditableController:
         
         self._toolbar.set_format_enabled(has_file and not is_readonly)
 
-    # --- ДОБАВЛЕНО: Метод для визуального форматирования ---
     def _apply_visual_format(self, fmt_type):
         """Наложить визуальный Tkinter-тег на выделенный текст (.txt/.im)."""
         text_widget = self._panel.text
@@ -515,6 +513,6 @@ class EditableController:
             text_widget.focus_set()
             self._panel._notify_modified()
             self._status.show_text('Форматирование применено')
+            self._panel.mark_visual_changed() # <--- ДОБАВЛЕНО: Активирует кнопку "Сохранить"
         except tk.TclError:
             self._status.show_text('Редактор в режиме "Только чтение"')
-    # --- КОНЕЦ ДОБАВЛЕННОГО ---

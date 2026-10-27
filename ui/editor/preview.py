@@ -3,9 +3,10 @@
 
 import os
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, filedialog, messagebox
 
 from core.editor_io import write_text
+from core.rtf_saver import Span, Paragraph, save_rtf
 from ui.editor.coding import decode_bytes
 from ui.editor.highlight import highlight_python, COLORS
 from ui.editor.markdown_parser import (
@@ -22,6 +23,9 @@ from core.vault import split_front_matter, merge_front_matter
 PREVIEW_MAX_BYTES = 1024 * 1024      # 1 МБ
 PREVIEW_MAX_LINES = 10_000
 HIGHLIGHT_MAX_CHARS = 100_000        # Не подсвечивать слишком большие файлы
+
+# --- ДОБАВЛЕНО: Наши визуальные теги ---
+VISUAL_TAGS = ('fmt_bold', 'fmt_italic', 'fmt_h1', 'fmt_h2', 'fmt_h3', 'fmt_h4')
 
 
 # ---------------------------------------------------------------------------
@@ -47,6 +51,9 @@ class PreviewPanel:
         
         # Флаг изменений в YAML (выставляется формой)
         self._form_dirty = False
+
+        # --- ДОБАВЛЕНО: Флаг визуальных изменений ---
+        self._visual_dirty = False
 
         # --- Внешний Frame ---
         self.frame = tk.Frame(parent, bg='#2c3e50')
@@ -97,16 +104,18 @@ class PreviewPanel:
         self.text.tag_config(TAG_CODE, font=('Courier New', 10), background='#34495e')
         self.text.tag_config(TAG_LIST, foreground='#3498db')
 
-        # --- ДОБАВЛЕНО: Теги для визуального форматирования .txt/.im ---
-        # Префикс fmt_, чтобы не пересекаться с Markdown-тегами выше.
+        # --- Теги для визуального форматирования .txt/.im ---
         self.text.tag_config('fmt_bold', font=('Consolas', 10, 'bold'))
         self.text.tag_config('fmt_italic', font=('Consolas', 10, 'italic'))
         self.text.tag_config('fmt_h1', font=('Consolas', 18, 'bold'))
         self.text.tag_config('fmt_h2', font=('Consolas', 16, 'bold'))
         self.text.tag_config('fmt_h3', font=('Consolas', 14, 'bold'))
         self.text.tag_config('fmt_h4', font=('Consolas', 12, 'bold'))
-        # --- КОНЕЦ ДОБАВЛЕННОГО ---
 
+        # --- ДОБАВЛЕНО: Отслеживание изменений тегов ---
+        # Tkinter позволяет привязаться к событию изменения тегов
+        self.text.bind('<<Modified>>', self._on_text_modified)
+        
         # Поиск должен перекрывать подсветку.
         self.text.tag_raise('find_current')
         self.text.tag_raise('find_all')
@@ -160,6 +169,12 @@ class PreviewPanel:
             self._form_dirty = True
             self._notify_modified()
 
+    # --- ДОБАВЛЕНО: Метод для отметки изменения тегов ---
+    def mark_visual_changed(self):
+        """Вызывается из editable.py после наложения тегов."""
+        self._visual_dirty = True
+        self._notify_modified()
+
     # ------------------------------------------------------------------
     # Публичный интерфейс: содержимое
     # ------------------------------------------------------------------
@@ -172,6 +187,7 @@ class PreviewPanel:
         self._encoding = 'utf-8'
         self._yaml_meta = {}
         self._form_dirty = False
+        self._visual_dirty = False # Сброс
         self._apply_readonly()
 
     def set_text(self, text, tag=None):
@@ -185,6 +201,7 @@ class PreviewPanel:
         self._rel_path = ''
         self._yaml_meta = {}
         self._form_dirty = False
+        self._visual_dirty = False # Сброс
         self._apply_readonly()
 
     def get_content(self):
@@ -252,6 +269,7 @@ class PreviewPanel:
         self._rel_path = rel_path
         self._encoding = encoding or 'utf-8'
         self._form_dirty = False
+        self._visual_dirty = False # Сброс
 
         # Подсветка синтаксиса / Markdown
         self._apply_syntax_highlight()
@@ -276,7 +294,8 @@ class PreviewPanel:
             return False
         current = self._extract_body()
         text_changed = (current != self._original_text)
-        return text_changed or self._form_dirty
+        # --- ДОБАВЛЕНО: Учитываем визуальные изменения ---
+        return text_changed or self._form_dirty or self._visual_dirty
 
     def can_undo(self):
         return self.is_modified()
@@ -295,6 +314,7 @@ class PreviewPanel:
         self.text.insert(tk.END, self._original_text)
         self._reset_undo()
         self._form_dirty = False
+        self._visual_dirty = False
         if self._editable:
             self._apply_editable()
         else:
@@ -309,6 +329,28 @@ class PreviewPanel:
         if not self._full_path:
             return False, 'Файл не открыт'
 
+        # --- ДОБАВЛЕНО: Проверяем наличие визуальных тегов ---
+        if self.has_visual_formatting():
+            ans = messagebox.askyesno(
+                'Обнаружено форматирование',
+                'В тексте есть форматирование (жирный, заголовки).\n\n'
+                'Сохранить его в формате RTF?',
+                parent=self._root
+            )
+            if ans:
+                ok, err = self._save_as_rtf()
+                if not ok and err != 'Сохранение отменено':
+                    return False, err
+                if ok:
+                    # Сбрасываем флаги, так как сохранили
+                    self._visual_dirty = False 
+                    self._original_text = self._extract_body()
+                    self._reset_undo()
+                    self._form_dirty = False
+                    self._notify_modified()
+                return True, None
+            
+        # Если форматирования нет или пользователь отказался — сохраняем как обычно
         text = self._extract_body()
 
         if self._yaml_meta:
@@ -323,6 +365,7 @@ class PreviewPanel:
         self._original_text = text
         self._reset_undo()
         self._form_dirty = False
+        self._visual_dirty = False # Сброс
         self._notify_modified()
         return True, None
 
@@ -334,6 +377,7 @@ class PreviewPanel:
         self._encoding = 'utf-8'
         self._yaml_meta = {}
         self._form_dirty = False
+        self._visual_dirty = False # Сброс
         self._editable = False
         self._apply_readonly()
         self._notify_modified()
@@ -376,6 +420,12 @@ class PreviewPanel:
             return
         self._notify_modified()
         self._apply_syntax_highlight()
+        
+    # --- ДОБАВЛЕНО: Событие изменения модификации виджета ---
+    def _on_text_modified(self, event=None):
+        if self.text.edit_modified():
+            self._notify_modified()
+            self.text.edit_modified(False)
 
     def _notify_modified(self):
         if self._on_modified_change:
@@ -423,3 +473,95 @@ class PreviewPanel:
         # Поиск должен оставаться поверх
         self.text.tag_raise('find_current')
         self.text.tag_raise('find_all')
+
+    # ------------------------------------------------------------------
+    # Внутреннее: RTF
+    # ------------------------------------------------------------------
+
+    def has_visual_formatting(self):
+        """Проверить, есть ли в тексте визуальные теги."""
+        for tag in VISUAL_TAGS:
+            ranges = self.text.tag_ranges(tag)
+            if ranges:
+                return True
+        return False
+
+    def _save_as_rtf(self):
+        """Собрать теги, запросить путь и сохранить в RTF."""
+        initial_file = os.path.basename(self._full_path)
+        if initial_file.endswith('.txt') or initial_file.endswith('.im'):
+            initial_file = initial_file.rsplit('.', 1)[0] + '.rtf'
+            
+        save_path = filedialog.asksaveasfilename(
+            parent=self._root,
+            title='Сохранить как RTF',
+            initialfile=initial_file,
+            defaultextension='.rtf',
+            filetypes=[('Rich Text Format', '*.rtf'), ('All files', '*.*')]
+        )
+        if not save_path:
+            return False, 'Сохранение отменено'
+
+        paragraphs = []
+        body_text = self.text.get('3.0', tk.END)
+        if not body_text:
+            return False, 'Нет текста для сохранения'
+
+        lines = body_text.split('\n')
+        
+        for line_idx, line_text in enumerate(lines):
+            if not line_text:
+                paragraphs.append(Paragraph(spans=(Span(text=''),)))
+                continue
+            
+            line_num = line_idx + 3
+            spans = []
+            current_text = ""
+            current_styles = None
+            
+            for col_idx in range(len(line_text) + 1):
+                idx = f"{line_num}.{col_idx}"
+                
+                if col_idx < len(line_text):
+                    tags = self.text.tag_names(idx)
+                    is_bold = 'fmt_bold' in tags
+                    is_italic = 'fmt_italic' in tags
+                    is_underline = False
+                    
+                    heading = 0
+                    if 'fmt_h1' in tags: heading = 1
+                    elif 'fmt_h2' in tags: heading = 2
+                    elif 'fmt_h3' in tags: heading = 3
+                    elif 'fmt_h4' in tags: heading = 4
+                    
+                    style = (is_bold, is_italic, is_underline, heading)
+                    char = line_text[col_idx]
+                else:
+                    style = None
+                    char = None
+                
+                if style != current_styles or char is None:
+                    if current_text and current_styles is not None:
+                        spans.append(Span(
+                            text=current_text,
+                            bold=current_styles[0],
+                            italic=current_styles[1],
+                            underline=current_styles[2],
+                            heading=current_styles[3]
+                        ))
+                    current_styles = style
+                    current_text = char if char is not None else ""
+                else:
+                    current_text += char
+            
+            if spans:
+                paragraphs.append(Paragraph(spans=tuple(spans)))
+            else:
+                paragraphs.append(Paragraph(spans=(Span(text=''),)))
+
+        try:
+            save_rtf(save_path, paragraphs)
+            messagebox.showinfo('Готово', f'Файл успешно сохранён:\n{save_path}', parent=self._root)
+            return True, None
+        except Exception as e:
+            return False, f'Ошибка при сохранении RTF: {e}'
