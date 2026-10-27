@@ -8,6 +8,8 @@
   read-only (status/log/diff/...) — синхронно, как раньше в agent.cmd_git;
   background=True (fetch/push/pull/push --force) — фоново через
   background.run_job, с подтверждением (⚠/⛔) или без (fetch);
+  needs_confirm=True, background=False (restore) — через
+  background.run_job синхронно (с диалогом, без спиннера);
 - тесты — фоновый запуск через ui.console_ui.background.run_job;
 - очистить — clipboard.clear_output;
 - остальное — gui.agent.execute (команды агента).
@@ -42,6 +44,11 @@ _GIT_CONFIRM_MESSAGES = {
         'Будут забраны и слиты изменения из удалённого репозитория.\n\n'
         'Возможны merge-конфликты — их придётся разрешать вручную.'
     ),
+    'restore': (
+        'Изменения в указанных файлах будут отменены.\n\n'
+        'Несохранённые правки исчезнут. Отменить это нельзя — '
+        'только переписать файлы заново или вернуть из резервной копии.'
+    ),
     'push --force': (
         'Принудительная отправка перезапишет удалённую ветку.\n\n'
         'Другие пользователи потеряют свои коммиты.'
@@ -49,6 +56,10 @@ _GIT_CONFIRM_MESSAGES = {
 }
 
 _GIT_CONFIRM_WARNINGS = {
+    'restore': (
+        'ВНИМАНИЕ: необратимая отмена изменений в файлах. '
+        'Отменить нельзя.'
+    ),
     'push --force': (
         'ВНИМАНИЕ: перезапись удалённой ветки. '
         'Отменить нельзя без reflog.'
@@ -101,7 +112,11 @@ def _run_git_readonly(gui, git_args):
 
 
 def _run_git_background(gui, cmd, git_args):
-    """Фоновый git (fetch/push/pull/push --force) с подтверждением."""
+    """Фоновый git (fetch/push/pull/push --force) с подтверждением.
+
+    Также используется для restore (background=False, но needs_confirm=True):
+    диалог ⛔ RESTORE, затем синхронный запуск через jobs.run_process.
+    """
     title = 'git {}'.format(cmd.name)
 
     confirm = None
@@ -143,11 +158,14 @@ def _run_git(gui, argument):
         _append(gui, argv_or_msg + '\n\n')
         return
 
-    if cmd is not None and cmd.background:
+    # Любая команда с подтверждением (⚠/⛔) идёт через run_job —
+    # даже если синхронная (restore). Без подтверждения не выполняется.
+    if cmd is not None and (cmd.background or cmd.needs_confirm):
         _run_git_background(gui, cmd, argv_or_msg)
         return
 
-    # read-only (и всё прочее enabled, не помеченное background) — синхронно.
+    # Сюда попадают только read-only (needs_confirm=False, background=False)
+    # и неизвестные подкоманды (cmd is None) — их отсекает build_argv.
     git_args = argv_or_msg[1:]
     _run_git_readonly(gui, git_args)
 

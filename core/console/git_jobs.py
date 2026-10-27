@@ -9,22 +9,23 @@
 Уровни опасности:
     SAFE      — только чтение, без подтверждения (status, log, diff, fetch).
     CHANGING  — меняет рабочую копию/удалённый репозиторий, нужно
-                подтверждение (push, pull; restore/checkout/stash — шаг 12).
+                подтверждение (push, pull; checkout/stash — шаг 12).
     DANGEROUS — необратимо/разрушительно, нужно подтверждение со словом
-                (push --force; reset --hard/clean -fd — шаг 12).
+                (push --force, restore; reset --hard/clean -fd — шаг 12).
 
 Поле background=True — команда выполняется фоново через
 ui.console_ui.background.run_job (сетевые операции: fetch, push, pull,
-push --force). Read-only (status, log, diff, ...) — синхронно.
+push --force). Read-only (status, log, diff, ...) и локальные быстрые
+изменяющие (restore) — синхронно.
 
 Реестр — единый источник правды для ui (помощь, подтверждения) и для
 фонового запуска push/pull/fetch через core.console.jobs.
 
-Статус на шаг 11:
+Статус на шаг 12.2:
 - SAFE:    status, log, diff, branch, show, blame, reflog, remote, fetch.
 - CHANGING enabled=True:  push, pull.
-- CHANGING enabled=False: restore, checkout, stash (шаг 12).
-- DANGEROUS enabled=True:  push --force.
+- CHANGING enabled=False: checkout, stash (шаг 12).
+- DANGEROUS enabled=True:  push --force, restore.
 - DANGEROUS enabled=False: reset --hard, clean -fd (шаг 12).
 """
 
@@ -67,11 +68,10 @@ _READ_ONLY = {
 _READ_ONLY_BACKGROUND = {'fetch'}
 
 # Изменяющие подкоманды. На шаге 11 включены push/pull.
-# restore/checkout/stash остаются disabled до шага 12.
+# checkout/stash остаются disabled до шага 12.
 _CHANGING_PLANS = {
     'push': 'отправить коммиты в удалённый репозиторий',
     'pull': 'забрать и слить изменения из удалённого',
-    'restore': 'отменить изменения в файлах (необратимо)',
     'checkout': 'переключить ветку/файлы',
     'stash': 'спрятать/вернуть изменения',
 }
@@ -79,20 +79,22 @@ _CHANGING_PLANS = {
 _CHANGING_ENABLED = {'push', 'pull'}
 _CHANGING_BACKGROUND = {'push', 'pull'}
 
-# Опасные варианты. На шаге 11 включён push --force.
+# Опасные варианты. На шаге 12.2 включён restore.
 # reset --hard / clean -fd остаются disabled до шага 12.
 _DANGEROUS_PLANS = {
     'push --force': 'принудительная отправка, перезапишет удалённую ветку',
+    'restore': 'отменить изменения в файлах (необратимо)',
     'reset --hard': 'сброс рабочей копии и индекса (потеря изменений)',
     'clean -fd': 'удалить неотслеживаемые файлы и папки',
 }
 
-_DANGEROUS_ENABLED = {'push --force'}
+_DANGEROUS_ENABLED = {'push --force', 'restore'}
 _DANGEROUS_BACKGROUND = {'push --force'}
 
 # Слова для кнопок-подтверждений ⛔-команд.
 _CONFIRM_WORDS = {
     'push --force': 'FORCE',
+    'restore': 'RESTORE',
     'reset --hard': 'RESET',
     'clean -fd': 'CLEAN',
 }

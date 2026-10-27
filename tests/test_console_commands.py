@@ -209,15 +209,25 @@ class BuildHelpTextTests(unittest.TestCase):
         self.assertTrue(lines, 'нет строки «С подтверждением словом»')
         self.assertIn('push --force', lines[0])
 
+    def test_git_dynamic_hint_shows_restore(self):
+        """`restore` — в «С подтверждением словом» (шаг 12.2)."""
+        lines = [
+            ln for ln in self.text.splitlines()
+            if 'С подтверждением словом' in ln
+        ]
+        self.assertTrue(lines, 'нет строки «С подтверждением словом»')
+        joined = '\n'.join(lines)
+        self.assertIn('restore', joined)
+
     def test_git_dynamic_hint_mentions_future(self):
-        """`checkout`/`restore`/`stash` — «Пока не поддерживается»."""
+        """`checkout`/`stash` — «Пока не поддерживается»."""
         lines = [
             ln for ln in self.text.splitlines()
             if ln.strip().startswith('Пока не поддерживается:')
         ]
         self.assertTrue(lines)
         joined = '\n'.join(lines)
-        for name in ['checkout', 'restore', 'stash']:
+        for name in ['checkout', 'stash']:
             self.assertIn(name, joined)
 
     def test_git_dynamic_hint_mentions_future_dangerous(self):
