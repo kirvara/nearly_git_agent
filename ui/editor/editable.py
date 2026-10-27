@@ -30,12 +30,6 @@ class EditableController:
         self._toolbar.btn_close.config(command=self.exit)
         self._toolbar.btn_check_syntax.config(command=self.check_syntax)
 
-        # Привязка кнопок поиска и перехода (они уже настроены в тулбаре через лямбды,
-        # но для надежности можно переопределить здесь, если нужно)
-        # self._toolbar.btn_search_next.config(command=self.search_next)
-        # self._toolbar.btn_search_prev.config(command=self.search_prev)
-        # self._toolbar.btn_go_to_line.config(command=self.go_to_line)
-
         self._panel.set_on_modified_change(self._on_modified_change)
 
         # Отслеживание позиции курсора (Стр. N стлб. M)
@@ -65,7 +59,7 @@ class EditableController:
 
         self._update_position()
         self._update_buttons()
-        self._update_format_buttons() # <--- ДОБАВЛЕНО
+        self._update_format_buttons()
 
     def apply_form_data(self, title: str, category: str):
         """Обновить метаданные файла из формы (без сохранения на диск)."""
@@ -88,10 +82,20 @@ class EditableController:
             self._panel._notify_modified()
             self._status.show_text('Форма применена (не сохранено)')
 
-    # --- НОВЫЙ МЕТОД: Форматирование ---
+    # --- Форматирование ---
     def apply_format(self, fmt_type):
-        """Применить форматирование Markdown к выделенному тексту."""
+        """Применить форматирование к выделенному тексту."""
         text_widget = self._panel.text
+
+        # --- ДОБАВЛЕНО: Определяем .md это или .txt/.im ---
+        full_path = self._panel.get_full_path() or ''
+        is_markdown = full_path.lower().endswith('.md')
+
+        # Если файл НЕ .md — уходим в ветку визуальных тегов
+        if not is_markdown:
+            self._apply_visual_format(fmt_type)
+            return
+        # --- КОНЕЦ ДОБАВЛЕННОГО ---
 
         # Если нет выделения — сообщаем и выходим.
         try:
@@ -133,12 +137,7 @@ class EditableController:
             self._status.show_text('Редактор в режиме "Только чтение"')
 
     def save(self):
-        """Сохранить текущее содержимое на диск.
-
-        Перед записью проверяет синтаксис (.py и .md с блоками ```python).
-        При ошибке сохранение блокируется, показывается русское сообщение,
-        файл на диске не меняется.
-        """
+        """Сохранить текущее содержимое на диск."""
         block = self._syntax_block_message()
         if block:
             self._status.show_error('Сохранение отменено: ошибки синтаксиса')
@@ -150,7 +149,6 @@ class EditableController:
 
         if ok:
             self._status.show_text('Сохранено')
-            # Если открыта таблица Vault — обновить её
             if hasattr(self._gui, 'vault_table'):
                 try:
                     self._gui.vault_table.refresh()
@@ -166,11 +164,7 @@ class EditableController:
         self._update_buttons()
 
     def toggle_search(self, show=None):
-        """Показать/скрыть панель поиска.
-
-        Ядро владеет состоянием: show=None — переключить,
-        show=True/False — явно показать/скрыть.
-        """
+        """Показать/скрыть панель поиска."""
         if not hasattr(self, '_search_visible'):
             self._search_visible = False
         if show is None:
@@ -187,11 +181,9 @@ class EditableController:
         if not query:
             return
 
-        # Удаляем старую подсветку
         self._panel.text.tag_remove('find_all', '1.0', tk.END)
         self._panel.text.tag_remove('find_current', '1.0', tk.END)
 
-        # Ищем все вхождения
         start = '1.0'
         count = 0
         first_pos = None
@@ -212,11 +204,10 @@ class EditableController:
             self._status.show_text(f'Не найдено: "{query}"')
             return
 
-        # Находим следующее вхождение после курсора
         insert_pos = self._panel.text.index(tk.INSERT)
         pos = self._panel.text.search(query, insert_pos, stopindex=tk.END, nocase=True)
         if not pos:
-            pos = first_pos  # Если дошли до конца, начинаем сначала
+            pos = first_pos
 
         end = f'{pos}+{len(query)}c'
         self._panel.text.tag_add('find_current', pos, end)
@@ -230,11 +221,9 @@ class EditableController:
         if not query:
             return
 
-        # Удаляем старую подсветку
         self._panel.text.tag_remove('find_all', '1.0', tk.END)
         self._panel.text.tag_remove('find_current', '1.0', tk.END)
 
-        # Ищем все вхождения
         start = '1.0'
         count = 0
         last_pos = None
@@ -253,11 +242,10 @@ class EditableController:
             self._status.show_text(f'Не найдено: "{query}"')
             return
 
-        # Находим предыдущее вхождение до курсора
         insert_pos = self._panel.text.index(tk.INSERT)
         pos = self._panel.text.search(query, insert_pos, stopindex='1.0', backwards=True, nocase=True)
         if not pos:
-            pos = last_pos  # Если дошли до начала, начинаем с конца
+            pos = last_pos
 
         end = f'{pos}+{len(query)}c'
         self._panel.text.tag_add('find_current', pos, end)
@@ -279,7 +267,6 @@ class EditableController:
             self._status.show_error('Неверный номер строки')
             return
 
-        # Получаем общее количество строк в тексте
         total_lines = int(self._panel.text.index('end-1c').split('.')[0])
         if line_num > total_lines:
             line_num = total_lines
@@ -292,11 +279,7 @@ class EditableController:
         self._status.show_text(f'Переход на строку {line_num}')
 
     def check_syntax(self):
-        """Проверить синтаксис текущего файла (кнопка «Проверить»).
-
-        Поддерживает .py и блоки ```python в .md. Логика сбора ошибок
-        вынесена в collect_editor_errors, чтобы не дублировать её с save().
-        """
+        """Проверить синтаксис текущего файла (кнопка «Проверить»)."""
         full_path = self._panel.get_full_path()
         if not full_path:
             return
@@ -437,10 +420,7 @@ class EditableController:
     # ------------------------------------------------------------------
 
     def _syntax_errors(self) -> list[str]:
-        """Собрать список ошибок синтаксиса для текущего файла.
-
-        Используется кнопкой «Проверить» (ей нужен список, а не сообщение).
-        """
+        """Собрать список ошибок синтаксиса для текущего файла."""
         from core.syntax_check import collect_editor_errors
 
         full_path = self._panel.get_full_path()
@@ -452,11 +432,7 @@ class EditableController:
         return collect_editor_errors(text, full_path, rel_path)
 
     def _syntax_block_message(self) -> str | None:
-        """Единый барьер для сохранения/коммита/архивации.
-
-        Возвращает None, если синтаксис чистый; иначе готовое сообщение
-        для messagebox. Тонкая обёртка над core.syntax_check.ensure_clean.
-        """
+        """Единый барьер для сохранения/коммита/архивации."""
         from core.syntax_check import ensure_clean
 
         full_path = self._panel.get_full_path()
@@ -495,13 +471,50 @@ class EditableController:
         self._toolbar.set_close_enabled(has_file)
         self._toolbar.set_check_syntax_enabled(has_file)
 
-        self._update_format_buttons() # <--- ДОБАВЛЕНО
+        self._update_format_buttons()
 
-    # --- НОВЫЙ МЕТОД: Обновление кнопок форматирования ---
     def _update_format_buttons(self):
         """Обновить состояние кнопок форматирования в зависимости от режима."""
         is_readonly = self._gui.settings_data.get('editor_read_only', False)
         has_file = bool(self._panel.get_full_path())
         
-        # Кнопки активны, только если есть файл и НЕ включен режим "Только чтение"
         self._toolbar.set_format_enabled(has_file and not is_readonly)
+
+    # --- ДОБАВЛЕНО: Метод для визуального форматирования ---
+    def _apply_visual_format(self, fmt_type):
+        """Наложить визуальный Tkinter-тег на выделенный текст (.txt/.im)."""
+        text_widget = self._panel.text
+
+        try:
+            sel_start = text_widget.index(tk.SEL_FIRST)
+            sel_end = text_widget.index(tk.SEL_LAST)
+        except tk.TclError:
+            self._status.show_text('Выделите текст для форматирования')
+            return
+
+        if not text_widget.get(sel_start, sel_end).strip():
+            self._status.show_text('Выделите текст для форматирования')
+            return
+
+        tag_map = {
+            'bold': ['fmt_bold'],
+            'italic': ['fmt_italic'],
+            'bold_italic': ['fmt_bold', 'fmt_italic'],
+            'H1': ['fmt_h1'],
+            'H2': ['fmt_h2'],
+            'H3': ['fmt_h3'],
+            'H4': ['fmt_h4'],
+        }
+        tags = tag_map.get(fmt_type)
+        if not tags:
+            return
+
+        try:
+            for tag in tags:
+                text_widget.tag_add(tag, sel_start, sel_end)
+            text_widget.focus_set()
+            self._panel._notify_modified()
+            self._status.show_text('Форматирование применено')
+        except tk.TclError:
+            self._status.show_text('Редактор в режиме "Только чтение"')
+    # --- КОНЕЦ ДОБАВЛЕННОГО ---

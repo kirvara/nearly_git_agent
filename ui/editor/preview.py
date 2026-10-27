@@ -97,6 +97,16 @@ class PreviewPanel:
         self.text.tag_config(TAG_CODE, font=('Courier New', 10), background='#34495e')
         self.text.tag_config(TAG_LIST, foreground='#3498db')
 
+        # --- ДОБАВЛЕНО: Теги для визуального форматирования .txt/.im ---
+        # Префикс fmt_, чтобы не пересекаться с Markdown-тегами выше.
+        self.text.tag_config('fmt_bold', font=('Consolas', 10, 'bold'))
+        self.text.tag_config('fmt_italic', font=('Consolas', 10, 'italic'))
+        self.text.tag_config('fmt_h1', font=('Consolas', 18, 'bold'))
+        self.text.tag_config('fmt_h2', font=('Consolas', 16, 'bold'))
+        self.text.tag_config('fmt_h3', font=('Consolas', 14, 'bold'))
+        self.text.tag_config('fmt_h4', font=('Consolas', 12, 'bold'))
+        # --- КОНЕЦ ДОБАВЛЕННОГО ---
+
         # Поиск должен перекрывать подсветку.
         self.text.tag_raise('find_current')
         self.text.tag_raise('find_all')
