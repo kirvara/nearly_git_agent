@@ -8,7 +8,7 @@
   read-only (status/log/diff/...) — синхронно, как раньше в agent.cmd_git;
   background=True (fetch/push/pull/push --force) — фоново через
   background.run_job, с подтверждением (⚠/⛔) или без (fetch);
-  needs_confirm=True, background=False (restore) — через
+  needs_confirm=True, background=False (restore, checkout) — через
   background.run_job синхронно (с диалогом, без спиннера);
 - тесты — фоновый запуск через ui.console_ui.background.run_job;
 - очистить — clipboard.clear_output;
@@ -43,6 +43,10 @@ _GIT_CONFIRM_MESSAGES = {
     'pull': (
         'Будут забраны и слиты изменения из удалённого репозитория.\n\n'
         'Возможны merge-конфликты — их придётся разрешать вручную.'
+    ),
+    'checkout': (
+        'Произойдёт переключение ветки или восстановление файлов.\n\n'
+        'Убедитесь, что вы переключаетесь на нужную ветку.'
     ),
     'restore': (
         'Изменения в указанных файлах будут отменены.\n\n'
@@ -114,8 +118,9 @@ def _run_git_readonly(gui, git_args):
 def _run_git_background(gui, cmd, git_args):
     """Фоновый git (fetch/push/pull/push --force) с подтверждением.
 
-    Также используется для restore (background=False, но needs_confirm=True):
-    диалог ⛔ RESTORE, затем синхронный запуск через jobs.run_process.
+    Также используется для restore и checkout (background=False,
+    но needs_confirm=True): диалог ⚠/⛔, затем синхронный запуск
+    через jobs.run_process.
     """
     title = 'git {}'.format(cmd.name)
 
@@ -127,6 +132,25 @@ def _run_git_background(gui, cmd, git_args):
         else:
             confirm = cmd.name
 
+    message = _GIT_CONFIRM_MESSAGES.get(cmd.name)
+    warning = _GIT_CONFIRM_WARNINGS.get(cmd.name)
+
+    # Для checkout: проверка незакоммиченных изменений.
+    if cmd.name == 'checkout':
+        status_res = git_ops.run_git_args(
+            ['status', '--porcelain'],
+            cwd=getattr(gui, 'project_root', None)
+        )
+        if status_res['success'] and status_res['stdout'].strip():
+            changed = status_res['stdout'].strip()
+            if message is None:
+                message = 'Произойдёт переключение ветки или восстановление файлов.'
+            message += (
+                '\n\n⚠ Есть незакоммиченные изменения:\n'
+                f'{changed}\n\n'
+                'Переключение может их перезаписать или создать конфликт.'
+            )
+
     background.run_job(
         gui,
         argv=git_args,
@@ -135,8 +159,8 @@ def _run_git_background(gui, cmd, git_args):
         confirm=confirm,
         confirm_word=confirm_word,
         confirm_title=title,
-        confirm_message=_GIT_CONFIRM_MESSAGES.get(cmd.name),
-        confirm_warning=_GIT_CONFIRM_WARNINGS.get(cmd.name),
+        confirm_message=message,
+        confirm_warning=warning,
     )
 
 
@@ -159,7 +183,8 @@ def _run_git(gui, argument):
         return
 
     # Любая команда с подтверждением (⚠/⛔) идёт через run_job —
-    # даже если синхронная (restore). Без подтверждения не выполняется.
+    # даже если синхронная (restore, checkout). Без подтверждения
+    # не выполняется.
     if cmd is not None and (cmd.background or cmd.needs_confirm):
         _run_git_background(gui, cmd, argv_or_msg)
         return
