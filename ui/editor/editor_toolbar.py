@@ -5,21 +5,14 @@
 Класс EditorToolbar: кнопки редактирования + индикатор раскладки + поиск + позиция курсора.
 
 Компоновка:
-    ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть]  (распорка)  Стр. N стлб. M  [⚙ Проверить синтаксис] [🔍 Поиск]
-    (при нажатии Поиск появляется панель: [Поиск: ___] [Далее] [Ранее] [✖] [Строка: _] [Перейти])
+    ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть]  [H1] [H2] [H3] [H4] [Ж] [К] [ЖК]  (распорка)  Стр. N стлб. M  [⚙ Проверить синтаксис] [🔍 Поиск]
 
 Тулбар — только каркас: кнопки вызывают колбэки, логика
 живет в EditableController (ui/editor/editable.py).
-
-Принцип: ядро владеет состоянием, GUI отображает.
-show_search/hide_search — только визуал, без уведомления.
-Клик «Поиск» и ✖ — событие в ядро через _on_search_toggle.
 """
 
 import tkinter as tk
-
 from ui.layout import attach_layout_indicator
-
 
 # Высота панели.
 HEIGHT = 50
@@ -32,12 +25,13 @@ class EditorToolbar:
                  on_save=None,
                  on_undo=None,
                  on_close=None,
-                 on_search=None,  # Оставлено для совместимости
+                 on_search=None,
                  on_check_syntax=None,
                  on_search_toggle=None,
                  on_search_next=None,
                  on_search_prev=None,
-                 on_go_to_line=None):
+                 on_go_to_line=None,
+                 on_format=None):
         self._gui = gui
         self._on_save = on_save
         self._on_undo = on_undo
@@ -48,6 +42,10 @@ class EditorToolbar:
         self._on_search_next = on_search_next
         self._on_search_prev = on_search_prev
         self._on_go_to_line = on_go_to_line
+        self._on_format = on_format
+
+        # Список для хранения кнопок форматирования (для массового отключения)
+        self._format_buttons = []
 
         # --- Внешний Frame ---
         self.frame = tk.Frame(parent, bg='#34495e', height=HEIGHT)
@@ -112,6 +110,46 @@ class EditorToolbar:
         )
         self.btn_close.pack(side=tk.LEFT, padx=5, pady=8)
 
+        # --- Группа 2: форматирование ---
+        tk.Frame(self.row, bg='#34495e', width=10).pack(side=tk.LEFT)
+        
+        # Заголовки (H1-H4)
+        for level in range(1, 5):
+            btn = self._make_btn(
+                self.row, f'H{level}',
+                lambda l=level: self._on_format(f'H{l}') if self._on_format else None,
+                padx=6
+            )
+            btn.pack(side=tk.LEFT, padx=1, pady=8)
+            self._format_buttons.append(btn)
+
+        tk.Frame(self.row, bg='#34495e', width=5).pack(side=tk.LEFT)
+
+        # Жирный, Курсив, Жирный Курсив
+        btn_bold = self._make_btn(
+            self.row, 'Ж',
+            lambda: self._on_format('bold') if self._on_format else None,
+            padx=8
+        )
+        btn_bold.pack(side=tk.LEFT, padx=1, pady=8)
+        self._format_buttons.append(btn_bold)
+        
+        btn_italic = self._make_btn(
+            self.row, 'К',
+            lambda: self._on_format('italic') if self._on_format else None,
+            padx=8
+        )
+        btn_italic.pack(side=tk.LEFT, padx=1, pady=8)
+        self._format_buttons.append(btn_italic)
+        
+        btn_bi = self._make_btn(
+            self.row, 'ЖК',
+            lambda: self._on_format('bold_italic') if self._on_format else None,
+            padx=8
+        )
+        btn_bi.pack(side=tk.LEFT, padx=1, pady=8)
+        self._format_buttons.append(btn_bi)
+
         # --- Распорка ---
         spacer = tk.Frame(self.row, bg='#34495e')
         spacer.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -127,7 +165,7 @@ class EditorToolbar:
         )
         self.position_label.pack(side=tk.LEFT, padx=(5, 5), pady=8)
 
-        # --- Группа 2: кнопка «Проверить синтаксис» ---
+        # --- Группа 3: кнопка «Проверить синтаксис» ---
         self.btn_check_syntax = self._make_btn(
             self.row, '⚙ Проверить синтаксис',
             lambda: self._on_check_syntax() if self._on_check_syntax else None,
@@ -135,8 +173,7 @@ class EditorToolbar:
         self.btn_check_syntax.pack(side=tk.LEFT, padx=(5, 5), pady=8)
         self._set_btn_disabled(self.btn_check_syntax)
 
-        # --- Группа 2: кнопка «Поиск» ---
-        # Клик — событие в ядро: _on_search_toggle(None) = "переключи сам".
+        # --- Группа 3: кнопка «Поиск» ---
         self.btn_search = self._make_btn(
             self.row, '🔍 Поиск',
             lambda: self._on_search_toggle(None) if self._on_search_toggle else None,
@@ -182,6 +219,14 @@ class EditorToolbar:
         else:
             self._set_btn_disabled(self.btn_check_syntax)
 
+    def set_format_enabled(self, enabled):
+        """Включить/выключить все кнопки форматирования (H1-H4, Ж, К, ЖК)."""
+        for btn in self._format_buttons:
+            if enabled:
+                self._set_btn_enabled(btn)
+            else:
+                self._set_btn_disabled(btn)
+
     def set_position(self, line, col):
         """Обновить отображение позиции курсора (Стр. N стлб. M)."""
         try:
@@ -215,12 +260,12 @@ class EditorToolbar:
     # Вспомогательное
     # ------------------------------------------------------------------
 
-    def _make_btn(self, parent, text, cmd):
+    def _make_btn(self, parent, text, cmd, padx=15):
         return tk.Button(
             parent, text=text, command=cmd,
             bg='#3498db', fg='white',
             font=('Segoe UI', 10, 'bold'),
-            padx=15, bd=0,
+            padx=padx, bd=0,
             activebackground='#2980b9', activeforeground='white',
             cursor='hand2',
         )

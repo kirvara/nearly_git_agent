@@ -65,6 +65,7 @@ class EditableController:
 
         self._update_position()
         self._update_buttons()
+        self._update_format_buttons() # <--- ДОБАВЛЕНО
 
     def apply_form_data(self, title: str, category: str):
         """Обновить метаданные файла из формы (без сохранения на диск)."""
@@ -86,6 +87,50 @@ class EditableController:
             self._panel.text.delete("end-2c", "end-1c")
             self._panel._notify_modified()
             self._status.show_text('Форма применена (не сохранено)')
+
+    # --- НОВЫЙ МЕТОД: Форматирование ---
+    def apply_format(self, fmt_type):
+        """Применить форматирование Markdown к выделенному тексту."""
+        text_widget = self._panel.text
+
+        # Если нет выделения — сообщаем и выходим.
+        try:
+            sel_start = text_widget.index(tk.SEL_FIRST)
+            sel_end = text_widget.index(tk.SEL_LAST)
+            selected_text = text_widget.get(sel_start, sel_end)
+        except tk.TclError:
+            self._status.show_text('Выделите текст для форматирования')
+            return
+
+        # Если выделение пустое (например, кликнули в пустое место) — не применяем
+        if not selected_text.strip():
+            self._status.show_text('Выделите текст для форматирования')
+            return
+
+        # Формируем замену
+        if fmt_type == 'bold':
+            new_text = f'**{selected_text}**'
+        elif fmt_type == 'italic':
+            new_text = f'*{selected_text}*'
+        elif fmt_type == 'bold_italic':
+            new_text = f'***{selected_text}***'
+        elif fmt_type.startswith('H'):
+            level = fmt_type[1]
+            new_text = f'{"#" * int(level)} {selected_text}'
+        else:
+            return
+
+        # Пытаемся заменить (если поле read-only — выбросит TclError)
+        try:
+            text_widget.delete(sel_start, sel_end)
+            text_widget.insert(sel_start, new_text)
+            text_widget.focus_set()
+            text_widget.mark_set(tk.INSERT, f'{sel_start}+{len(new_text)}c')
+            
+            self._panel._notify_modified()
+            self._status.show_text('Форматирование применено')
+        except tk.TclError:
+            self._status.show_text('Редактор в режиме "Только чтение"')
 
     def save(self):
         """Сохранить текущее содержимое на диск.
@@ -449,3 +494,14 @@ class EditableController:
         self._toolbar.set_undo_enabled(can_undo)
         self._toolbar.set_close_enabled(has_file)
         self._toolbar.set_check_syntax_enabled(has_file)
+
+        self._update_format_buttons() # <--- ДОБАВЛЕНО
+
+    # --- НОВЫЙ МЕТОД: Обновление кнопок форматирования ---
+    def _update_format_buttons(self):
+        """Обновить состояние кнопок форматирования в зависимости от режима."""
+        is_readonly = self._gui.settings_data.get('editor_read_only', False)
+        has_file = bool(self._panel.get_full_path())
+        
+        # Кнопки активны, только если есть файл и НЕ включен режим "Только чтение"
+        self._toolbar.set_format_enabled(has_file and not is_readonly)
