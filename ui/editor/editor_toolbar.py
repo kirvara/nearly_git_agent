@@ -5,13 +5,14 @@
 Класс EditorToolbar: кнопки редактирования + индикатор раскладки + поиск + позиция курсора.
 
 Компоновка:
-    ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть]  [H1] [H2] [H3] [H4] [Ж] [К] [ЖК]  (распорка)  Стр. N стлб. M  [⚙ Проверить синтаксис] [🔍 Поиск]
+    ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть]  [Стиль ▾] [Размер ▾] [Ж] [К] [ЖК]  (распорка)  Стр. N стлб. M  [⚙ Проверить синтаксис] [🔍 Поиск]
 
 Тулбар — только каркас: кнопки вызывают колбэки, логика
 живет в EditableController (ui/editor/editable.py).
 """
 
 import tkinter as tk
+from tkinter import ttk
 from ui.layout import attach_layout_indicator
 
 # Высота панели.
@@ -31,7 +32,8 @@ class EditorToolbar:
                  on_search_next=None,
                  on_search_prev=None,
                  on_go_to_line=None,
-                 on_format=None):
+                 on_format=None,
+                 on_size=None):
         self._gui = gui
         self._on_save = on_save
         self._on_undo = on_undo
@@ -43,6 +45,7 @@ class EditorToolbar:
         self._on_search_prev = on_search_prev
         self._on_go_to_line = on_go_to_line
         self._on_format = on_format
+        self._on_size = on_size
 
         # Список для хранения кнопок форматирования (для массового отключения)
         self._format_buttons = []
@@ -112,16 +115,28 @@ class EditorToolbar:
 
         # --- Группа 2: форматирование ---
         tk.Frame(self.row, bg='#34495e', width=10).pack(side=tk.LEFT)
-        
-        # Заголовки (H1-H4)
-        for level in range(1, 5):
-            btn = self._make_btn(
-                self.row, f'H{level}',
-                lambda l=level: self._on_format(f'H{l}') if self._on_format else None,
-                padx=6
-            )
-            btn.pack(side=tk.LEFT, padx=1, pady=8)
-            self._format_buttons.append(btn)
+
+        # Стиль (выпадающий список вместо H1-H4)
+        self.style_var = tk.StringVar(value='Обычный')
+        self.style_combo = ttk.Combobox(
+            self.row, textvariable=self.style_var,
+            values=('Обычный', 'H1', 'H2', 'H3', 'H4'),
+            state='readonly', width=8,
+            font=('Segoe UI', 9),
+        )
+        self.style_combo.pack(side=tk.LEFT, padx=(0, 1), pady=8)
+        self.style_combo.bind('<<ComboboxSelected>>', self._on_style_selected)
+
+        # Размер шрифта (10–18 pt)
+        self.size_var = tk.StringVar(value='12')
+        self.size_combo = ttk.Combobox(
+            self.row, textvariable=self.size_var,
+            values=tuple(str(s) for s in range(10, 19)),
+            state='readonly', width=4,
+            font=('Segoe UI', 9),
+        )
+        self.size_combo.pack(side=tk.LEFT, padx=(1, 0), pady=8)
+        self.size_combo.bind('<<ComboboxSelected>>', self._on_size_selected)
 
         tk.Frame(self.row, bg='#34495e', width=5).pack(side=tk.LEFT)
 
@@ -133,7 +148,7 @@ class EditorToolbar:
         )
         btn_bold.pack(side=tk.LEFT, padx=1, pady=8)
         self._format_buttons.append(btn_bold)
-        
+
         btn_italic = self._make_btn(
             self.row, 'К',
             lambda: self._on_format('italic') if self._on_format else None,
@@ -141,7 +156,7 @@ class EditorToolbar:
         )
         btn_italic.pack(side=tk.LEFT, padx=1, pady=8)
         self._format_buttons.append(btn_italic)
-        
+
         btn_bi = self._make_btn(
             self.row, 'ЖК',
             lambda: self._on_format('bold_italic') if self._on_format else None,
@@ -220,7 +235,10 @@ class EditorToolbar:
             self._set_btn_disabled(self.btn_check_syntax)
 
     def set_format_enabled(self, enabled):
-        """Включить/выключить все кнопки форматирования (H1-H4, Ж, К, ЖК)."""
+        """Включить/выключить все элементы форматирования (комбобоксы, Ж, К, ЖК)."""
+        state = tk.NORMAL if enabled else tk.DISABLED
+        self.style_combo.config(state='readonly' if enabled else tk.DISABLED)
+        self.size_combo.config(state='readonly' if enabled else tk.DISABLED)
         for btn in self._format_buttons:
             if enabled:
                 self._set_btn_enabled(btn)
@@ -259,6 +277,23 @@ class EditorToolbar:
     # ------------------------------------------------------------------
     # Вспомогательное
     # ------------------------------------------------------------------
+
+    def _on_style_selected(self, event=None):
+        """Выбор стиля в Combobox → колбэк ядра."""
+        if not self._on_format:
+            return
+        value = self.style_var.get()
+        # 'Обычный' → 'normal', иначе 'H1'..'H4'
+        self._on_format('normal' if value == 'Обычный' else value)
+
+    def _on_size_selected(self, event=None):
+        """Выбор размера в Combobox → колбэк ядра."""
+        if not self._on_size:
+            return
+        try:
+            self._on_size(int(self.size_var.get()))
+        except (TypeError, ValueError):
+            pass
 
     def _make_btn(self, parent, text, cmd, padx=15):
         return tk.Button(

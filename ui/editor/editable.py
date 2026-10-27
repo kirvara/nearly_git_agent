@@ -135,6 +135,33 @@ class EditableController:
         except tk.TclError:
             self._status.show_text('Редактор в режиме "Только чтение"')
 
+    def apply_size(self, pt):
+        """Применить размер шрифта к выделенному тексту (.txt/.im)."""
+        full_path = self._panel.get_full_path() or ''
+        is_markdown = full_path.lower().endswith('.md')
+
+        # Для .md размеры пока не поддерживаем — тихо игнорируем
+        if is_markdown:
+            self._status.show_text('Размер доступен только для .txt/.im')
+            return
+
+        text_widget = self._panel.text
+        try:
+            sel_start = text_widget.index(tk.SEL_FIRST)
+            sel_end = text_widget.index(tk.SEL_LAST)
+            print(f'[apply_size] sel={sel_start}..{sel_end} pt={pt}')
+        except tk.TclError:
+            print(f'[apply_size] нет выделения (TclError), pt={pt}')
+            self._status.show_text('Выделите текст для изменения размера')
+            return
+
+        try:
+            self._panel.apply_size(sel_start, sel_end, pt)
+            text_widget.focus_set()
+            self._status.show_text(f'Размер {pt} pt применён')
+        except tk.TclError:
+            self._status.show_text('Редактор в режиме "Только чтение"')
+
     def save(self):
         """Сохранить текущее содержимое на диск."""
         block = self._syntax_block_message()

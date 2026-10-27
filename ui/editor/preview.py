@@ -27,6 +27,10 @@ HIGHLIGHT_MAX_CHARS = 100_000        # Не подсвечивать слишк�
 # --- ДОБАВЛЕНО: Наши визуальные теги ---
 VISUAL_TAGS = ('fmt_bold', 'fmt_italic', 'fmt_h1', 'fmt_h2', 'fmt_h3', 'fmt_h4')
 
+# --- ДОБАВЛЕНО: Допустимые размеры (pt) ---
+SIZE_PTS = tuple(range(10, 19))
+VISUAL_SIZE_TAGS = tuple(f'fmt_size_{s}' for s in SIZE_PTS)
+
 
 # ---------------------------------------------------------------------------
 # Класс
@@ -111,6 +115,10 @@ class PreviewPanel:
         self.text.tag_config('fmt_h2', font=('Consolas', 16, 'bold'))
         self.text.tag_config('fmt_h3', font=('Consolas', 14, 'bold'))
         self.text.tag_config('fmt_h4', font=('Consolas', 12, 'bold'))
+
+        # --- ДОБАВЛЕНО: Теги для размеров шрифта (10–18 pt) ---
+        for s in SIZE_PTS:
+            self.text.tag_config(f'fmt_size_{s}', font=('Consolas', s))
 
         # --- ДОБАВЛЕНО: Отслеживание изменений тегов ---
         # Tkinter позволяет привязаться к событию изменения тегов
@@ -479,12 +487,21 @@ class PreviewPanel:
     # ------------------------------------------------------------------
 
     def has_visual_formatting(self):
-        """Проверить, есть ли в тексте визуальные теги."""
-        for tag in VISUAL_TAGS:
+        """Проверить, есть ли в тексте визуальные теги (включая размеры)."""
+        for tag in VISUAL_TAGS + VISUAL_SIZE_TAGS:
             ranges = self.text.tag_ranges(tag)
             if ranges:
                 return True
         return False
+
+    def apply_size(self, start, end, pt):
+        """Применить размер pt к диапазону, сняв предыдущий размер."""
+        if pt not in SIZE_PTS:
+            return
+        for s in SIZE_PTS:
+            self.text.tag_remove(f'fmt_size_{s}', start, end)
+        self.text.tag_add(f'fmt_size_{pt}', start, end)
+        self.mark_visual_changed()
 
     def _save_as_rtf(self):
         """Собрать теги, запросить путь и сохранить в RTF."""
@@ -534,7 +551,14 @@ class PreviewPanel:
                     elif 'fmt_h3' in tags: heading = 3
                     elif 'fmt_h4' in tags: heading = 4
                     
-                    style = (is_bold, is_italic, is_underline, heading)
+                    # --- ДОБАВЛЕНО: размер шрифта ---
+                    size_pt = 0  # 0 = не задан, возьмётся DEFAULT_SIZE
+                    for s in SIZE_PTS:
+                        if f'fmt_size_{s}' in tags:
+                            size_pt = s
+                            break
+                    
+                    style = (is_bold, is_italic, is_underline, heading, size_pt)
                     char = line_text[col_idx]
                 else:
                     style = None
@@ -547,7 +571,8 @@ class PreviewPanel:
                             bold=current_styles[0],
                             italic=current_styles[1],
                             underline=current_styles[2],
-                            heading=current_styles[3]
+                            heading=current_styles[3],
+                            size=current_styles[4]
                         ))
                     current_styles = style
                     current_text = char if char is not None else ""

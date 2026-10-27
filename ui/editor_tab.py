@@ -128,6 +128,7 @@ def build_editor_tab(gui):
     
     # === ПРИВЯЗКА ФОРМАТИРОВАНИЯ ===
     toolbar._on_format = controller.apply_format
+    toolbar._on_size = controller.apply_size
 
     # Восстанавливаем привязку кнопки Сохранить к нашему перехватчику (а не к оригинальному save)
     toolbar.btn_save.config(command=controller.save)
