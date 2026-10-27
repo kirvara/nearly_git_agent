@@ -149,9 +149,11 @@ class EditableController:
         try:
             sel_start = text_widget.index(tk.SEL_FIRST)
             sel_end = text_widget.index(tk.SEL_LAST)
-            print(f'[apply_size] sel={sel_start}..{sel_end} pt={pt}')
         except tk.TclError:
-            print(f'[apply_size] нет выделения (TclError), pt={pt}')
+            self._status.show_text('Выделите текст для изменения размера')
+            return
+
+        if not text_widget.get(sel_start, sel_end).strip():
             self._status.show_text('Выделите текст для изменения размера')
             return
 
