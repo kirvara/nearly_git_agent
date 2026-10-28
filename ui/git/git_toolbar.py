@@ -9,7 +9,7 @@ from tkinter import ttk
 
 from ui.git.git_ops_actions import run_git_op, log_n
 from ui.git.git_branch_indicator import refresh_branch_label
-from ui.git.git_branches import ask_branch_name
+from ui.git.git_branches import ask_branch_name, ask_branch_switch
 
 
 def build_toolbar(gui):
@@ -106,10 +106,15 @@ def build_toolbar(gui):
     gui.git_log_n_var = log_n_var
     gui.git_status = status
     gui.git_branch_label = branch_label
+
     branch_menu = tk.Menu(ctrl_frame, tearoff=0)
     branch_menu.add_command(
         label='Создать ветку…',
         command=lambda: ask_branch_name(gui),
+    )
+    branch_menu.add_command(
+        label='Переключиться…',
+        command=lambda: ask_branch_switch(gui),
     )
     branch_label.bind(
         '<Button-3>',
