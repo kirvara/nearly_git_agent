@@ -1,0 +1,53 @@
+---
+id: "8a658cbd"
+title: "build_advanced"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-04-02T15:31:58.538684"
+modified: "2026-06-04T07:43:57.126545"
+---
+
+@echo off
+chcp 65001
+title Продвинутая сборка BOM Manager
+
+echo Установка зависимостей...
+pip install chardet
+pip install pyinstaller
+
+echo Очистка предыдущих сборок...
+if exist "build" rmdir /s /q build
+if exist "dist" rmdir /s /q dist
+if exist "BOMFileManager.spec" del BOMFileManager.spec
+
+echo Оптимизированная сборка...
+pyinstaller --onefile ^
+  --windowed ^
+  --name "BOMFileManager" ^
+  --icon=icon.ico ^
+  --add-data ".;." ^
+  --hidden-import=chardet ^
+  --hidden-import=json ^
+  --hidden-import=codecs ^
+  --hidden-import=re ^
+  --hidden-import=shutil ^
+  --hidden-import=datetime ^
+  --clean ^
+  --noconfirm ^
+  main.py
+
+echo Создание папки с ресурсами...
+if not exist "dist\resources" mkdir dist\resources
+copy *.txt dist\resources\ 2>nul
+
+echo ===============================
+echo Сборка завершена успешно!
+echo ===============================
+echo Файлы:
+echo   dist\BOMFileManager.exe - основной исполняемый файл
+echo   dist\resources\ - дополнительные файлы
+echo.
+echo Размер EXE: 
+dir "dist\BOMFileManager.exe" | find "BOMFileManager.exe"
+
+pause

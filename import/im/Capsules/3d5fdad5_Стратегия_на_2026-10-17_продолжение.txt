@@ -1,0 +1,156 @@
+---
+id: "3d5fdad5"
+title: "Стратегия на 2026-10-17 (продолжение)"
+content_type: "text"
+imported_from: "NearlyGitAgent"
+imported_at: "2026-10-17T11:31:27.394260"
+modified: "2026-10-17T11:31:27.394260"
+---
+
+Стратегия на 2026-10-17 (продолжение)
+
+Дата и статус
+Сессия: 2026-10-17 (утро).
+Ветка feat/editor, HEAD ba13de4.
+Мастер не тронут.
+Тесты: 384 зелёных.
+Дерево: чистое.
+Бэкап: nearly_git_agent_backup_2026-10-17_1123.zip (диск + облако).
+
+Что сделано за сессию
+
+Рефакторинг ui/git_tab.py закрыт.
+
+Файл ~1015 строк разобран на пакет ui/git/:
+init.py, git_tab.py (сборка), git_toolbar.py,
+git_commit_panel.py, git_output.py, git_ops_actions.py,
+git_archive.py, git_commit.py, git_commit_dialog.py.
+
+ui/git_tab.py — тонкая обёртка (2 строки, импорт build_git_tab).
+
+ui/gui.py НЕ менялся.
+
+Коммит ba13de4: refactor(ui): разбить git_tab на модули.
+
+Починен вызов run_archive_flow в UI.
+
+Было: files=files + позиционно settings_snapshot вторым
+→ "multiple values for argument 'files'".
+
+Стало: run_archive_flow(project_root, files, ArchiveReason.MANUAL,
+settings_snapshot). Delta-архив из GUI проверен, работает.
+
+Тесты 384 OK (прогон после рефакторинга).
+
+Архитектура ui/git/ (актуальная)
+ui/git/
+├── init.py
+├── git_tab.py — build_git_tab (сборка из частей)
+├── git_toolbar.py — тулбар Статус/Лог/Диф/Архив/N
+├── git_commit_panel.py — панель коммита (тип/область/заголовок/тело/тесты)
+├── git_output.py — область вывода + clear_git_output + show_git_result
+├── git_ops_actions.py — run_git_op, log_n
+├── git_archive.py — run_archive, on_archive_result (delta)
+├── git_commit.py — generate/apply/build_cc/do_commit/
+│ run_tests/continue/on_result
+└── git_commit_dialog.py — ask_files_for_commit
+ui/git_tab.py — тонкая обёртка: from ui.git.git_tab import build_git_tab
+
+Следующая задача: полный архив через GUI
+План (по одному файлу):
+
+core/archive_full.py — НОВЫЙ модуль.
+
+FULL_PREFIX = "full-".
+
+create_full_archive(reason, now) -> ArchiveResult.
+
+Обход дерева проекта, zip, manifest.json внутри.
+
+Общие примитивы (ArchiveReason, ArchiveResult, copy_to_cloud,
+MANIFEST_NAME) импортировать из core/archive.py.
+
+Архивы в <project_root>/archives/, полные НЕ ротируются.
+
+core/archive_flow.py — добавить:
+
+run_full_archive_flow(project_root, reason, settings, now)
+-> ArchiveFlowResult (диск → облако, без get_changed_files,
+без ротации, без last_archive_time);
+
+do_full_archive_once(project_root, settings, reason=MANUAL, now)
+— обёртка для GUI, по образцу do_archive_once, но без
+get_changed_files и без обновления last_archive_time.
+Журнал для full: решение — НЕ писать в журнал (full ручной,
+ошибка видна в GUI). Если понадобится — отдельным шагом.
+
+ui/git/git_archive.py — добавить:
+
+run_full_archive(gui) — фон, вызывает do_full_archive_once;
+
+on_full_archive_result(gui, result, error).
+
+ui/git/git_toolbar.py — кнопка [📦 Полный архив] рядом с [Архив].
+
+отложенный импорт run_full_archive, как у run_archive.
+
+Тесты, GUI, коммит.
+
+Правила работы (без изменений)
+
+Маленькие шаги. Одна команда → пауза → результат.
+
+По одному файлу. Полные файлы на замену. Код один раз.
+
+Перед выдачей кода: cd /d <проект> && notepad <путь>.
+
+Логика — только в core. UI только подключает и вызывает.
+
+После правки: py_compile → тесты → коммит.
+
+Тесты — unittest. Запуск: python -m unittest discover tests.
+
+Git-команды — через GUI-вкладку Git, не через консоль.
+Консоль — только py_compile, тесты, бэкап.
+
+CC-коммиты: тип(область): инфинитив, ≤50 символов.
+Body: 2–5 строк. Заголовок — БЕЗ пометок в скобках.
+
+Каждые 30–40 минут — полный zip + облако.
+
+Бэкап после тестов и коммита перед паузой.
+
+Не убивать python без причины (только «Программа уже запущена»).
+
+Бэклог (актуальный, ближайшее)
+
+Полный архив через GUI — эта задача. См. план выше.
+
+1.4.8 — автообновление превью «Файлов» после сохранения
+из редактора (колбэк on_file_saved(full_path)).
+
+Авторестарт программы / индикатор «настройка вступит в силу
+после перезапуска».
+
+UX-шлифовка: [↻ Обновить всё], Tooltip, тултип на [↻ Обновить всё].
+
+Остальное — из предыдущей капсулы (IM-интеграция, поиск в редакторе,
+подсветка ошибок, логирование, BOM, валидация схемы и т.д.).
+
+Не сделано из предыдущей капсулы, но отмечено
+
+Кнопка «Изменить последний коммит» в UI — в бэклоге.
+Сегодня amend делали через консоль (git commit --amend -F).
+Единичное исключение, без UI-кнопки.
+
+Причина: в поле «Заголовок» попала моя пометка
+«(28 символов, ≤50 — ок)». Урок: в сообщении с полями
+коммита отделять «вставляемый текст» от комментария.
+
+Бэкапы
+
+2026-10-17_1123 — nearly_git_agent_backup_2026-10-17_1123.zip
+(диск + облако). Сделан после рефакторинга и тестов.
+
+Ранее: 2026-10-16_1858, 2026-10-16_1813, 2026-10-16_1102,
+2026-10-16_0725, 2026-10-15_1636, 2026-10-15_1437.

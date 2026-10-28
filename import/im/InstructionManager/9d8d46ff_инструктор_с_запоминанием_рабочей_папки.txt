@@ -1,0 +1,1059 @@
+---
+id: "9d8d46ff"
+title: "инструктор с запоминанием рабочей папки"
+content_type: "python"
+imported_from: ""
+imported_at: "2026-06-04T20:06:30.690316"
+modified: "2026-06-04T20:06:30.690316"
+---
+
+"""
+nearly_Git - Упрощенная система контроля версий (локальная версия)
+
+Запуск: python nearly_git.py
+"""
+
+import os
+import hashlib
+import json
+from datetime import datetime
+from flask import Flask, render_template_string, request, jsonify, send_file
+import threading
+import webbrowser
+import tkinter as tk
+from tkinter import filedialog
+import mimetypes
+import io
+import zipfile
+import tempfile
+import time
+import humanize
+import logging
+from logging.handlers import RotatingFileHandler
+import traceback
+import sys
+import werkzeug.exceptions
+
+# Версия приложения (для проверки совместимости localStorage)
+APP_VERSION = '1.8.0'
+
+# Файл для сохранения последнего пути
+LAST_PATH_FILE = os.path.join(os.path.expanduser("~"), '.nearly_git_last_path.json')
+
+# Настройка логирования
+LOG_DIR = os.path.join(os.path.expanduser("~"), ".nearly_git_logs")
+os.makedirs(LOG_DIR, exist_ok=True)
+
+LOG_FILE = os.path.join(LOG_DIR, f"nearly_git_{datetime.now().strftime('%Y%m')}.log")
+ERROR_LOG_FILE = os.path.join(LOG_DIR, f"nearly_git_errors_{datetime.now().strftime('%Y%m')}.log")
+
+# Настройка формата логирования
+log_format = logging.Formatter(
+    '%(asctime)s - %(levelname)s - [%(filename)s:%(lineno)d] - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
+
+# Основной логгер
+logger = logging.getLogger('nearly_git')
+logger.setLevel(logging.DEBUG)
+
+# Обработчик для всех логов
+file_handler = RotatingFileHandler(LOG_FILE, maxBytes=5*1024*1024, backupCount=3, encoding='utf-8')
+file_handler.setLevel(logging.DEBUG)
+file_handler.setFormatter(log_format)
+logger.addHandler(file_handler)
+
+# Обработчик только для ошибок
+error_file_handler = RotatingFileHandler(ERROR_LOG_FILE, maxBytes=5*1024*1024, backupCount=3, encoding='utf-8')
+error_file_handler.setLevel(logging.ERROR)
+error_file_handler.setFormatter(log_format)
+logger.addHandler(error_file_handler)
+
+# Обработчик для консоли
+console_handler = logging.StreamHandler()
+console_handler.setLevel(logging.INFO)
+console_handler.setFormatter(logging.Formatter('%(levelname)s: %(message)s'))
+logger.addHandler(console_handler)
+
+# Глобальная функция для логирования исключений
+def log_exception(exc_type, exc_value, exc_traceback):
+    """Глобальный обработчик необработанных исключений"""
+    if issubclass(exc_type, KeyboardInterrupt):
+        sys.__excepthook__(exc_type, exc_value, exc_traceback)
+        return
+    
+    logger.critical("Необработанное исключение:", exc_info=(exc_type, exc_value, exc_traceback))
+
+# Устанавливаем глобальный обработчик исключений
+sys.excepthook = log_exception
+
+# ========== ФУНКЦИИ ДЛЯ РАБОТЫ С ПОСЛЕДНИМ ПУТЁМ ==========
+
+def load_last_path():
+    """Загрузить последний использованный путь"""
+    if os.path.exists(LAST_PATH_FILE):
+        try:
+            with open(LAST_PATH_FILE, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+                path = data.get('path')
+                if path and os.path.exists(path):
+                    return path
+        except Exception as e:
+            logger.warning(f"Ошибка загрузки последнего пути: {e}")
+    return None
+
+def save_last_path(path):
+    """Сохранить последний использованный путь"""
+    try:
+        with open(LAST_PATH_FILE, 'w', encoding='utf-8') as f:
+            json.dump({'path': path, 'timestamp': datetime.now().isoformat()}, f, ensure_ascii=False, indent=2)
+        logger.info(f"Сохранён последний путь: {path}")
+    except Exception as e:
+        logger.warning(f"Ошибка сохранения последнего пути: {e}")
+
+def select_directory_with_last_path():
+    """Выбор папки с запоминанием последней (без messagebox)"""
+    import tkinter as tk
+    from tkinter import filedialog
+    
+    last_path = load_last_path()
+    
+    # Создаём окно
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes('-topmost', True)
+    
+    # Если есть последний путь, показываем диалог с ним как начальным
+    if last_path and os.path.exists(last_path):
+        initial_dir = last_path
+        title = "📁 Выберите папку для контроля версий (Enter - использовать последнюю)"
+    else:
+        initial_dir = os.path.expanduser("~")
+        title = "📁 Выберите папку для контроля версий"
+    
+    directory = filedialog.askdirectory(
+        title=title,
+        initialdir=initial_dir
+    )
+    
+    root.destroy()
+    
+    # Если пользователь ничего не выбрал, но есть последний путь - используем его
+    if not directory and last_path and os.path.exists(last_path):
+        print(f"📁 Используем последнюю папку: {last_path}")
+        return last_path
+    
+    if directory:
+        save_last_path(directory)
+        return directory
+    
+    return None
+
+class NearlyGit:
+    def __init__(self, base_path):
+        self.base_path = base_path
+        self.vcs_path = os.path.join(base_path, '.nearly_git')
+        self.objects_path = os.path.join(self.vcs_path, 'objects')
+        self.head_path = os.path.join(self.vcs_path, 'HEAD')
+        self.refs_heads_path = os.path.join(self.vcs_path, 'refs', 'heads')
+        self.refs_tags_path = os.path.join(self.vcs_path, 'refs', 'tags')
+        
+        os.makedirs(self.objects_path, exist_ok=True)
+        os.makedirs(self.refs_heads_path, exist_ok=True)
+        os.makedirs(self.refs_tags_path, exist_ok=True)
+        
+        # Если HEAD не существует, создаём ветку master и указываем HEAD на неё
+        if not os.path.exists(self.head_path):
+            with open(self.head_path, 'w') as f:
+                f.write('ref: refs/heads/master')
+            # Создаём файл ветки master (пока пустой, первый коммит создаст её)
+            master_path = os.path.join(self.refs_heads_path, 'master')
+            with open(master_path, 'w') as f:
+                f.write('')  # пусто, пока нет коммитов
+        
+        # Загружаем текущее состояние
+        self.current_state = {}
+        self.folder_state = {}
+
+    def _get_hash(self, data):
+        return hashlib.sha1(data).hexdigest()
+
+    def _write_object(self, data):
+        try:
+            obj_hash = self._get_hash(data)
+            obj_dir = os.path.join(self.objects_path, obj_hash[:2])
+            obj_path = os.path.join(obj_dir, obj_hash[2:])
+            os.makedirs(obj_dir, exist_ok=True)
+            with open(obj_path, 'wb') as f:
+                f.write(data)
+            return obj_hash
+        except Exception as e:
+            logger.error(f"Ошибка записи объекта: {e}")
+            raise
+
+    def _read_object(self, obj_hash):
+        try:
+            obj_path = os.path.join(self.objects_path, obj_hash[:2], obj_hash[2:])
+            with open(obj_path, 'rb') as f:
+                return f.read()
+        except FileNotFoundError:
+            logger.error(f"Объект не найден: {obj_hash}")
+            raise
+        except Exception as e:
+            logger.error(f"Ошибка чтения объекта {obj_hash}: {e}")
+            raise
+
+    def create_blob(self, file_path):
+        try:
+            with open(file_path, 'rb') as f:
+                content = f.read()
+            blob_data = b'blob ' + str(len(content)).encode() + b'\0' + content
+            return self._write_object(blob_data)
+        except PermissionError:
+            logger.warning(f"Нет прав на чтение файла: {file_path}")
+            return None
+        except Exception as e:
+            logger.error(f"Ошибка создания blob для {file_path}: {e}")
+            return None
+
+    def create_tree(self, directory_path, relative_path=""):
+        entries = []
+        
+        try:
+            items = os.listdir(directory_path)
+        except PermissionError:
+            logger.warning(f"Нет доступа к директории: {directory_path}")
+            return None
+        except Exception as e:
+            logger.error(f"Ошибка чтения директории {directory_path}: {e}")
+            return None
+            
+        for item in sorted(items):
+            if item == '.nearly_git' or 'nearly_git.py' in item:
+                continue
+                
+            item_path = os.path.join(directory_path, item)
+            item_relative_path = os.path.join(relative_path, item) if relative_path else item
+            
+            try:
+                if os.path.isfile(item_path):
+                    blob_hash = self.create_blob(item_path)
+                    if blob_hash:
+                        entries.append(('blob', blob_hash, item, item_relative_path))
+                elif os.path.isdir(item_path):
+                    subtree_hash = self.create_tree(item_path, item_relative_path)
+                    if subtree_hash:
+                        entries.append(('tree', subtree_hash, item, item_relative_path))
+            except Exception as e:
+                logger.error(f"Ошибка обработки {item_path}: {e}")
+                continue
+        
+        if not entries:
+            return None
+            
+        entries.sort(key=lambda x: (x[0] != 'tree', x[2].lower()))
+        
+        try:
+            tree_data = json.dumps([(entry[0], entry[1], entry[2]) for entry in entries]).encode()
+            tree_data = b'tree ' + str(len(tree_data)).encode() + b'\0' + tree_data
+            return self._write_object(tree_data)
+        except Exception as e:
+            logger.error(f"Ошибка создания tree для {directory_path}: {e}")
+            return None
+
+    def get_current_branch(self):
+        """Возвращает имя текущей ветки или None, если HEAD в detached state."""
+        try:
+            with open(self.head_path, 'r') as f:
+                ref = f.read().strip()
+            if ref.startswith('ref:'):
+                return ref.split('/')[-1]
+            else:
+                return None
+        except Exception as e:
+            logger.error(f"Ошибка получения текущей ветки: {e}")
+            return None
+
+    def get_branch_commit(self, branch):
+        """Возвращает хеш коммита, на который указывает ветка, или None."""
+        branch_file = os.path.join(self.refs_heads_path, branch)
+        if os.path.exists(branch_file):
+            with open(branch_file, 'r') as f:
+                commit = f.read().strip()
+                return commit if commit else None
+        return None
+
+    def update_branch(self, branch, commit_hash):
+        """Обновляет указатель ветки на новый коммит."""
+        branch_file = os.path.join(self.refs_heads_path, branch)
+        with open(branch_file, 'w') as f:
+            f.write(commit_hash)
+
+    def create_branch(self, name, start_commit=None):
+        """Создаёт новую ветку, указывающую на заданный коммит."""
+        if start_commit is None:
+            if os.path.exists(self.head_path):
+                with open(self.head_path, 'r') as f:
+                    head = f.read().strip()
+                if head.startswith('ref:'):
+                    branch = head.split('/')[-1]
+                    start_commit = self.get_branch_commit(branch)
+                else:
+                    start_commit = head
+            else:
+                start_commit = None
+        if not start_commit:
+            raise Exception("Cannot create branch: no commits")
+        branch_file = os.path.join(self.refs_heads_path, name)
+        with open(branch_file, 'w') as f:
+            f.write(start_commit)
+        logger.info(f"Ветка '{name}' создана (коммит: {start_commit[:8]})")
+
+    def switch_branch(self, name):
+        """Переключает HEAD на другую ветку."""
+        branch_file = os.path.join(self.refs_heads_path, name)
+        if not os.path.exists(branch_file):
+            raise Exception(f"Branch '{name}' does not exist")
+        with open(self.head_path, 'w') as f:
+            f.write(f'ref: refs/heads/{name}')
+        logger.info(f"Переключено на ветку '{name}'")
+
+    def get_branches(self):
+        """Возвращает список всех веток."""
+        branches = []
+        try:
+            if os.path.exists(self.refs_heads_path):
+                for branch_file in os.listdir(self.refs_heads_path):
+                    branch_path = os.path.join(self.refs_heads_path, branch_file)
+                    if os.path.isfile(branch_path):
+                        branches.append(branch_file)
+            
+            # Если нет веток, создаём master
+            if not branches:
+                branches = ['master']
+                
+            return sorted(branches)
+        except Exception as e:
+            logger.error(f"Ошибка получения списка веток: {e}")
+            return ['master']
+
+    def delete_branch(self, name):
+        """Удаляет ветку."""
+        # Запрещаем удаление текущей ветки
+        current = self.get_current_branch()
+        if name == current:
+            raise Exception("Нельзя удалить текущую ветку")
+        
+        # Запрещаем удаление master/main
+        if name in ['master', 'main']:
+            raise Exception("Нельзя удалить основную ветку")
+        
+        branch_file = os.path.join(self.refs_heads_path, name)
+        if not os.path.exists(branch_file):
+            raise Exception(f"Ветка '{name}' не существует")
+        
+        os.remove(branch_file)
+        logger.info(f"Ветка '{name}' удалена")
+        return True
+
+    def merge_branch(self, name):
+        """Сливает ветку с текущей."""
+        current_branch = self.get_current_branch()
+        
+        if name == current_branch:
+            raise Exception("Нельзя слить ветку саму с собой")
+        
+        # Получаем хеши коммитов
+        branch_commit = self.get_branch_commit(name)
+        current_commit = self.get_branch_commit(current_branch)
+        
+        if not branch_commit:
+            raise Exception(f"Ветка '{name}' не имеет коммитов")
+        
+        if not current_commit:
+            # Если текущая ветка пуста, просто переключаем указатель
+            self.update_branch(current_branch, branch_commit)
+            logger.info(f"Ветка '{name}' слита с '{current_branch}' (fast-forward)")
+            return True
+        
+        # Создаём merge-коммит
+        merge_info = {
+            'tree': self._get_current_tree_hash(),
+            'parent': [current_commit, branch_commit],
+            'author': 'Пользователь',
+            'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'message': f"Merge branch '{name}' into '{current_branch}'"
+        }
+        
+        commit_data = json.dumps(merge_info).encode()
+        commit_data = b'commit ' + str(len(commit_data)).encode() + b'\0' + commit_data
+        commit_hash = self._write_object(commit_data)
+        
+        # Обновляем текущую ветку
+        self.update_branch(current_branch, commit_hash)
+        
+        logger.info(f"Ветка '{name}' слита с '{current_branch}' (commit: {commit_hash[:8]})")
+        return True
+
+    def _get_current_tree_hash(self):
+        """Возвращает хеш текущего состояния как tree."""
+        return self.create_tree(self.base_path)
+
+    # ========== VERSIONING METHODS ==========
+    
+    def get_current_version(self):
+        """Получить текущую версию приложения из тегов."""
+        tags_path = self.refs_tags_path
+        if os.path.exists(tags_path):
+            tags = [f for f in os.listdir(tags_path) if f.startswith('v')]
+            if tags:
+                tags.sort(key=lambda x: [int(p) for p in x[1:].split('.')])
+                return tags[-1]
+        return 'v0.0.0'
+
+    def bump_version(self, bump_type='patch'):
+        """
+        Автоматическое увеличение версии.
+        bump_type: 'major', 'minor', 'patch'
+        """
+        current = self.get_current_version()
+        # Убираем 'v' и разбиваем на части
+        parts = current[1:].split('.')
+        major, minor, patch = int(parts[0]), int(parts[1]), int(parts[2])
+        
+        if bump_type == 'major':
+            major += 1
+            minor = 0
+            patch = 0
+        elif bump_type == 'minor':
+            minor += 1
+            patch = 0
+        else:  # patch
+            patch += 1
+        
+        new_version = f'v{major}.{minor}.{patch}'
+        
+        # Создаём тег
+        tags_path = self.refs_tags_path
+        os.makedirs(tags_path, exist_ok=True)
+        
+        # Получаем текущий коммит
+        current_branch = self.get_current_branch()
+        commit_hash = self.get_branch_commit(current_branch)
+        
+        if commit_hash:
+            tag_path = os.path.join(tags_path, new_version)
+            with open(tag_path, 'w') as f:
+                f.write(commit_hash)
+            logger.info(f"Version bumped to {new_version}")
+            return new_version
+        
+        return current
+
+    def get_all_versions(self):
+        """Получить список всех версий (тегов)."""
+        tags_path = self.refs_tags_path
+        versions = []
+        if os.path.exists(tags_path):
+            for tag in os.listdir(tags_path):
+                if tag.startswith('v'):
+                    tag_path = os.path.join(tags_path, tag)
+                    with open(tag_path, 'r') as f:
+                        commit_hash = f.read().strip()
+                    versions.append({
+                        'version': tag,
+                        'commit': commit_hash[:8],
+                        'full_commit': commit_hash
+                    })
+            versions.sort(key=lambda x: [int(p) for p in x['version'][1:].split('.')], reverse=True)
+        return versions
+
+    # ========== END VERSIONING METHODS ==========
+
+    def commit(self, message):
+        tree_hash = self.create_tree(self.base_path)
+        if not tree_hash:
+            logger.warning("Попытка коммита без изменений")
+            return None
+
+        parent_hash = None
+        current_branch = self.get_current_branch()
+        if current_branch:
+            parent_hash = self.get_branch_commit(current_branch)
+        else:
+            with open(self.head_path, 'r') as f:
+                parent_hash = f.read().strip()
+
+        commit_info = {
+            'tree': tree_hash,
+            'parent': parent_hash,
+            'author': 'Пользователь',
+            'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'message': message
+        }
+
+        commit_data = json.dumps(commit_info).encode()
+        commit_data = b'commit ' + str(len(commit_data)).encode() + b'\0' + commit_data
+        commit_hash = self._write_object(commit_data)
+
+        # Обновляем указатель текущей ветки или HEAD
+        if current_branch:
+            self.update_branch(current_branch, commit_hash)
+        else:
+            with open(self.head_path, 'w') as f:
+                f.write(commit_hash)
+
+        logger.info(f"Создан коммит: {commit_hash[:8]} - {message}")
+        return commit_hash
+    
+    def scan_directory_tree(self, directory_path, relative_path=""):
+        file_structure = {}
+        
+        try:
+            items = os.listdir(directory_path)
+        except PermissionError:
+            logger.warning(f"Нет доступа к директории: {directory_path}")
+            return file_structure
+        except Exception as e:
+            logger.error(f"Ошибка сканирования директории {directory_path}: {e}")
+            return file_structure
+            
+        for item in sorted(items):
+            if item == '.nearly_git' or 'nearly_git.py' in item:
+                continue
+                
+            item_path = os.path.join(directory_path, item)
+            item_relative_path = os.path.join(relative_path, item) if relative_path else item
+            
+            try:
+                if os.path.isfile(item_path):
+                    file_structure[item_relative_path] = {
+                        'type': 'file',
+                        'path': item_path,
+                        'relative_path': item_relative_path,
+                        'size': os.path.getsize(item_path),
+                        'mtime': os.path.getmtime(item_path)
+                    }
+                elif os.path.isdir(item_path):
+                    file_structure[item_relative_path] = {
+                        'type': 'dir',
+                        'path': item_path,
+                        'relative_path': item_relative_path,
+                        'children': self.scan_directory_tree(item_path, item_relative_path)
+                    }
+            except Exception as e:
+                logger.error(f"Ошибка обработки {item_path}: {e}")
+                continue
+        
+        return file_structure
+
+    def get_tracked_files_from_tree(self, tree_hash, current_path=""):
+        tracked_files = {}
+        
+        try:
+            tree_data = self._read_object(tree_hash)
+            entries = json.loads(tree_data.split(b'\0')[1])
+        except Exception as e:
+            logger.error(f"Ошибка чтения tree {tree_hash}: {e}")
+            return tracked_files
+        
+        for entry_type, entry_hash, entry_name in entries:
+            entry_path = os.path.join(current_path, entry_name) if current_path else entry_name
+            
+            try:
+                if entry_type == 'blob':
+                    tracked_files[entry_path] = entry_hash
+                elif entry_type == 'tree':
+                    tracked_files.update(self.get_tracked_files_from_tree(entry_hash, entry_path))
+            except Exception as e:
+                logger.error(f"Ошибка обработки entry {entry_name}: {e}")
+                continue
+        
+        return tracked_files
+
+    def get_current_commit(self):
+        """Возвращает хеш текущего коммита"""
+        if not os.path.exists(self.head_path):
+            return None
+    
+        try:
+            with open(self.head_path, 'r') as f:
+                head_content = f.read().strip()
+            
+            if head_content.startswith('ref:'):
+                ref_part = head_content.split(' ', 1)[1]
+                branch_name = ref_part.split('/')[-1]
+                return self.get_branch_commit(branch_name)
+            else:
+                return head_content if head_content else None
+                
+        except Exception as e:
+            logger.error(f"Ошибка получения текущего коммита: {e}")
+            return None
+
+    def get_status(self):
+        """Определяет статус изменений файлов"""
+        changes = {'modified': [], 'new': [], 'deleted': []}
+        
+        try:
+            file_structure = self.scan_directory_tree(self.base_path)
+        
+            def extract_files(structure, base_path=""):
+                files = {}
+                for key, value in structure.items():
+                    if value['type'] == 'file':
+                        files[key] = value['path']
+                    elif value['type'] == 'dir':
+                        files.update(extract_files(value['children'], key))
+                return files
+        
+            current_file_paths = extract_files(file_structure)
+        
+            tracked_files = {}
+            commit_hash = self.get_current_commit()
+        
+            if commit_hash:
+                commit_data = self._read_object(commit_hash)
+                commit_info = json.loads(commit_data.split(b'\0')[1])
+                tracked_files = self.get_tracked_files_from_tree(commit_info['tree'])
+        
+            for tracked_file in tracked_files:
+                if tracked_file not in current_file_paths:
+                    changes['deleted'].append(tracked_file)
+        
+            for file_rel_path, file_full_path in current_file_paths.items():
+                if file_rel_path in tracked_files:
+                    current_hash = self.create_blob(file_full_path)
+                    if current_hash and current_hash != tracked_files[file_rel_path]:
+                        changes['modified'].append(file_rel_path)
+                else:
+                    changes['new'].append(file_rel_path)
+            
+            logger.debug(f"Статус: измененных={len(changes['modified'])}, новых={len(changes['new'])}, удаленных={len(changes['deleted'])}")
+            return changes, file_structure
+        except Exception as e:
+            logger.error(f"Ошибка получения статуса: {e}")
+            return changes, {}
+
+    def get_history(self):
+        """Возвращает историю коммитов"""
+        history = []
+        
+        try:
+            current_hash = self.get_current_commit()
+        
+            while current_hash:
+                try:
+                    commit_data = self._read_object(current_hash)
+                    commit_info = json.loads(commit_data.split(b'\0')[1])
+                    
+                    history.append({
+                        'hash': current_hash[:8],
+                        'message': commit_info['message'],
+                        'author': commit_info['author'],
+                        'timestamp': commit_info['timestamp'],
+                        'full_hash': current_hash
+                    })
+                
+                    current_hash = commit_info.get('parent')
+                    if not current_hash:
+                        break
+                except Exception as e:
+                    logger.error(f"Ошибка чтения коммита {current_hash}: {e}")
+                    break
+                 
+            logger.info(f"Загружено коммитов: {len(history)}")
+            return history
+        except Exception as e:
+            logger.error(f"Ошибка получения истории: {e}")
+            return history
+
+    def export_data(self):
+        """Экспортирует всю историю и состояние в JSON для резервного копирования"""
+        export_data = {
+            'version': APP_VERSION,
+            'export_date': datetime.now().isoformat(),
+            'base_path': self.base_path,
+            'history': [],
+            'current_state': {
+                'files': {},
+                'last_commit': None,
+                'last_scan': None
+            }
+        }
+        
+        try:
+            # Экспортируем историю коммитов
+            history = self.get_history()
+            for commit in history:
+                try:
+                    commit_data = self._read_object(commit['full_hash'])
+                    commit_info = json.loads(commit_data.split(b'\0')[1])
+                    export_data['history'].append({
+                        'hash': commit['full_hash'],
+                        'tree': commit_info['tree'],
+                        'parent': commit_info['parent'],
+                        'author': commit_info['author'],
+                        'timestamp': commit_info['timestamp'],
+                        'message': commit_info['message']
+                    })
+                except Exception as e:
+                    logger.error(f"Ошибка экспорта коммита {commit['hash']}: {e}")
+            
+            # Экспортируем текущее состояние
+            if hasattr(self, 'current_state') and self.current_state:
+                files_export = {}
+                for path, file_info in self.current_state.get('files', {}).items():
+                    files_export[path] = {
+                        'name': file_info['name'],
+                        'path': file_info['path'],
+                        'size': file_info['size'],
+                        'hash': file_info['hash'],
+                        'lastModified': file_info.get('lastModified', 0),
+                        'type': file_info.get('type', 'binary')
+                    }
+                
+                export_data['current_state'] = {
+                    'files': files_export,
+                    'last_commit': self.current_state.get('last_commit'),
+                    'last_scan': self.current_state.get('last_scan')
+                }
+            
+            # Экспортируем состояние папок
+            if hasattr(self, 'folder_state'):
+                export_data['folder_state'] = self.folder_state
+            
+            logger.info("Экспорт данных выполнен успешно")
+            return export_data
+        except Exception as e:
+            logger.error(f"Ошибка экспорта данных: {e}")
+            return export_data
+    
+    def import_data(self, import_data):
+        """Импортирует данные из JSON резервной копии"""
+        try:
+            if import_data.get('version') != APP_VERSION:
+                logger.warning(f"Версия резервной копии ({import_data.get('version')}) отличается от текущей ({APP_VERSION})")
+            
+            self.imported_data = import_data
+            logger.info("Импорт данных выполнен успешно")
+            return True
+        except Exception as e:
+            logger.error(f"Ошибка импорта данных: {e}")
+            return False
+
+def get_file_type(filename):
+    ext = os.path.splitext(filename)[1].lower()
+    text_extensions = ['.txt', '.py', '.js', '.html', '.css', '.json', '.xml', '.csv', '.md', '.yml', '.yaml', '.ini', '.conf', '.log', '.sh', '.bat', '.ps1']
+    image_extensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.svg', '.webp', '.ico']
+    archive_extensions = ['.zip', '.rar', '.7z', '.tar', '.gz', '.bz2', '.xz']
+    
+    if ext in text_extensions:
+        return 'text'
+    if ext in image_extensions:
+        return 'image'
+    if ext in archive_extensions:
+        return 'archive'
+    return 'binary'
+
+def is_text_file(filepath):
+    try:
+        with open(filepath, 'rb') as f:
+            chunk = f.read(1024)
+        chunk.decode('utf-8')
+        return True
+    except UnicodeDecodeError:
+        return False
+    except Exception as e:
+        logger.error(f"Ошибка проверки текстового файла {filepath}: {e}")
+        return False
+
+def detect_encoding(filepath):
+    encodings = ['utf-8', 'windows-1251', 'iso-8859-1', 'cp866']
+    for enc in encodings:
+        try:
+            with open(filepath, 'r', encoding=enc) as f:
+                f.read(1024)
+            return enc
+        except UnicodeDecodeError:
+            continue
+        except Exception as e:
+            logger.error(f"Ошибка при проверке кодировки {enc} для {filepath}: {e}")
+            continue
+    return 'binary'
+
+def generate_file_tree_html(structure, status, level=0):
+    """Генерирует HTML-дерево файлов с подсветкой изменённых/новых."""
+    html = ""
+    try:
+        for key, value in sorted(structure.items()):
+            indent = "&nbsp;" * (level * 4)
+            if value['type'] == 'file':
+                file_class = ""
+                rel_path = value['relative_path']
+                if rel_path in status['modified']:
+                    file_class = 'file-modified'
+                elif rel_path in status['new']:
+                    file_class = 'file-new'
+                html += f'{indent}📄 <span class="file {file_class}" onclick="viewFile(\'{rel_path}\')">{key}</span><br>'
+            elif value['type'] == 'dir':
+                folder_id = "folder_" + value['relative_path'].replace('/', '_').replace('\\', '_')
+                html += f'<div class="folder" data-folder-id="{folder_id}" onclick="toggleFolder(\'{value["relative_path"]}\')">{indent}📁 {key}</div>'
+                html += f'<div id="{folder_id}" class="folder-content">{generate_file_tree_html(value["children"], status, level + 1)}</div>'
+    except Exception as e:
+        logger.error(f"Ошибка генерации дерева файлов: {e}")
+    return html
+
+# Функция для оценки времени архивирования
+def estimate_archive_time(base_path, mode='quick'):
+    """Оценивает примерное время создания архива"""
+    start_time = time.time()
+    total_size = 0
+    file_count = 0
+    
+    try:
+        for root, dirs, files in os.walk(base_path):
+            if mode == 'quick' and '.nearly_git' in dirs:
+                dirs.remove('.nearly_git')
+            
+            for file in files:
+                file_path = os.path.join(root, file)
+                try:
+                    total_size += os.path.getsize(file_path)
+                    file_count += 1
+                except Exception as e:
+                    logger.warning(f"Не удалось получить размер файла {file_path}: {e}")
+                    continue
+        
+        speed = 10 * 1024 * 1024 if mode == 'quick' else 5 * 1024 * 1024
+        estimated_seconds = total_size / speed if speed > 0 else 0
+        
+        logger.debug(f"Оценка архива: {file_count} файлов, {total_size/(1024*1024):.2f}MB, {estimated_seconds:.1f}сек")
+        
+        return {
+            'file_count': file_count,
+            'total_size': total_size,
+            'estimated_seconds': estimated_seconds,
+            'estimated_human': humanize.naturaldelta(estimated_seconds),
+            'needs_progress': estimated_seconds > 60
+        }
+    except Exception as e:
+        logger.error(f"Ошибка оценки времени архива: {e}")
+        return {
+            'file_count': 0,
+            'total_size': 0,
+            'estimated_seconds': 0,
+            'estimated_human': "0 сек",
+            'needs_progress': False
+        }
+
+# Функция для выбора папки сохранения через диалог
+def select_save_directory():
+    """Открывает диалог выбора папки для сохранения ZIP-архива"""
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes('-topmost', True)
+    
+    try:
+        directory = filedialog.askdirectory(
+            title="📁 Выберите папку для сохранения ZIP-архива",
+            initialdir=os.path.expanduser("~")
+        )
+        
+        root.destroy()
+        
+        if directory:
+            logger.info(f"Выбрана папка для сохранения: {directory}")
+        else:
+            logger.info("Выбор папки для сохранения отменён")
+            
+        return directory
+    except Exception as e:
+        logger.error(f"Ошибка при выборе папки для сохранения: {e}")
+        root.destroy()
+        return None
+
+# Глобальная переменная для отслеживания прогресса архивации
+archive_progress = {
+    'in_progress': False,
+    'total_files': 0,
+    'processed_files': 0,
+    'current_file': '',
+    'start_time': 0,
+    'mode': '',
+    'cancel': False
+}
+
+nearly_git = None
+app = Flask(__name__)
+
+# Настройка логирования для Flask
+@app.before_request
+def log_request_info():
+    logger.debug(f'Запрос: {request.method} {request.path}')
+
+@app.after_request
+def log_response_info(response):
+    logger.debug(f'Ответ: {response.status}')
+    return response
+
+# Обработчик ошибок Flask
+@app.errorhandler(Exception)
+def handle_exception(e):
+    logger.error(f"Необработанная ошибка: {e}\n{traceback.format_exc()}")
+    return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
+
+# HTML-шаблон (сокращенная версия для экономии места)
+HTML_TEMPLATE = '''
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>nearly_Git</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>nearly_Git (локальная версия)</h1>
+        <p>Рабочая папка: <strong>{{ base_path }}</strong></p>
+        
+        <div class="tab-container">
+            <button class="tab active" onclick="switchTab('status')">Статус</button>
+            <button class="tab" onclick="switchTab('commit')">Коммит</button>
+            <button class="tab" onclick="switchTab('history')">История</button>
+        </div>
+
+        <div id="status" class="tab-content active">
+            <h2>Статус изменений</h2>
+            <div id="statusContent">
+                Измененные: {{ modified|length }}, Новые: {{ new|length }}, Удаленные: {{ deleted|length }}
+            </div>
+        </div>
+
+        <div id="commit" class="tab-content">
+            <h2>Создать коммит</h2>
+            <textarea id="commitMessage" placeholder="Опишите изменения..."></textarea>
+            <button onclick="createCommit()">Зафиксировать</button>
+        </div>
+
+        <div id="history" class="tab-content">
+            <h2>История коммитов</h2>
+            <div id="historyContent">
+                {% for commit in history %}
+                <div class="commit">
+                    <strong>{{ commit.hash }}</strong>: {{ commit.message }}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+            document.getElementById(tabName).classList.add('active');
+        }
+
+        async function createCommit() {
+            const message = document.getElementById('commitMessage').value;
+            const response = await fetch('/commit', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: message })
+            });
+            const data = await response.json();
+            if (data.success) {
+                alert('Коммит создан: ' + data.hash);
+                location.reload();
+            } else {
+                alert('Ошибка: ' + data.error);
+            }
+        }
+    </script>
+</body>
+</html>
+'''
+
+@app.route('/')
+def index():
+    global nearly_git
+    if not nearly_git:
+        return "nearly_Git не инициализирован"
+    
+    try:
+        status, file_structure = nearly_git.get_status()
+        history = nearly_git.get_history()
+        
+        file_tree_html = generate_file_tree_html(file_structure, status)
+        
+        return render_template_string(
+            HTML_TEMPLATE,
+            base_path=nearly_git.base_path,
+            modified=status['modified'],
+            new=status['new'],
+            deleted=status['deleted'],
+            history=history,
+            file_tree=file_tree_html
+        )
+    except Exception as e:
+        logger.error(f"Ошибка при загрузке главной страницы: {e}")
+        return "Произошла внутренняя ошибка", 500
+
+@app.route('/commit', methods=['POST'])
+def commit():
+    global nearly_git
+    
+    try:
+        message = request.json.get('message', '')
+        commit_hash = nearly_git.commit(message)
+        
+        if commit_hash:
+            return jsonify({'success': True, 'hash': commit_hash[:8]})
+        else:
+            return jsonify({'success': False, 'error': 'Нет файлов для коммита'})
+    except Exception as e:
+        logger.error(f"Ошибка создания коммита: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+def open_browser():
+    webbrowser.open_new('http://127.0.0.1:5000/')
+
+if __name__ == '__main__':
+    try:
+        import humanize
+    except ImportError:
+        print("⚠️ Рекомендуется: pip install humanize")
+        import sys
+        class humanize_stub:
+            @staticmethod
+            def naturaldelta(seconds):
+                return f"{seconds} сек"
+        sys.modules['humanize'] = humanize_stub
+    
+    try:
+        # Используем функцию с запоминанием последней папки
+        selected_dir = select_directory_with_last_path()
+        if not selected_dir:
+            print("❌ Папка не выбрана. Выход.")
+            sys.exit(1)
+        
+        nearly_git = NearlyGit(selected_dir)
+        os.chdir(selected_dir)
+        
+        threading.Timer(1, open_browser).start()
+        
+        logger.info(f"Программа запущена. Папка: {selected_dir}")
+        print("🚀 nearly_Git запущен!")
+        print("📂 Папка:", selected_dir)
+        print("🌐 Адрес: http://127.0.0.1:5000")
+        
+        app.run(debug=False, use_reloader=False, host='127.0.0.1', port=5000)
+    except Exception as e:
+        logger.critical(f"Критическая ошибка при запуске: {e}")
+        print(f"❌ Ошибка: {e}")
+        sys.exit(1)

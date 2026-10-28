@@ -1,0 +1,57 @@
+---
+id: "1773613383501"
+title: "КОНТЕКСТНАЯ КАПСУЛА: Локальная копия kotvetu.ru (Drupal 10)"
+content_type: "text"
+imported_from: "markdown"
+imported_at: "2026-03-23T02:06:21.228Z"
+modified: "2026-06-04T06:56:23.645545"
+---
+
+# КОНТЕКСТНАЯ КАПСУЛА: Локальная копия kotvetu.ru (Drupal 10)
+
+## Metadata
+- **ID:** 1773613383501
+- **Language:** Not specified
+- **Created:** 16.03.2026, 04:23:03
+- **Updated:** 16.03.2026, 04:23:03
+
+## Content
+# ОС: Ubuntu в WSL2 (Windows 10)
+# Домен: kotvetu.local
+# Путь к сайту: /var/www/kotvetu/2026-03-14/web/
+# База данных: kotvetu_kot (пользователь: kotvetu_kot, пароль: D11ds21FK25)
+# Префикс таблиц: kod_
+# Веб-сервер: Apache (конфиг: /etc/apache2/sites-available/kotvetu.conf)
+# IP WSL2: 172.19.235.173 (прописан в Windows hosts)
+✅ ВЫПОЛНЕННЫЕ ДЕЙСТВИЯ
+
+Распакован архив 2026-03-14.rar → /var/www/kotvetu/
+Импортирован дамп БД kotvetu_kot.sql.gz
+Настроены права: chown -R www-data:www-data /var/www/kotvetu/2026-03-14/web/
+Исправлен конфиг Apache (DocumentRoot и Directory)
+Добавлены trusted_host_patterns для kotvetu.local
+Настроен перенос домена через Windows hosts
+⚡ КРИТИЧНО ВАЖНО
+
+Версия Drupal: 10 (не менять!)
+Пароль БД: D11ds21FK25
+Права файлов: владелец www-data
+WSL2 networking: использовать IP WSL2 в Windows hosts, а не 127.0.0.1
+🚨 ТИПИЧНЫЕ ПРОБЛЕМЫ И РЕШЕНИЯ
+
+bash
+# Ошибка 400: Проверить trusted_host_patterns в settings.php
+# Ошибка 403: Права файлов (chown/chmod) или путь в Directory конфига Apache
+# Домен не resolves: Очистить DNS (ipconfig /flushdns) и проверить hosts
+📁 СТРУКТУРА ПАПОК
+
+swift
+/var/www/kotvetu/
+└── 2026-03-14/
+    └── web/ ← DocumentRoot
+        ├── core/
+        ├── sites/default/settings.php
+        └── sites/default/files/
+
+---
+*Exported from Instruction Export Module 17.03.2026, 10:20:49*

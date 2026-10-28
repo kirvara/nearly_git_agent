@@ -1,0 +1,27 @@
+---
+id: "5a897e28"
+title: "Home_Gydromet_sprint_1"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-04-05T08:25:33.524866"
+modified: "2026-06-04T07:43:57.389718"
+---
+
+Спринт 1. Модуль погодного API и геокодирования
+Задачи:
+
+Реализовать geocoder.py:
+
+Функция get_coordinates_by_address(address) – запрос к Яндекс.Геокодеру, возвращает (lat, lon).
+
+Функция get_address_by_coordinates(lat, lon) – обратное геокодирование (для отображения названия места).
+
+Реализовать weather_api.py:
+
+Функция fetch_weather_data(lat, lon) – получает текущую погоду (Open-Meteo current_weather).
+
+Функция fetch_hourly_history(lat, lon, hours_back=12) – получает почасовые данные за последние 12 часов (параметры: temperature_2m, relativehumidity_2m, pressure_msl, windspeed_10m, winddirection_10m, cloudcover, precipitation, visibility).
+
+Обработка ошибок (нет сети, неверные координаты, лимиты API).
+
+Написать юнит-тесты для API-вызовов (mock-объекты).

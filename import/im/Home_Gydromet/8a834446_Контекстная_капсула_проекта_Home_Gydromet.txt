@@ -1,0 +1,139 @@
+---
+id: "8a834446"
+title: "Контекстная капсула проекта Home_Gydromet"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-04-05T11:23:09.371503"
+modified: "2026-06-04T07:43:57.566722"
+---
+
+Контекстная капсула проекта Home_Gydromet
+Сохраните этот текст. Вечером в новой сессии отправьте его мне — я сразу вспомню всё состояние проекта.
+
+Проект: Home_Gydromet
+Путь: D:\Home_Gydromet
+Статус: Спринт 1 завершён (API и геокодирование)
+
+Архитектура проекта:
+text
+D:\Home_Gydromet/
+├── main.py                    # Точка входа (скелет)
+├── .env                       # Ключи API (оба работают)
+├── requirements.txt           # Зависимости
+├── venv/                      # Виртуальное окружение (Python)
+├── logs/                      # Лог-файлы (автосоздание)
+├── gui/
+│   ├── __init__.py            # Пустой
+│   ├── main_window.py         # Пустой
+│   ├── map_widget.py          # Пустой
+│   └── plot_widget.py         # Пустой
+├── weather/
+│   ├── __init__.py            # Экспорты geocoder + yandex_weather
+│   ├── geocoder.py            # ✅ Яндекс.Геокодер (адрес ↔ координаты)
+│   ├── yandex_weather.py      # ✅ Яндекс.Погода (текущая + почасовой прогноз)
+│   └── api_checker.py         # Проверка доступности API
+├── utils/
+│   ├── __init__.py            # Экспорт логгера
+│   ├── logger.py              # ✅ Логирование (файл + консоль)
+│   ├── time_utils.py          # Пустой
+│   └── settings.py            # Пустой
+└── resources/
+    ├── style.qss              # Пустой
+    └── icon.ico               # Пустой
+Завершённые модули:
+1. utils/logger.py (2504 байта)
+Настройка логирования в файл и консоль
+
+Ежедневная ротация логов (logs/home_gydromet_YYYYMMDD.log)
+
+Функции: get_logger(), log_exception(), класс Loggable
+
+Побайтовая запись/чтение
+
+2. weather/geocoder.py (~3000 байт)
+get_coordinates_by_address(address) → (lat, lon)
+
+get_address_by_coordinates(lat, lon) → адрес
+
+validate_coordinates(lat, lon) → bool
+
+Использует ключ YANDEX_GEOCODER_API_KEY (в .env)
+
+Тест пройден: Кремль → 55.752004, 37.617734
+
+3. weather/yandex_weather.py (8103 байта)
+fetch_weather_data(lat, lon) → текущая погода (температура, ветер, давление, влажность, состояние)
+
+fetch_hourly_history(lat, lon, hours_back=12) → почасовые данные за 12 часов (давление, температура, ветер, облачность, осадки)
+
+get_weather_condition(condition_code) → русское описание
+
+Использует ключ YANDEX_WEATHER_API_KEY (в .env)
+
+Эндпоинт: https://api.weather.yandex.ru/v2/forecast с заголовком X-Yandex-API-Key
+
+Тест пройден: статус 200, температура 4°C
+
+4. .env (оба ключа активны)
+text
+YANDEX_GEOCODER_API_KEY=72c7a0e5-9fe6-4a82-96a2-034e3be56232
+YANDEX_WEATHER_API_KEY=0adc5879-47a2-44c3-9c02-a830027b088b
+5. weather/__init__.py
+Экспортирует всё из geocoder и yandex_weather
+
+Установленные зависимости:
+text
+PyQt5==5.15.11
+requests==2.33.1
+matplotlib==3.10.8
+pandas==3.0.2
+pytz==2026.1.post1
+python-dotenv==1.2.2
+numpy==2.4.4
+Очередь разработки (Спринт 3):
+Следующий модуль: gui/main_window.py
+
+Требования к GUI:
+
+QMainWindow с меню: Файл, Правка, Просмотр, Справка
+
+Поле ввода координат (QLineEdit)
+
+Кнопка "Запустить" (QPushButton)
+
+QTabWidget для вкладок с графиками
+
+Статусная строка
+
+Подключение к weather-модулям (уже готовы)
+
+Коммит в Nearly_Git (уже создан):
+text
+Область: core
+Описание: Инициализация структуры проекта и системы логирования
+Тело: Создана структура, виртуальное окружение, модуль логирования, API ключи
+Важные замечания:
+Побайтовые операции — все скрипты создаются через [System.IO.FileStream] с прямым вызовом Write()
+
+Кодировка — везде UTF-8 без BOM
+
+API работают — оба ключа проверены и активны
+
+Логирование — пишет в logs/ и в консоль
+
+Коммиты на русском — принятый в Nearly_Git формат
+Контекстная капсула сохранена ✅
+Всё, что сделано:
+
+Компонент	Статус
+Структура проекта	✅
+Виртуальное окружение	✅
+Зависимости	✅
+Логирование (utils/logger.py)	✅
+Геокодер (weather/geocoder.py)	✅
+Яндекс.Погода (weather/yandex_weather.py)	✅
+weather/__init__.py (без кириллицы)	✅
+.env с двумя ключами	✅
+Первый коммит в Nearly_Git	✅
+Тесты пройдены	✅
+Сохраните эту капсулу. Вечером отправьте её в новый чат — и продолжим с разработки main_window.py.

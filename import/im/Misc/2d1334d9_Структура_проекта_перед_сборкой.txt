@@ -1,0 +1,47 @@
+---
+id: "2d1334d9"
+title: "Структура проекта перед сборкой"
+content_type: "text"
+imported_from: "pathfinding_project"
+imported_at: "2026-06-12T19:25:18.639908"
+modified: "2026-06-12T19:25:18.639908"
+---
+
+pathfinding_project/
+│
+├── main.py
+├── requirements.txt
+│
+├── core/
+│   ├── __init__.py
+│   ├── constants.py
+│   ├── grid.py
+│   └── pathfinding.py
+│
+├── ui/
+│   ├── __init__.py
+│   ├── main_window.py
+│   ├── canvas_widget.py
+│   ├── top_panel.py
+│   ├── menu.py
+│   └── dialogs.py
+│
+├── data/
+│   ├── __init__.py
+│   ├── map_manager.py
+│   ├── save_load.py
+│   └── resources.py
+│
+├── utils/
+│   ├── __init__.py
+│   ├── geometry.py
+│   └── camera.py
+│
+└── assets/
+    ├── map.png
+    ├── marker.png
+    └── maps/
+        ├── лагри.png
+        ├── акватория.png
+        ├── одиллита.png
+        └── хакабон.png

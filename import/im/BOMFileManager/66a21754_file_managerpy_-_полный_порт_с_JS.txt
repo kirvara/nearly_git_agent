@@ -1,0 +1,395 @@
+---
+id: "66a21754"
+title: "file_manager.py - полный порт с JS"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-04-02T11:06:27.848291"
+modified: "2026-06-04T07:43:56.970134"
+---
+
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+import os
+import shutil
+import chardet
+import logging
+from pathlib import Path
+from datetime import datetime
+from typing import Dict, List, Optional, Any
+
+class FileManager:
+    def __init__(self):
+        self.supported_encodings = ['utf-8', 'utf-16', 'utf-16-le', 'utf-16-be', 
+                                   'windows-1251', 'cp1251', 'iso-8859-1', 'ascii',
+                                   'windows-1252', 'cp1252', 'koi8-r', 'cp866', 'macroman']
+        self.logger = self._setup_logging()
+    
+    def _setup_logging(self):
+        """Настройка логирования"""
+        logging.basicConfig(
+            level=logging.INFO,
+            format='%(asctime)s - %(levelname)s - %(message)s',
+            handlers=[
+                logging.FileHandler('bom_manager.log', encoding='utf-8'),
+                logging.StreamHandler()
+            ]
+        )
+        return logging.getLogger(__name__)
+
+    def detect_encoding(self, file_path: str) -> Dict[str, Any]:
+        """
+        Определение кодировки файла с обнаружением BOM (порт с JS)
+        Возвращает: dict с информацией о кодировке и BOM
+        """
+        try:
+            with open(file_path, 'rb') as f:
+                buffer = f.read()
+            
+            if not buffer or len(buffer) == 0:
+                return {'success': True, 'encoding': 'empty', 'has_bom': False, 'file_size': 0}
+            
+            # Проверка BOM (порт с JS)
+            bom_info = self._detect_bom(buffer)
+            
+            # Если нашли BOM, используем его кодировку
+            if bom_info['has_bom'] and bom_info['encoding']:
+                encoding = bom_info['encoding']
+                confidence = 1.0
+            else:
+                # Используем chardet для определения кодировки (аналог jschardet)
+                detection = chardet.detect(buffer)
+                encoding = detection['encoding'].lower() if detection['confidence'] > 0.85 else 'unknown'
+                confidence = detection['confidence']
+                
+                # Маппинг кодировок как в JS модуле
+                encoding_map = {
+                    'iso-8859-1': 'windows-1252',
+                    'iso-8859-15': 'windows-1252',
+                    'ascii': 'utf-8',
+                    'macintosh': 'macroman',
+                    'windows-1251': 'windows-1251',
+                    'cp1251': 'windows-1251',
+                    'cp1252': 'windows-1252',
+                    'koi8-r': 'koi8-r',
+                    'cp866': 'cp866'
+                }
+                encoding = encoding_map.get(encoding, encoding)
+            
+            # Пробуем прочитать sample текста для проверки
+            sample_text = ''
+            try:
+                sample_text = buffer.decode(encoding, errors='ignore')[:100]
+            except (UnicodeDecodeError, LookupError):
+                sample_text = 'Не удалось прочитать текст'
+            
+            return {
+                'success': True,
+                'file_path': file_path,
+                'file_name': os.path.basename(file_path),
+                'encoding': encoding,
+                'has_bom': bom_info['has_bom'],
+                'bom_type': bom_info['bom_type'],
+                'file_size': len(buffer),
+                'confidence': confidence,
+                'sample_text': sample_text,
+                'needs_conversion': encoding != 'utf-8'
+            }
+            
+        except Exception as e:
+            self.logger.error(f"Ошибка определения кодировки {file_path}: {e}")
+            return {'success': False, 'error': str(e)}
+    
+    def _detect_bom(self, buffer: bytes) -> Dict[str, Any]:
+        """Определение BOM в данных (порт с JS)"""
+        bom_signatures = {
+            b'\xef\xbb\xbf': {'encoding': 'utf-8', 'bom_type': 'utf-8', 'length': 3},
+            b'\xff\xfe': {'encoding': 'utf-16-le', 'bom_type': 'utf-16-le', 'length': 2},
+            b'\xfe\xff': {'encoding': 'utf-16-be', 'bom_type': 'utf-16-be', 'length': 2},
+            b'\xff\xfe\x00\x00': {'encoding': 'utf-32-le', 'bom_type': 'utf-32-le', 'length': 4},
+            b'\x00\x00\xfe\xff': {'encoding': 'utf-32-be', 'bom_type': 'utf-32-be', 'length': 4}
+        }
+        
+        for bom, info in bom_signatures.items():
+            if buffer.startswith(bom):
+                return {
+                    'has_bom': True,
+                    'bom_type': info['bom_type'],
+                    'encoding': info['encoding'],
+                    'bom_length': info['length']
+                }
+        
+        return {'has_bom': False, 'bom_type': None, 'encoding': None, 'bom_length': 0}
+    
+    def convert_file_to_utf8(self, file_path: str, options: Dict[str, Any] = None) -> Dict[str, Any]:
+        """
+        Перекодировка файла в UTF-8 (порт с JS)
+        """
+        if options is None:
+            options = {}
+        
+        try:
+            create_backup = options.get('create_backup', True)
+            remove_bom = options.get('remove_bom', True)
+            add_bom = options.get('add_bom', False)
+            
+            self.logger.info('=== ПЕРЕКОДИРОВКА ФАЙЛА В UTF-8 ===')
+            self.logger.info(f'Файл: {file_path}')
+            
+            # Читаем файл как buffer
+            with open(file_path, 'rb') as f:
+                buffer = f.read()
+            
+            original_size = len(buffer)
+            encoding_info = self.detect_encoding(file_path)
+            
+            if not encoding_info['success']:
+                return encoding_info
+            
+            original_encoding = encoding_info['encoding']
+            has_bom = encoding_info['has_bom']
+            
+            self.logger.info(f'Исходная кодировка: {original_encoding}')
+            self.logger.info(f'Размер файла: {original_size} байт')
+            
+            # Если файл уже в UTF-8 и не требуется изменений BOM
+            if original_encoding == 'utf-8':
+                if (not remove_bom or not has_bom) and (not add_bom or has_bom):
+                    self.logger.info('✅ Файл уже в UTF-8, перекодировка не требуется')
+                    return {
+                        'success': True,
+                        'converted': False,
+                        'original_encoding': 'utf-8',
+                        'file_size': original_size,
+                        'message': 'Файл уже в кодировке UTF-8'
+                    }
+            
+            # Создаем backup если требуется
+            backup_path = None
+            if create_backup:
+                backup_path = f"{file_path}.backup"
+                shutil.copy2(file_path, backup_path)
+                self.logger.info(f'✅ Backup создан: {backup_path}')
+            
+            content = ""
+            new_buffer = b""
+            
+            # Перекодируем содержимое
+            if original_encoding == 'utf-8':
+                # Файл уже в UTF-8, работаем с BOM
+                content = buffer.decode('utf-8')
+                
+                # Удаляем BOM если требуется
+                if remove_bom and content and ord(content[0]) == 0xFEFF:
+                    content = content[1:]
+            else:
+                # Конвертируем из другой кодировки в UTF-8
+                try:
+                    content = buffer.decode(original_encoding)
+                except (UnicodeDecodeError, LookupError) as decode_error:
+                    self.logger.info('❌ Ошибка декодирования, пробуем альтернативные кодировки...')
+                    
+                    # Пробуем альтернативные кодировки для русского текста
+                    alternative_encodings = ['windows-1251', 'cp866', 'koi8-r', 'iso-8859-5', 'latin1']
+                    decoded = False
+                    
+                    for alt_encoding in alternative_encodings:
+                        try:
+                            content = buffer.decode(alt_encoding)
+                            self.logger.info(f'✅ Успешно декодировано как {alt_encoding}')
+                            decoded = True
+                            break
+                        except (UnicodeDecodeError, LookupError):
+                            continue
+                    
+                    if not decoded:
+                        raise Exception(f'Не удалось декодировать файл. Попробованные кодировки: {original_encoding}, {", ".join(alternative_encodings)}')
+            
+            # Создаем новый buffer с UTF-8
+            if add_bom:
+                bom = b'\xef\xbb\xbf'
+                content_buffer = content.encode('utf-8')
+                new_buffer = bom + content_buffer
+            else:
+                new_buffer = content.encode('utf-8')
+            
+            # Записываем перекодированный файл
+            with open(file_path, 'wb') as f:
+                f.write(new_buffer)
+            
+            new_size = len(new_buffer)
+            self.logger.info('✅ Файл перекодирован в UTF-8')
+            self.logger.info(f'Новый размер: {new_size} байт')
+            self.logger.info(f'Изменение размера: {new_size - original_size} байт')
+            
+            return {
+                'success': True,
+                'converted': True,
+                'original_encoding': original_encoding,
+                'new_encoding': 'utf-8',
+                'original_size': original_size,
+                'new_size': new_size,
+                'backup_path': backup_path,
+                'size_change': new_size - original_size
+            }
+            
+        except Exception as e:
+            self.logger.error(f'❌ Ошибка перекодировки: {e}')
+            return {
+                'success': False,
+                'error': str(e)
+            }
+    
+    def convert_folder_to_utf8(self, folder_path: str, options: Dict[str, Any] = None) -> Dict[str, Any]:
+        """
+        Перекодировка всей папки в UTF-8 (порт с JS)
+        """
+        if options is None:
+            options = {}
+        
+        try:
+            import re
+            file_filter = options.get('file_filter')
+            recursive = options.get('recursive', False)
+            
+            self.logger.info('=== ПЕРЕКОДИРОВКА ПАПКИ В UTF-8 ===')
+            self.logger.info(f'Папка: {folder_path}')
+            
+            # Получаем список файлов
+            if recursive:
+                target_files = self._get_files_recursive(folder_path)
+            else:
+                target_files = [os.path.join(folder_path, f) for f in os.listdir(folder_path)]
+            
+            # Фильтрация файлов
+            target_files = [f for f in target_files if os.path.isfile(f)]
+            
+            if file_filter:
+                pattern = re.compile(file_filter)
+                target_files = [f for f in target_files if pattern.search(os.path.basename(f))]
+            
+            self.logger.info(f'Найдено файлов для обработки: {len(target_files)}')
+            
+            results = []
+            converted_count = 0
+            error_count = 0
+            
+            # Обрабатываем файлы
+            for file_path in target_files:
+                self.logger.info(f'--- Обработка: {os.path.basename(file_path)} ---')
+                
+                try:
+                    result = self.convert_file_to_utf8(file_path, options)
+                    result['file'] = file_path
+                    result['file_name'] = os.path.basename(file_path)
+                    results.append(result)
+                    
+                    if result['success'] and result.get('converted', False):
+                        converted_count += 1
+                except Exception as e:
+                    results.append({
+                        'file': file_path,
+                        'file_name': os.path.basename(file_path),
+                        'success': False,
+                        'error': str(e)
+                    })
+                    error_count += 1
+            
+            self.logger.info('\n=== РЕЗУЛЬТАТЫ ПЕРЕКОДИРОВКИ ===')
+            self.logger.info(f'Обработано файлов: {len(target_files)}')
+            self.logger.info(f'Успешно перекодировано: {converted_count}')
+            self.logger.info(f'Ошибок: {error_count}')
+            
+            return {
+                'success': True,
+                'total_files': len(target_files),
+                'converted_files': converted_count,
+                'error_files': error_count,
+                'results': results
+            }
+            
+        except Exception as e:
+            self.logger.error(f'❌ Ошибка перекодировки папки: {e}')
+            return {
+                'success': False,
+                'error': str(e)
+            }
+    
+    def _get_files_recursive(self, directory: str) -> List[str]:
+        """Рекурсивный поиск файлов"""
+        files = []
+        for root, dirs, filenames in os.walk(directory):
+            for filename in filenames:
+                files.append(os.path.join(root, filename))
+        return files
+    
+    def analyze_folder_encodings(self, folder_path: str, options: Dict[str, Any] = None) -> Dict[str, Any]:
+        """
+        Анализ кодировок в папке (порт с JS)
+        """
+        if options is None:
+            options = {}
+        
+        try:
+            import re
+            file_filter = options.get('file_filter', r'\.(json|txt|js|html|css)$')
+            recursive = options.get('recursive', False)
+            
+            self.logger.info('=== АНАЛИЗ КОДИРОВОК В ПАПКЕ ===')
+            self.logger.info(f'Папка: {folder_path}')
+            
+            # Получаем список файлов
+            if recursive:
+                target_files = self._get_files_recursive(folder_path)
+            else:
+                target_files = [os.path.join(folder_path, f) for f in os.listdir(folder_path)]
+            
+            # Фильтрация файлов
+            target_files = [f for f in target_files if os.path.isfile(f)]
+            
+            if file_filter:
+                pattern = re.compile(file_filter, re.IGNORECASE)
+                target_files = [f for f in target_files if pattern.search(os.path.basename(f))]
+            
+            self.logger.info(f'Найдено файлов для анализа: {len(target_files)}')
+            
+            results = []
+            encoding_stats = {}
+            
+            for file_path in target_files:
+                analysis = self.detect_encoding(file_path)
+                results.append(analysis)
+                
+                if analysis['success']:
+                    encoding = analysis['encoding']
+                    encoding_stats[encoding] = encoding_stats.get(encoding, 0) + 1
+            
+            needs_conversion = len([r for r in results if r['success'] and r.get('needs_conversion', False)])
+            
+            self.logger.info('\n=== СТАТИСТИКА КОДИРОВОК ===')
+            for encoding, count in encoding_stats.items():
+                self.logger.info(f'{encoding}: {count} файлов')
+            self.logger.info(f'Требуют перекодировки: {needs_conversion} файлов')
+            
+            return {
+                'success': True,
+                'total_files': len(target_files),
+                'files_needing_conversion': needs_conversion,
+                'encoding_stats': encoding_stats,
+                'results': results
+            }
+            
+        except Exception as e:
+            self.logger.error(f'❌ Ошибка анализа папки: {e}')
+            return {
+                'success': False,
+                'error': str(e)
+            }
+
+# Пример использования
+if __name__ == "__main__":
+    fm = FileManager()
+    
+    # Тестирование
+    result = fm.detect_encoding(__file__)
+    print("Результат анализа:", result)

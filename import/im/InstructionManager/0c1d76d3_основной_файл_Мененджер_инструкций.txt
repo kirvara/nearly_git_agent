@@ -1,0 +1,1974 @@
+---
+id: "0c1d76d3"
+title: "основной файл Мененджер инструкций"
+content_type: "python"
+imported_from: ""
+imported_at: "2026-06-04T09:37:52.418724"
+modified: "2026-06-04T09:37:52.418724"
+---
+
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+import sys
+import os
+import json
+import sqlite3
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, scrolledtext
+from datetime import datetime
+import uuid
+import shutil
+
+if getattr(sys, 'frozen', False):
+    application_path = os.path.dirname(sys.executable)
+else:
+    application_path = os.path.dirname(os.path.abspath(__file__))
+
+
+class SortableTreeview(ttk.Treeview):
+    """Treeview с сортировкой по клику на заголовок"""
+    
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.sort_column = None
+        self.sort_reverse = False
+        self._headings = {}
+    
+    def set_heading(self, column, text, sortable=True):
+        self._headings[column] = {'text': text, 'sortable': sortable}
+        if sortable:
+            super().heading(column, text=f"{text}  ⇅",
+                          command=lambda c=column: self.sort_by_column(c))
+        else:
+            super().heading(column, text=text)
+    
+    def sort_by_column(self, column):
+        if column not in self._headings or not self._headings[column].get('sortable', True):
+            return
+        
+        if self.sort_column == column:
+            self.sort_reverse = not self.sort_reverse
+        else:
+            self.sort_column = column
+            self.sort_reverse = False
+        
+        items = [(self.set(item, column), item) for item in self.get_children('')]
+        
+        if column in ('imported_at',):
+            items.sort(key=lambda x: x[0] if x[0] != '—' else '', reverse=self.sort_reverse)
+        elif column == 'deleted':
+            items.sort(key=lambda x: x[0], reverse=self.sort_reverse)
+        else:
+            items.sort(key=lambda x: x[0].lower(), reverse=self.sort_reverse)
+        
+        for index, (val, item) in enumerate(items):
+            self.move(item, '', index)
+        
+        self._update_indicators(column)
+    
+    def _update_indicators(self, sort_column):
+        for col, info in self._headings.items():
+            text = info['text']
+            if info.get('sortable', True):
+                if col == sort_column:
+                    arrow = ' ▲' if not self.sort_reverse else ' ▼'
+                    super().heading(col, text=f"{text}{arrow}")
+                else:
+                    super().heading(col, text=f"{text}  ⇅")
+
+
+class InstructionDB:
+    def __init__(self, db_path):
+        self.db_path = db_path
+        os.makedirs(os.path.dirname(db_path), exist_ok=True)
+        self.init_db()
+    
+    def init_db(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("PRAGMA encoding = 'UTF-8'")
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS instructions (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL DEFAULT '',
+                    content TEXT NOT NULL DEFAULT '',
+                    content_type TEXT DEFAULT 'text',
+                    file_name TEXT DEFAULT '',
+                    imported_from TEXT DEFAULT '',
+                    imported_at TEXT DEFAULT '',
+                    modified TEXT DEFAULT '',
+                    created_at TEXT DEFAULT (datetime('now', 'localtime')),
+                    deleted INTEGER DEFAULT 0,
+                    deleted_at TEXT DEFAULT ''
+                )
+            """)
+            for col in ['content_type', 'deleted', 'deleted_at']:
+                try:
+                    if col == 'content_type':
+                        conn.execute(f"ALTER TABLE instructions ADD COLUMN {col} TEXT DEFAULT 'text'")
+                    elif col == 'deleted':
+                        conn.execute(f"ALTER TABLE instructions ADD COLUMN {col} INTEGER DEFAULT 0")
+                    elif col == 'deleted_at':
+                        conn.execute(f"ALTER TABLE instructions ADD COLUMN {col} TEXT DEFAULT ''")
+                except:
+                    pass
+            conn.commit()
+    
+    def get_all(self, search='', content_type='', show_deleted=False):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            query = "SELECT * FROM instructions WHERE 1=1"
+            params = []
+            
+            if not show_deleted:
+                query += " AND deleted = 0"
+            
+            if search:
+                query += " AND (title LIKE ? OR content LIKE ? OR imported_from LIKE ?)"
+                params.extend([f'%{search}%', f'%{search}%', f'%{search}%'])
+            if content_type and content_type != 'Все':
+                query += " AND content_type = ?"
+                params.append(content_type)
+            query += " ORDER BY deleted ASC, modified DESC"
+            cursor = conn.execute(query, params)
+            return [dict(row) for row in cursor.fetchall()]
+    
+    def get_deleted(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.execute(
+                "SELECT * FROM instructions WHERE deleted = 1 ORDER BY deleted_at DESC"
+            )
+            return [dict(row) for row in cursor.fetchall()]
+    
+    def get_by_id(self, inst_id):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.execute("SELECT * FROM instructions WHERE id = ?", (inst_id,))
+            row = cursor.fetchone()
+            return dict(row) if row else None
+    
+    def get_content_types(self):
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.execute(
+                "SELECT DISTINCT content_type FROM instructions WHERE deleted = 0 ORDER BY content_type"
+            )
+            return [row[0] for row in cursor.fetchall() if row[0]]
+    
+    def save(self, instruction):
+        instruction['modified'] = datetime.now().isoformat()
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("""
+                INSERT INTO instructions 
+                    (id, title, content, content_type, file_name, imported_from,
+                     imported_at, modified, deleted, deleted_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    title = excluded.title, content = excluded.content,
+                    content_type = excluded.content_type, file_name = excluded.file_name,
+                    imported_from = excluded.imported_from, imported_at = excluded.imported_at,
+                    modified = excluded.modified, deleted = excluded.deleted,
+                    deleted_at = excluded.deleted_at
+            """, (
+                instruction.get('id', ''), instruction.get('title', ''),
+                instruction.get('content', ''), instruction.get('content_type', 'text'),
+                instruction.get('file_name', instruction.get('fileName', '')),
+                instruction.get('imported_from', instruction.get('importedFrom', '')),
+                instruction.get('imported_at', instruction.get('importedAt', '')),
+                instruction['modified'],
+                instruction.get('deleted', 0),
+                instruction.get('deleted_at', '')
+            ))
+            conn.commit()
+            return True
+    
+    def mark_deleted(self, inst_id):
+        inst = self.get_by_id(inst_id)
+        if inst:
+            inst['deleted'] = 1
+            inst['deleted_at'] = datetime.now().isoformat()
+            return self.save(inst)
+        return False
+    
+    def restore(self, inst_id):
+        inst = self.get_by_id(inst_id)
+        if inst:
+            inst['deleted'] = 0
+            inst['deleted_at'] = ''
+            return self.save(inst)
+        return False
+    
+    def delete(self, inst_id):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("DELETE FROM instructions WHERE id = ?", (inst_id,))
+            conn.commit()
+            return True
+    
+    def delete_all_marked(self):
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.execute("SELECT COUNT(*) FROM instructions WHERE deleted = 1")
+            count = cursor.fetchone()[0]
+            conn.execute("DELETE FROM instructions WHERE deleted = 1")
+            conn.commit()
+            return count
+    
+    def count(self):
+        with sqlite3.connect(self.db_path) as conn:
+            return conn.execute("SELECT COUNT(*) FROM instructions WHERE deleted = 0").fetchone()[0]
+    
+    def count_deleted(self):
+        with sqlite3.connect(self.db_path) as conn:
+            return conn.execute("SELECT COUNT(*) FROM instructions WHERE deleted = 1").fetchone()[0]
+    
+    def get_size(self):
+        return os.path.getsize(self.db_path) if os.path.exists(self.db_path) else 0
+    
+    def export_all(self, file_path):
+        instructions = self.get_all()
+        with open(file_path, 'w', encoding='utf-8') as f:
+            json.dump(instructions, f, ensure_ascii=False, indent=2)
+        return len(instructions)
+    
+    def import_from_json(self, file_path):
+        with open(file_path, 'r', encoding='utf-8') as f:
+            instructions = json.load(f)
+        if not isinstance(instructions, list):
+            instructions = [instructions]
+        imported = 0
+        for inst in instructions:
+            if isinstance(inst, dict) and 'id' in inst:
+                existing = self.get_by_id(inst['id'])
+                if not existing:
+                    if 'importedAt' not in inst:
+                        inst['importedAt'] = datetime.now().isoformat()
+                    if 'modified' not in inst:
+                        inst['modified'] = datetime.now().isoformat()
+                    if 'content_type' not in inst:
+                        inst['content_type'] = 'text'
+                    if 'deleted' not in inst:
+                        inst['deleted'] = 0
+                    if 'deleted_at' not in inst:
+                        inst['deleted_at'] = ''
+                    self.save(inst)
+                    imported += 1
+        return imported
+
+
+class InstructionManager:
+    def __init__(self, root):
+        self.root = root
+        self.project_root = application_path
+        self.data_dir = os.path.join(self.project_root, 'data')
+        self.backup_dir = os.path.join(self.data_dir, 'backups')
+        self.export_dir = os.path.join(self.data_dir, 'exports')
+        
+        self.db = InstructionDB(os.path.join(self.data_dir, 'instructions.db'))
+        self.current_instruction_id = None
+        
+        self.content_types = [
+            'text', 'html', 'css', 'javascript', 'python',
+            'json', 'xml', 'sql', 'bash', 'markdown', 'yaml',
+            'php', 'java', 'cpp', 'csharp', 'ruby', 'go', 'rust', 'другое'
+        ]
+        
+        for folder in [self.data_dir, self.backup_dir, self.export_dir]:
+            os.makedirs(folder, exist_ok=True)
+        
+        self.setup_ui()
+    
+    def setup_ui(self):
+        self.root.title("Менеджер инструкций")
+        self.root.geometry("1200x800")
+        self.setup_global_hotkeys()
+        
+        notebook = ttk.Notebook(self.root)
+        
+        tab_list = ttk.Frame(notebook)
+        self.setup_list_tab(tab_list)
+        tab_editor = ttk.Frame(notebook)
+        self.setup_editor_tab(tab_editor)
+        tab_deleted = ttk.Frame(notebook)
+        self.setup_deleted_tab(tab_deleted)
+        tab_storage = ttk.Frame(notebook)
+        self.setup_storage_tab(tab_storage)
+        
+        notebook.add(tab_list, text="📋 Список")
+        notebook.add(tab_editor, text="✏️ Редактор")
+        notebook.add(tab_deleted, text="🗑️ Корзина")
+        notebook.add(tab_storage, text="💾 База данных")
+        notebook.pack(expand=True, fill='both', padx=10, pady=10)
+        
+        self.status_var = tk.StringVar(value=f"БД: {self.db.db_path}")
+        status_bar = ttk.Label(self.root, textvariable=self.status_var, relief='sunken')
+        status_bar.pack(side='bottom', fill='x')
+    
+    def setup_global_hotkeys(self):
+        self.root.bind('<Control-n>', lambda e: self.open_new_instruction_window())
+        self.root.bind('<Control-N>', lambda e: self.open_new_instruction_window())
+        self.root.bind('<Control-s>', lambda e: self.save_instruction())
+        self.root.bind('<Control-S>', lambda e: self.save_instruction())
+        self.root.bind('<Control-q>', lambda e: self.root.quit())
+        self.root.bind('<Control-Q>', lambda e: self.root.quit())
+    
+    def setup_list_tab(self, parent):
+        list_controls = ttk.Frame(parent)
+        list_controls.pack(fill='x', padx=10, pady=5)
+        
+        ttk.Button(list_controls, text="🔄 Обновить", command=self.refresh_list).pack(side='left')
+        ttk.Button(list_controls, text="➕ Новая инструкция", command=self.open_new_instruction_window).pack(side='left', padx=5)
+        ttk.Button(list_controls, text="🗑️ В корзину", command=self.mark_for_delete).pack(side='left')
+        ttk.Button(list_controls, text="↩️ Восстановить", command=self.restore_instruction).pack(side='left', padx=5)
+        
+        ttk.Label(list_controls, text="Тип:").pack(side='left', padx=(20, 5))
+        self.type_filter_var = tk.StringVar(value='Все')
+        self.type_filter_combo = ttk.Combobox(list_controls, textvariable=self.type_filter_var,
+                                             width=12, state='readonly')
+        self.type_filter_combo.pack(side='left', padx=5)
+        self.update_type_filter_list()
+        self.type_filter_var.trace('w', lambda *args: self.refresh_list())
+        
+        search_frame = ttk.Frame(list_controls)
+        search_frame.pack(side='right', padx=5)
+        ttk.Label(search_frame, text="🔍 Поиск:").pack(side='left')
+        self.search_var = tk.StringVar()
+        search_entry = ttk.Entry(search_frame, textvariable=self.search_var, width=25)
+        search_entry.pack(side='left', padx=5)
+        search_entry.bind('<KeyRelease>', lambda e: self.refresh_list())
+        
+        list_frame = ttk.Frame(parent)
+        list_frame.pack(fill='both', expand=True, padx=10, pady=5)
+        
+        columns = ('id', 'title', 'content_type', 'importedFrom', 'imported_at', 'deleted')
+        self.instructions_tree = SortableTreeview(list_frame, columns=columns, show='headings')
+        
+        self.instructions_tree.set_heading('id', 'ID', sortable=False)
+        self.instructions_tree.set_heading('title', 'Название', sortable=True)
+        self.instructions_tree.set_heading('content_type', 'Тип', sortable=True)
+        self.instructions_tree.set_heading('importedFrom', 'Источник', sortable=True)
+        self.instructions_tree.set_heading('imported_at', 'Дата импорта', sortable=True)
+        self.instructions_tree.set_heading('deleted', 'Статус', sortable=True)
+        
+        self.instructions_tree.column('id', width=80)
+        self.instructions_tree.column('title', width=220)
+        self.instructions_tree.column('content_type', width=90)
+        self.instructions_tree.column('importedFrom', width=180)
+        self.instructions_tree.column('imported_at', width=140)
+        self.instructions_tree.column('deleted', width=70)
+        
+        scrollbar = ttk.Scrollbar(list_frame, orient='vertical', command=self.instructions_tree.yview)
+        self.instructions_tree.configure(yscrollcommand=scrollbar.set)
+        
+        self.instructions_tree.pack(side='left', fill='both', expand=True)
+        scrollbar.pack(side='right', fill='y')
+        
+        self.instructions_tree.bind('<<TreeviewSelect>>', self.on_instruction_select)
+        self.instructions_tree.bind('<Double-Button-1>', lambda e: self.edit_selected())
+        
+        self.instructions_tree.tag_configure('deleted', foreground='#999999', font=('Arial', 9, 'overstrike'))
+    
+    def setup_deleted_tab(self, parent):
+        control_frame = ttk.Frame(parent)
+        control_frame.pack(fill='x', padx=10, pady=5)
+        
+        ttk.Label(control_frame, text="🗑️ Корзина — инструкции, помеченные на удаление",
+                 font=('Arial', 12, 'bold')).pack(side='left')
+        
+        ttk.Button(control_frame, text="🔄 Обновить", command=self.refresh_deleted_list).pack(side='right', padx=5)
+        ttk.Button(control_frame, text="↩️ Восстановить выбранную", command=self.restore_from_trash).pack(side='right', padx=5)
+        
+        warn_frame = ttk.Frame(parent)
+        warn_frame.pack(fill='x', padx=10, pady=5)
+        ttk.Label(warn_frame, text="⚠️ Внимание! Физическое удаление НЕОБРАТИМО. Восстановить данные будет невозможно.",
+                 foreground='red', font=('Arial', 9, 'bold')).pack()
+        
+        delete_frame = ttk.Frame(parent)
+        delete_frame.pack(fill='x', padx=10, pady=10)
+        ttk.Button(delete_frame, text="💀 ОКОНЧАТЕЛЬНО удалить все помеченные",
+                  command=self.permanent_delete_all).pack(ipady=5)
+        
+        list_frame = ttk.Frame(parent)
+        list_frame.pack(fill='both', expand=True, padx=10, pady=5)
+        
+        columns = ('id', 'title', 'importedFrom', 'deleted_at')
+        self.deleted_tree = SortableTreeview(list_frame, columns=columns, show='headings')
+        
+        self.deleted_tree.set_heading('id', 'ID', sortable=False)
+        self.deleted_tree.set_heading('title', 'Название', sortable=True)
+        self.deleted_tree.set_heading('importedFrom', 'Источник', sortable=True)
+        self.deleted_tree.set_heading('deleted_at', 'Помечена на удаление', sortable=True)
+        
+        self.deleted_tree.column('id', width=80)
+        self.deleted_tree.column('title', width=350)
+        self.deleted_tree.column('importedFrom', width=200)
+        self.deleted_tree.column('deleted_at', width=170)
+        
+        scrollbar = ttk.Scrollbar(list_frame, orient='vertical', command=self.deleted_tree.yview)
+        self.deleted_tree.configure(yscrollcommand=scrollbar.set)
+        
+        self.deleted_tree.pack(side='left', fill='both', expand=True)
+        scrollbar.pack(side='right', fill='y')
+        
+        self.deleted_count_var = tk.StringVar(value="Помечено на удаление: 0")
+        ttk.Label(parent, textvariable=self.deleted_count_var, font=('Arial', 10)).pack(pady=5)
+        
+        self.refresh_deleted_list()
+    
+    def setup_editor_tab(self, parent):
+        editor_frame = ttk.Frame(parent)
+        editor_frame.pack(fill='both', expand=True, padx=10, pady=10)
+        
+        canvas = tk.Canvas(editor_frame)
+        scrollbar = ttk.Scrollbar(editor_frame, orient="vertical", command=canvas.yview)
+        scrollable_frame = ttk.Frame(canvas)
+        
+        scrollable_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        
+        fields = [
+            ('id', 'ID:', 300, 'readonly'),
+            ('title', 'Название:', 400, 'normal'),
+            ('content_type', 'Тип содержимого:', 200, 'readonly'),
+            ('file_name', 'Имя файла:', 300, 'normal'),
+            ('imported_from', 'Источник:', 300, 'normal'),
+            ('imported_at', 'Дата импорта:', 200, 'readonly'),
+        ]
+        
+        self.editor_vars = {}
+        
+        for field, label, width, state in fields:
+            frame = ttk.Frame(scrollable_frame)
+            frame.pack(fill='x', pady=5)
+            ttk.Label(frame, text=label, width=15).pack(side='left')
+            
+            if field == 'content_type':
+                entry = ttk.Combobox(frame, values=self.content_types, width=width-5, state='readonly')
+            else:
+                entry = ttk.Entry(frame, width=width)
+                if state == 'readonly':
+                    entry.config(state='readonly')
+            entry.pack(side='left', fill='x', expand=True)
+            self.editor_vars[field] = entry
+        
+        btn_frame = ttk.Frame(scrollable_frame)
+        btn_frame.pack(fill='x', pady=5)
+        ttk.Button(btn_frame, text="🆔 Новый ID", command=self.generate_new_id).pack(side='left', padx=5)
+        ttk.Button(btn_frame, text="Изменить тип", command=self.change_content_type).pack(side='left', padx=5)
+        
+        content_frame = ttk.Frame(scrollable_frame)
+        content_frame.pack(fill='both', expand=True, pady=5)
+        ttk.Label(content_frame, text='Содержимое:', width=15).pack(side='left', anchor='n')
+        
+        self.content_text = scrolledtext.ScrolledText(content_frame, width=80, height=20)
+        self.content_text.pack(side='left', fill='both', expand=True)
+        
+        # Shift+Insert для вставки, Ctrl+Insert для копирования, Shift+Delete для вырезания
+        self.content_text.bind('<Shift-Insert>', lambda e: self.content_text.event_generate('<<Paste>>'))
+        self.content_text.bind('<Control-Insert>', lambda e: self.content_text.event_generate('<<Copy>>'))
+        self.content_text.bind('<Shift-Delete>', lambda e: self.content_text.event_generate('<<Cut>>'))
+        
+        # Подсказка
+        tip_label = ttk.Label(content_frame, text='💡 Shift+Insert — вставить из буфера', 
+                             foreground='gray', font=('Arial', 8))
+        tip_label.pack(side='bottom', anchor='w', padx=5)
+        
+        button_frame = ttk.Frame(scrollable_frame)
+        button_frame.pack(fill='x', pady=10)
+        ttk.Button(button_frame, text="💾 Сохранить (Ctrl+S)", command=self.save_instruction).pack(side='left', padx=5)
+        ttk.Button(button_frame, text="🆕 Очистить", command=self.clear_editor).pack(side='left', padx=5)
+        
+        def on_mousewheel(event):
+            canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+        canvas.bind_all("<MouseWheel>", on_mousewheel)
+    
+    def change_content_type(self):
+        if not self.current_instruction_id:
+            messagebox.showwarning("Предупреждение", "Сначала выберите инструкцию")
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Изменить тип содержимого")
+        dialog.geometry("300x150")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        ttk.Label(dialog, text="Выберите новый тип:").pack(pady=10)
+        type_var = tk.StringVar(value=self.editor_vars['content_type'].get())
+        type_combo = ttk.Combobox(dialog, textvariable=type_var, values=self.content_types, width=25)
+        type_combo.pack(pady=10)
+        
+        def apply():
+            new_type = type_var.get()
+            instruction = self.db.get_by_id(self.current_instruction_id)
+            if instruction:
+                instruction['content_type'] = new_type
+                self.db.save(instruction)
+                self.editor_vars['content_type'].set(new_type)
+                self.refresh_list()
+                self.status_var.set(f"Тип изменён на: {new_type}")
+            dialog.destroy()
+        
+        ttk.Button(dialog, text="Применить", command=apply).pack(pady=5)
+        dialog.bind('<Return>', lambda e: apply())
+    
+    def setup_storage_tab(self, parent):
+        export_frame = ttk.LabelFrame(parent, text="📤 Экспорт")
+        export_frame.pack(fill='x', padx=10, pady=5)
+        ttk.Button(export_frame, text="Экспортировать всё в JSON", command=self.export_all_to_file).pack(pady=5, padx=10)
+        
+        import_frame = ttk.LabelFrame(parent, text="📥 Импорт")
+        import_frame.pack(fill='x', padx=10, pady=5)
+        ttk.Button(import_frame, text="Импортировать из JSON-файла", command=self.import_from_file).pack(pady=5, padx=10)
+        ttk.Button(import_frame, text="Импортировать из папки с JSON", command=self.import_from_folder).pack(pady=5, padx=10)
+        
+        backup_frame = ttk.LabelFrame(parent, text="💾 Резервное копирование")
+        backup_frame.pack(fill='x', padx=10, pady=5)
+        ttk.Button(backup_frame, text="Создать бэкап БД", command=self.create_backup).pack(pady=5, padx=10)
+        ttk.Button(backup_frame, text="Восстановить из бэкапа", command=self.restore_from_backup).pack(pady=5, padx=10)
+        
+        info_frame = ttk.LabelFrame(parent, text="ℹ️ Информация")
+        info_frame.pack(fill='x', padx=10, pady=5)
+        self.storage_info = tk.StringVar()
+        ttk.Label(info_frame, textvariable=self.storage_info).pack(pady=5)
+        self.update_storage_info()
+    
+    # ========== Корзина ==========
+    
+    def mark_for_delete(self):
+        selection = self.instructions_tree.selection()
+        if not selection:
+            messagebox.showwarning("Предупреждение", "Выберите инструкцию для перемещения в корзину")
+            return
+        
+        inst_id = self.instructions_tree.item(selection[0], 'values')[0]
+        inst_title = self.instructions_tree.item(selection[0], 'values')[1]
+        
+        instruction = self.db.get_by_id(inst_id)
+        if instruction and instruction.get('deleted', 0) == 1:
+            messagebox.showinfo("Информация", f"Инструкция «{inst_title}» уже в корзине")
+            return
+        
+        if messagebox.askyesno("Подтверждение", 
+                              f"Переместить инструкцию «{inst_title}» в корзину?\n\n"
+                              "Инструкция будет скрыта из основного списка,\n"
+                              "но останется доступной для восстановления."):
+            if self.db.mark_deleted(inst_id):
+                self.refresh_list()
+                self.refresh_deleted_list()
+                self.clear_editor()
+                self.status_var.set(f"В корзину: {inst_title}")
+            else:
+                messagebox.showerror("Ошибка", "Не удалось пометить инструкцию")
+    
+    def restore_instruction(self):
+        selection = self.instructions_tree.selection()
+        if not selection:
+            messagebox.showwarning("Предупреждение", "Выберите помеченную инструкцию для восстановления")
+            return
+        
+        inst_id = self.instructions_tree.item(selection[0], 'values')[0]
+        inst_title = self.instructions_tree.item(selection[0], 'values')[1]
+        
+        instruction = self.db.get_by_id(inst_id)
+        if not instruction or instruction.get('deleted', 0) == 0:
+            messagebox.showinfo("Информация", "Эта инструкция не в корзине")
+            return
+        
+        if self.db.restore(inst_id):
+            self.refresh_list()
+            self.refresh_deleted_list()
+            self.status_var.set(f"Восстановлено: {inst_title}")
+        else:
+            messagebox.showerror("Ошибка", "Не удалось восстановить инструкцию")
+    
+    def restore_from_trash(self):
+        selection = self.deleted_tree.selection()
+        if not selection:
+            messagebox.showwarning("Предупреждение", "Выберите инструкцию для восстановления")
+            return
+        
+        inst_id = self.deleted_tree.item(selection[0], 'values')[0]
+        inst_title = self.deleted_tree.item(selection[0], 'values')[1]
+        
+        if self.db.restore(inst_id):
+            self.refresh_list()
+            self.refresh_deleted_list()
+            self.status_var.set(f"Восстановлено из корзины: {inst_title}")
+        else:
+            messagebox.showerror("Ошибка", "Не удалось восстановить инструкцию")
+    
+    def permanent_delete_all(self):
+        deleted = self.db.get_deleted()
+        
+        if not deleted:
+            messagebox.showinfo("Информация", "Корзина пуста. Нет инструкций для удаления.")
+            return
+        
+        list_text = "Следующие инструкции будут БЕЗВОЗВРАТНО удалены:\n\n"
+        for i, inst in enumerate(deleted, 1):
+            title = inst.get('title', 'Без названия')
+            src = inst.get('imported_from', '—')
+            deleted_at = inst.get('deleted_at', '')
+            list_text += f"  {i}. «{title}»\n     Источник: {src}\n     Помечена: {deleted_at}\n\n"
+        
+        list_text += f"\nВсего: {len(deleted)} инструкций\n\n"
+        list_text += "⚠️ ЭТО ДЕЙСТВИЕ НЕОБРАТИМО! ВОССТАНОВИТЬ ДАННЫЕ БУДЕТ НЕВОЗМОЖНО!"
+        
+        confirm1 = messagebox.askokcancel("💀 Подтверждение удаления (1/3)", list_text, icon='warning')
+        if not confirm1:
+            return
+        
+        confirm2 = messagebox.askyesno("💀 Подтверждение удаления (2/3)",
+                                      f"Вы уверены?\n\nБудут удалены {len(deleted)} инструкций.\n\n"
+                                      "Это последний шанс отменить операцию.\n\nПродолжить?", icon='warning')
+        if not confirm2:
+            self.status_var.set("Удаление отменено")
+            return
+        
+        dialog = tk.Toplevel(self.root)
+        dialog.title("💀 ФИНАЛЬНОЕ ПОДТВЕРЖДЕНИЕ (3/3)")
+        dialog.geometry("500x250")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+        
+        ttk.Label(dialog, text="⚠️ ПОСЛЕДНЕЕ ПРЕДУПРЕЖДЕНИЕ",
+                 font=('Arial', 14, 'bold'), foreground='red').pack(pady=10)
+        ttk.Label(dialog, text=f"Будут безвозвратно удалены {len(deleted)} инструкций.",
+                 font=('Arial', 10)).pack()
+        ttk.Label(dialog, text="\nДля подтверждения введите: ДА, УДАЛИТЬ",
+                 font=('Arial', 10, 'bold')).pack()
+        
+        confirm_var = tk.StringVar()
+        confirm_entry = ttk.Entry(dialog, textvariable=confirm_var, width=30, font=('Arial', 12))
+        confirm_entry.pack(pady=10)
+        confirm_entry.focus()
+        
+        result = {'confirmed': False}
+        
+        def do_delete():
+            if confirm_var.get().strip().upper() == "ДА, УДАЛИТЬ":
+                result['confirmed'] = True
+                dialog.destroy()
+            else:
+                messagebox.showwarning("Ошибка", "Введите точно: ДА, УДАЛИТЬ", parent=dialog)
+        
+        ttk.Button(dialog, text="💀 УДАЛИТЬ НАВСЕГДА", command=do_delete).pack(pady=5)
+        ttk.Button(dialog, text="❌ Отмена", command=dialog.destroy).pack()
+        dialog.bind('<Return>', lambda e: do_delete())
+        
+        self.root.wait_window(dialog)
+        
+        if result['confirmed']:
+            count = self.db.delete_all_marked()
+            self.refresh_list()
+            self.refresh_deleted_list()
+            self.clear_editor()
+            self.status_var.set(f"💀 Окончательно удалено: {count} инструкций")
+            messagebox.showinfo("Готово", f"Удалено {count} инструкций.")
+        else:
+            self.status_var.set("Удаление отменено")
+    
+    def refresh_deleted_list(self):
+        for item in self.deleted_tree.get_children():
+            self.deleted_tree.delete(item)
+        
+        deleted = self.db.get_deleted()
+        
+        for inst in deleted:
+            self.deleted_tree.insert('', 'end', values=(
+                inst.get('id', ''),
+                inst.get('title', 'Без названия'),
+                inst.get('imported_from', '—'),
+                inst.get('deleted_at', '')
+            ))
+        
+        count = len(deleted)
+        self.deleted_count_var.set(f"Помечено на удаление: {count}")
+        return count
+    
+    # ========== Окно создания ==========
+    
+    def open_new_instruction_window(self):
+        new_window = tk.Toplevel(self.root)
+        new_window.title("Новая инструкция")
+        new_window.geometry("750x750")
+        new_window.transient(self.root)
+        new_window.grab_set()
+        
+        ttk.Label(new_window, text="➕ Создание новой инструкции", font=('Arial', 14, 'bold')).pack(pady=10)
+        main_frame = ttk.Frame(new_window)
+        main_frame.pack(fill='both', expand=True, padx=20, pady=10)
+        
+        id_frame = ttk.Frame(main_frame)
+        id_frame.pack(fill='x', pady=5)
+        ttk.Label(id_frame, text="ID:").pack(side='left')
+        new_id = str(uuid.uuid4())[:8]
+        id_var = tk.StringVar(value=new_id)
+        id_entry = ttk.Entry(id_frame, textvariable=id_var, state='readonly', width=20)
+        id_entry.pack(side='left', padx=5)
+        ttk.Button(id_frame, text="🆔 Новый", command=lambda: id_var.set(str(uuid.uuid4())[:8])).pack(side='left')
+        
+        title_frame = ttk.Frame(main_frame)
+        title_frame.pack(fill='x', pady=5)
+        ttk.Label(title_frame, text="Название *:").pack(side='left')
+        title_var = tk.StringVar()
+        title_entry = ttk.Entry(title_frame, textvariable=title_var, width=60)
+        title_entry.pack(side='left', padx=5, fill='x', expand=True)
+        
+        type_frame = ttk.Frame(main_frame)
+        type_frame.pack(fill='x', pady=5)
+        ttk.Label(type_frame, text="Тип:").pack(side='left')
+        type_var = tk.StringVar(value='text')
+        type_combo = ttk.Combobox(type_frame, textvariable=type_var, values=self.content_types, width=30)
+        type_combo.pack(side='left', padx=5)
+        
+        file_frame = ttk.Frame(main_frame)
+        file_frame.pack(fill='x', pady=5)
+        ttk.Label(file_frame, text="Имя файла:").pack(side='left')
+        file_var = tk.StringVar()
+        file_entry = ttk.Entry(file_frame, textvariable=file_var, width=60)
+        file_entry.pack(side='left', padx=5, fill='x', expand=True)
+        
+        source_frame = ttk.Frame(main_frame)
+        source_frame.pack(fill='x', pady=5)
+        ttk.Label(source_frame, text="Источник:").pack(side='left')
+        source_var = tk.StringVar()
+        source_entry = ttk.Entry(source_frame, textvariable=source_var, width=60)
+        source_entry.pack(side='left', padx=5, fill='x', expand=True)
+        
+        ttk.Label(main_frame, text="Содержимое *:").pack(anchor='w', pady=(10, 0))
+        
+        content_text = scrolledtext.ScrolledText(main_frame, width=80, height=20)
+        content_text.pack(fill='both', expand=True, pady=5)
+        
+        # Shift+Insert для вставки, Ctrl+Insert для копирования, Shift+Delete для вырезания
+        content_text.bind('<Shift-Insert>', lambda e: content_text.event_generate('<<Paste>>'))
+        content_text.bind('<Control-Insert>', lambda e: content_text.event_generate('<<Copy>>'))
+        content_text.bind('<Shift-Delete>', lambda e: content_text.event_generate('<<Cut>>'))
+        
+        # Подсказка
+        tip_label = ttk.Label(main_frame, text='💡 Shift+Insert — вставить из буфера', 
+                             foreground='gray', font=('Arial', 8))
+        tip_label.pack(anchor='w', pady=(0, 5))
+        
+        button_frame = ttk.Frame(new_window)
+        button_frame.pack(fill='x', padx=20, pady=10)
+        
+        def create_instruction():
+            title = title_var.get().strip()
+            content = content_text.get(1.0, tk.END).strip()
+            if not title:
+                messagebox.showerror("Ошибка", "Введите название инструкции")
+                return
+            if not content:
+                messagebox.showerror("Ошибка", "Введите содержимое инструкции")
+                return
+            
+            new_instruction = {
+                'id': id_var.get(), 'title': title, 'content': content,
+                'content_type': type_var.get(), 'file_name': file_var.get().strip(),
+                'imported_from': source_var.get().strip(),
+                'imported_at': datetime.now().isoformat(),
+                'modified': datetime.now().isoformat(),
+                'deleted': 0, 'deleted_at': ''
+            }
+            
+            if self.db.save(new_instruction):
+                self.current_instruction_id = new_instruction['id']
+                self.refresh_list()
+                self.update_type_filter_list()
+                new_window.destroy()
+                self.load_instruction_to_editor(new_instruction['id'])
+                self.status_var.set(f"Создана инструкция: {title}")
+            else:
+                messagebox.showerror("Ошибка", "Не удалось сохранить инструкцию")
+        
+        new_window.bind('<Control-s>', lambda e: create_instruction())
+        new_window.bind('<Control-Return>', lambda e: create_instruction())
+        ttk.Button(button_frame, text="✅ Создать (Ctrl+S)", command=create_instruction).pack(side='left', padx=5)
+        ttk.Button(button_frame, text="❌ Отмена", command=new_window.destroy).pack(side='right', padx=5)
+        title_entry.focus()
+    
+    # ========== Остальные методы ==========
+    
+    def update_type_filter_list(self):
+        types = ['Все'] + self.content_types
+        current = self.type_filter_var.get()
+        self.type_filter_combo['values'] = types
+        if current in types:
+            self.type_filter_var.set(current)
+        else:
+            self.type_filter_var.set('Все')
+    
+    def refresh_list(self):
+        for item in self.instructions_tree.get_children():
+            self.instructions_tree.delete(item)
+        
+        search_term = self.search_var.get().strip()
+        type_filter = self.type_filter_var.get()
+        instructions = self.db.get_all(search_term, type_filter, show_deleted=True)
+        
+        for inst in instructions:
+            is_deleted = inst.get('deleted', 0)
+            status = '🗑️ В корзине' if is_deleted else '✅ Активна'
+            
+            item_id = self.instructions_tree.insert('', 'end', values=(
+                inst.get('id', ''), inst.get('title', 'Без названия'),
+                inst.get('content_type', 'text'), inst.get('imported_from', '—'),
+                inst.get('imported_at', '—'), status
+            ))
+            
+            if is_deleted:
+                self.instructions_tree.item(item_id, tags=('deleted',))
+        
+        self.update_storage_info()
+    
+    def on_instruction_select(self, event):
+        selection = self.instructions_tree.selection()
+        if selection:
+            inst_id = self.instructions_tree.item(selection[0], 'values')[0]
+            self.load_instruction_to_editor(inst_id)
+    
+    def load_instruction_to_editor(self, inst_id):
+        instruction = self.db.get_by_id(inst_id)
+        if instruction:
+            self.current_instruction_id = inst_id
+            self.content_text.config(state='normal')
+            
+            self.editor_vars['id'].config(state='normal')
+            self.editor_vars['id'].delete(0, tk.END)
+            self.editor_vars['id'].insert(0, instruction.get('id', ''))
+            self.editor_vars['id'].config(state='readonly')
+            
+            self.editor_vars['title'].delete(0, tk.END)
+            self.editor_vars['title'].insert(0, instruction.get('title', ''))
+            self.editor_vars['content_type'].set(instruction.get('content_type', 'text'))
+            self.editor_vars['file_name'].delete(0, tk.END)
+            self.editor_vars['file_name'].insert(0, instruction.get('file_name', ''))
+            self.editor_vars['imported_from'].delete(0, tk.END)
+            self.editor_vars['imported_from'].insert(0, instruction.get('imported_from', ''))
+            
+            self.editor_vars['imported_at'].config(state='normal')
+            self.editor_vars['imported_at'].delete(0, tk.END)
+            self.editor_vars['imported_at'].insert(0, instruction.get('imported_at', ''))
+            self.editor_vars['imported_at'].config(state='readonly')
+            
+            self.content_text.delete(1.0, tk.END)
+            self.content_text.insert(1.0, instruction.get('content', ''))
+    
+    def save_instruction(self):
+        if not self.current_instruction_id:
+            messagebox.showwarning("Предупреждение", "Сначала выберите или создайте инструкцию")
+            return
+        
+        existing = self.db.get_by_id(self.current_instruction_id)
+        if existing and existing.get('deleted', 0) == 1:
+            if not messagebox.askyesno("В корзине", 
+                                      "Эта инструкция находится в корзине.\n"
+                                      "Сохранить изменения и восстановить?"):
+                return
+            existing['deleted'] = 0
+            existing['deleted_at'] = ''
+        
+        instruction = {
+            'id': self.current_instruction_id,
+            'title': self.editor_vars['title'].get().strip(),
+            'content': self.content_text.get(1.0, tk.END).strip(),
+            'content_type': self.editor_vars['content_type'].get(),
+            'file_name': self.editor_vars['file_name'].get().strip(),
+            'imported_from': self.editor_vars['imported_from'].get().strip(),
+            'imported_at': self.editor_vars['imported_at'].get().strip(),
+        }
+        
+        if not instruction['title']:
+            messagebox.showerror("Ошибка", "Введите название инструкции")
+            return
+        
+        if self.db.save(instruction):
+            self.refresh_list()
+            self.refresh_deleted_list()
+            self.status_var.set(f"Сохранено: {instruction['title']}")
+        else:
+            messagebox.showerror("Ошибка", "Не удалось сохранить инструкцию")
+    
+    def edit_selected(self):
+        selection = self.instructions_tree.selection()
+        if selection:
+            inst_id = self.instructions_tree.item(selection[0], 'values')[0]
+            self.load_instruction_to_editor(inst_id)
+    
+    def clear_editor(self):
+        self.current_instruction_id = None
+        for field in ['title', 'file_name', 'imported_from']:
+            self.editor_vars[field].delete(0, tk.END)
+        for field in ['id', 'imported_at']:
+            self.editor_vars[field].config(state='normal')
+            self.editor_vars[field].delete(0, tk.END)
+            self.editor_vars[field].config(state='readonly')
+        self.editor_vars['content_type'].set('text')
+        self.content_text.config(state='normal')
+        self.content_text.delete(1.0, tk.END)
+        self.content_text.focus_set()
+    
+    def generate_new_id(self):
+        new_id = str(uuid.uuid4())[:8]
+        self.current_instruction_id = new_id
+        self.editor_vars['id'].config(state='normal')
+        self.editor_vars['id'].delete(0, tk.END)
+        self.editor_vars['id'].insert(0, new_id)
+        self.editor_vars['id'].config(state='readonly')
+    
+    def export_all_to_file(self):
+        file_path = filedialog.asksaveasfilename(
+            defaultextension=".json", filetypes=[("JSON files", "*.json")],
+            initialdir=self.export_dir, title="Экспорт инструкций"
+        )
+        if file_path:
+            count = self.db.export_all(file_path)
+            self.status_var.set(f"Экспортировано {count} инструкций")
+    
+    def import_from_file(self):
+        file_path = filedialog.askopenfilename(
+            filetypes=[("JSON files", "*.json")], title="Выберите файл для импорта"
+        )
+        if file_path:
+            imported = self.db.import_from_json(file_path)
+            self.refresh_list()
+            self.update_type_filter_list()
+            self.clear_editor()
+            self.status_var.set(f"Импортировано {imported} новых инструкций")
+    
+    def import_from_folder(self):
+        folder_path = filedialog.askdirectory(title="Выберите папку с JSON-файлами")
+        if folder_path:
+            total_imported = 0
+            for filename in os.listdir(folder_path):
+                if filename.lower().endswith('.json'):
+                    total_imported += self.db.import_from_json(os.path.join(folder_path, filename))
+            self.refresh_list()
+            self.update_type_filter_list()
+            self.clear_editor()
+            self.status_var.set(f"Импортировано {total_imported} инструкций из папки")
+    
+    def create_backup(self):
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_file = os.path.join(self.backup_dir, f"backup_{timestamp}.db")
+        shutil.copy2(self.db.db_path, backup_file)
+        messagebox.showinfo("Бэкап создан", f"Файл: {backup_file}")
+        self.status_var.set(f"Бэкап создан: {os.path.basename(backup_file)}")
+    
+    def restore_from_backup(self):
+        backup_file = filedialog.askopenfilename(
+            initialdir=self.backup_dir, filetypes=[("Database files", "*.db")],
+            title="Выберите бэкап для восстановления"
+        )
+        if backup_file:
+            if messagebox.askyesno("Подтверждение", "Восстановить базу данных из бэкапа?\nТекущие данные будут заменены."):
+                shutil.copy2(backup_file, self.db.db_path)
+                self.refresh_list()
+                self.refresh_deleted_list()
+                self.clear_editor()
+                self.status_var.set("База данных восстановлена из бэкапа")
+    
+    def update_storage_info(self):
+        count = self.db.count()
+        deleted_count = self.db.count_deleted()
+        size = self.db.get_size()
+        types = self.db.get_content_types()
+        type_stats = "\n".join([f"  • {t}: {len(self.db.get_all(content_type=t))}" for t in types])
+        info_text = (f"Активных инструкций: {count}\n"
+                    f"В корзине: {deleted_count}\n"
+                    f"Размер БД: {size:,} байт\n"
+                    f"Типы содержимого:\n{type_stats}\n"
+                    f"Путь: {self.db.db_path}")
+        self.storage_info.set(info_text)
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = InstructionManager(root)
+    root.mainloop()#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+import sys
+import os
+import json
+import sqlite3
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, scrolledtext
+from datetime import datetime
+import uuid
+import shutil
+
+if getattr(sys, 'frozen', False):
+    application_path = os.path.dirname(sys.executable)
+else:
+    application_path = os.path.dirname(os.path.abspath(__file__))
+
+
+class SortableTreeview(ttk.Treeview):
+    """Treeview с сортировкой по клику на заголовок"""
+    
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.sort_column = None
+        self.sort_reverse = False
+        self._headings = {}
+    
+    def set_heading(self, column, text, sortable=True):
+        self._headings[column] = {'text': text, 'sortable': sortable}
+        if sortable:
+            super().heading(column, text=f"{text}  ⇅",
+                          command=lambda c=column: self.sort_by_column(c))
+        else:
+            super().heading(column, text=text)
+    
+    def sort_by_column(self, column):
+        if column not in self._headings or not self._headings[column].get('sortable', True):
+            return
+        
+        if self.sort_column == column:
+            self.sort_reverse = not self.sort_reverse
+        else:
+            self.sort_column = column
+            self.sort_reverse = False
+        
+        items = [(self.set(item, column), item) for item in self.get_children('')]
+        
+        if column in ('imported_at',):
+            items.sort(key=lambda x: x[0] if x[0] != '—' else '', reverse=self.sort_reverse)
+        elif column == 'deleted':
+            items.sort(key=lambda x: x[0], reverse=self.sort_reverse)
+        else:
+            items.sort(key=lambda x: x[0].lower(), reverse=self.sort_reverse)
+        
+        for index, (val, item) in enumerate(items):
+            self.move(item, '', index)
+        
+        self._update_indicators(column)
+    
+    def _update_indicators(self, sort_column):
+        for col, info in self._headings.items():
+            text = info['text']
+            if info.get('sortable', True):
+                if col == sort_column:
+                    arrow = ' ▲' if not self.sort_reverse else ' ▼'
+                    super().heading(col, text=f"{text}{arrow}")
+                else:
+                    super().heading(col, text=f"{text}  ⇅")
+
+
+class InstructionDB:
+    def __init__(self, db_path):
+        self.db_path = db_path
+        os.makedirs(os.path.dirname(db_path), exist_ok=True)
+        self.init_db()
+    
+    def init_db(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("PRAGMA encoding = 'UTF-8'")
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS instructions (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL DEFAULT '',
+                    content TEXT NOT NULL DEFAULT '',
+                    content_type TEXT DEFAULT 'text',
+                    file_name TEXT DEFAULT '',
+                    imported_from TEXT DEFAULT '',
+                    imported_at TEXT DEFAULT '',
+                    modified TEXT DEFAULT '',
+                    created_at TEXT DEFAULT (datetime('now', 'localtime')),
+                    deleted INTEGER DEFAULT 0,
+                    deleted_at TEXT DEFAULT ''
+                )
+            """)
+            for col in ['content_type', 'deleted', 'deleted_at']:
+                try:
+                    if col == 'content_type':
+                        conn.execute(f"ALTER TABLE instructions ADD COLUMN {col} TEXT DEFAULT 'text'")
+                    elif col == 'deleted':
+                        conn.execute(f"ALTER TABLE instructions ADD COLUMN {col} INTEGER DEFAULT 0")
+                    elif col == 'deleted_at':
+                        conn.execute(f"ALTER TABLE instructions ADD COLUMN {col} TEXT DEFAULT ''")
+                except:
+                    pass
+            conn.commit()
+    
+    def get_all(self, search='', content_type='', show_deleted=False):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            query = "SELECT * FROM instructions WHERE 1=1"
+            params = []
+            
+            if not show_deleted:
+                query += " AND deleted = 0"
+            
+            if search:
+                query += " AND (title LIKE ? OR content LIKE ? OR imported_from LIKE ?)"
+                params.extend([f'%{search}%', f'%{search}%', f'%{search}%'])
+            if content_type and content_type != 'Все':
+                query += " AND content_type = ?"
+                params.append(content_type)
+            query += " ORDER BY deleted ASC, modified DESC"
+            cursor = conn.execute(query, params)
+            return [dict(row) for row in cursor.fetchall()]
+    
+    def get_deleted(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.execute(
+                "SELECT * FROM instructions WHERE deleted = 1 ORDER BY deleted_at DESC"
+            )
+            return [dict(row) for row in cursor.fetchall()]
+    
+    def get_by_id(self, inst_id):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.execute("SELECT * FROM instructions WHERE id = ?", (inst_id,))
+            row = cursor.fetchone()
+            return dict(row) if row else None
+    
+    def get_content_types(self):
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.execute(
+                "SELECT DISTINCT content_type FROM instructions WHERE deleted = 0 ORDER BY content_type"
+            )
+            return [row[0] for row in cursor.fetchall() if row[0]]
+    
+    def save(self, instruction):
+        instruction['modified'] = datetime.now().isoformat()
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("""
+                INSERT INTO instructions 
+                    (id, title, content, content_type, file_name, imported_from,
+                     imported_at, modified, deleted, deleted_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    title = excluded.title, content = excluded.content,
+                    content_type = excluded.content_type, file_name = excluded.file_name,
+                    imported_from = excluded.imported_from, imported_at = excluded.imported_at,
+                    modified = excluded.modified, deleted = excluded.deleted,
+                    deleted_at = excluded.deleted_at
+            """, (
+                instruction.get('id', ''), instruction.get('title', ''),
+                instruction.get('content', ''), instruction.get('content_type', 'text'),
+                instruction.get('file_name', instruction.get('fileName', '')),
+                instruction.get('imported_from', instruction.get('importedFrom', '')),
+                instruction.get('imported_at', instruction.get('importedAt', '')),
+                instruction['modified'],
+                instruction.get('deleted', 0),
+                instruction.get('deleted_at', '')
+            ))
+            conn.commit()
+            return True
+    
+    def mark_deleted(self, inst_id):
+        inst = self.get_by_id(inst_id)
+        if inst:
+            inst['deleted'] = 1
+            inst['deleted_at'] = datetime.now().isoformat()
+            return self.save(inst)
+        return False
+    
+    def restore(self, inst_id):
+        inst = self.get_by_id(inst_id)
+        if inst:
+            inst['deleted'] = 0
+            inst['deleted_at'] = ''
+            return self.save(inst)
+        return False
+    
+    def delete(self, inst_id):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("DELETE FROM instructions WHERE id = ?", (inst_id,))
+            conn.commit()
+            return True
+    
+    def delete_all_marked(self):
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.execute("SELECT COUNT(*) FROM instructions WHERE deleted = 1")
+            count = cursor.fetchone()[0]
+            conn.execute("DELETE FROM instructions WHERE deleted = 1")
+            conn.commit()
+            return count
+    
+    def count(self):
+        with sqlite3.connect(self.db_path) as conn:
+            return conn.execute("SELECT COUNT(*) FROM instructions WHERE deleted = 0").fetchone()[0]
+    
+    def count_deleted(self):
+        with sqlite3.connect(self.db_path) as conn:
+            return conn.execute("SELECT COUNT(*) FROM instructions WHERE deleted = 1").fetchone()[0]
+    
+    def get_size(self):
+        return os.path.getsize(self.db_path) if os.path.exists(self.db_path) else 0
+    
+    def export_all(self, file_path):
+        instructions = self.get_all()
+        with open(file_path, 'w', encoding='utf-8') as f:
+            json.dump(instructions, f, ensure_ascii=False, indent=2)
+        return len(instructions)
+    
+    def import_from_json(self, file_path):
+        with open(file_path, 'r', encoding='utf-8') as f:
+            instructions = json.load(f)
+        if not isinstance(instructions, list):
+            instructions = [instructions]
+        imported = 0
+        for inst in instructions:
+            if isinstance(inst, dict) and 'id' in inst:
+                existing = self.get_by_id(inst['id'])
+                if not existing:
+                    if 'importedAt' not in inst:
+                        inst['importedAt'] = datetime.now().isoformat()
+                    if 'modified' not in inst:
+                        inst['modified'] = datetime.now().isoformat()
+                    if 'content_type' not in inst:
+                        inst['content_type'] = 'text'
+                    if 'deleted' not in inst:
+                        inst['deleted'] = 0
+                    if 'deleted_at' not in inst:
+                        inst['deleted_at'] = ''
+                    self.save(inst)
+                    imported += 1
+        return imported
+
+
+class InstructionManager:
+    def __init__(self, root):
+        self.root = root
+        self.project_root = application_path
+        self.data_dir = os.path.join(self.project_root, 'data')
+        self.backup_dir = os.path.join(self.data_dir, 'backups')
+        self.export_dir = os.path.join(self.data_dir, 'exports')
+        
+        self.db = InstructionDB(os.path.join(self.data_dir, 'instructions.db'))
+        self.current_instruction_id = None
+        
+        self.content_types = [
+            'text', 'html', 'css', 'javascript', 'python',
+            'json', 'xml', 'sql', 'bash', 'markdown', 'yaml',
+            'php', 'java', 'cpp', 'csharp', 'ruby', 'go', 'rust', 'другое'
+        ]
+        
+        for folder in [self.data_dir, self.backup_dir, self.export_dir]:
+            os.makedirs(folder, exist_ok=True)
+        
+        self.setup_ui()
+    
+    def setup_ui(self):
+        self.root.title("Менеджер инструкций")
+        self.root.geometry("1200x800")
+        self.setup_global_hotkeys()
+        
+        notebook = ttk.Notebook(self.root)
+        
+        tab_list = ttk.Frame(notebook)
+        self.setup_list_tab(tab_list)
+        tab_editor = ttk.Frame(notebook)
+        self.setup_editor_tab(tab_editor)
+        tab_deleted = ttk.Frame(notebook)
+        self.setup_deleted_tab(tab_deleted)
+        tab_storage = ttk.Frame(notebook)
+        self.setup_storage_tab(tab_storage)
+        
+        notebook.add(tab_list, text="📋 Список")
+        notebook.add(tab_editor, text="✏️ Редактор")
+        notebook.add(tab_deleted, text="🗑️ Корзина")
+        notebook.add(tab_storage, text="💾 База данных")
+        notebook.pack(expand=True, fill='both', padx=10, pady=10)
+        
+        self.status_var = tk.StringVar(value=f"БД: {self.db.db_path}")
+        status_bar = ttk.Label(self.root, textvariable=self.status_var, relief='sunken')
+        status_bar.pack(side='bottom', fill='x')
+    
+    def setup_global_hotkeys(self):
+        self.root.bind('<Control-n>', lambda e: self.open_new_instruction_window())
+        self.root.bind('<Control-N>', lambda e: self.open_new_instruction_window())
+        self.root.bind('<Control-s>', lambda e: self.save_instruction())
+        self.root.bind('<Control-S>', lambda e: self.save_instruction())
+        self.root.bind('<Control-q>', lambda e: self.root.quit())
+        self.root.bind('<Control-Q>', lambda e: self.root.quit())
+    
+    def setup_list_tab(self, parent):
+        list_controls = ttk.Frame(parent)
+        list_controls.pack(fill='x', padx=10, pady=5)
+        
+        ttk.Button(list_controls, text="🔄 Обновить", command=self.refresh_list).pack(side='left')
+        ttk.Button(list_controls, text="➕ Новая инструкция", command=self.open_new_instruction_window).pack(side='left', padx=5)
+        ttk.Button(list_controls, text="🗑️ В корзину", command=self.mark_for_delete).pack(side='left')
+        ttk.Button(list_controls, text="↩️ Восстановить", command=self.restore_instruction).pack(side='left', padx=5)
+        
+        ttk.Label(list_controls, text="Тип:").pack(side='left', padx=(20, 5))
+        self.type_filter_var = tk.StringVar(value='Все')
+        self.type_filter_combo = ttk.Combobox(list_controls, textvariable=self.type_filter_var,
+                                             width=12, state='readonly')
+        self.type_filter_combo.pack(side='left', padx=5)
+        self.update_type_filter_list()
+        self.type_filter_var.trace('w', lambda *args: self.refresh_list())
+        
+        search_frame = ttk.Frame(list_controls)
+        search_frame.pack(side='right', padx=5)
+        ttk.Label(search_frame, text="🔍 Поиск:").pack(side='left')
+        self.search_var = tk.StringVar()
+        search_entry = ttk.Entry(search_frame, textvariable=self.search_var, width=25)
+        search_entry.pack(side='left', padx=5)
+        search_entry.bind('<KeyRelease>', lambda e: self.refresh_list())
+        
+        list_frame = ttk.Frame(parent)
+        list_frame.pack(fill='both', expand=True, padx=10, pady=5)
+        
+        columns = ('id', 'title', 'content_type', 'importedFrom', 'imported_at', 'deleted')
+        self.instructions_tree = SortableTreeview(list_frame, columns=columns, show='headings')
+        
+        self.instructions_tree.set_heading('id', 'ID', sortable=False)
+        self.instructions_tree.set_heading('title', 'Название', sortable=True)
+        self.instructions_tree.set_heading('content_type', 'Тип', sortable=True)
+        self.instructions_tree.set_heading('importedFrom', 'Источник', sortable=True)
+        self.instructions_tree.set_heading('imported_at', 'Дата импорта', sortable=True)
+        self.instructions_tree.set_heading('deleted', 'Статус', sortable=True)
+        
+        self.instructions_tree.column('id', width=80)
+        self.instructions_tree.column('title', width=220)
+        self.instructions_tree.column('content_type', width=90)
+        self.instructions_tree.column('importedFrom', width=180)
+        self.instructions_tree.column('imported_at', width=140)
+        self.instructions_tree.column('deleted', width=70)
+        
+        scrollbar = ttk.Scrollbar(list_frame, orient='vertical', command=self.instructions_tree.yview)
+        self.instructions_tree.configure(yscrollcommand=scrollbar.set)
+        
+        self.instructions_tree.pack(side='left', fill='both', expand=True)
+        scrollbar.pack(side='right', fill='y')
+        
+        self.instructions_tree.bind('<<TreeviewSelect>>', self.on_instruction_select)
+        self.instructions_tree.bind('<Double-Button-1>', lambda e: self.edit_selected())
+        
+        self.instructions_tree.tag_configure('deleted', foreground='#999999', font=('Arial', 9, 'overstrike'))
+    
+    def setup_deleted_tab(self, parent):
+        control_frame = ttk.Frame(parent)
+        control_frame.pack(fill='x', padx=10, pady=5)
+        
+        ttk.Label(control_frame, text="🗑️ Корзина — инструкции, помеченные на удаление",
+                 font=('Arial', 12, 'bold')).pack(side='left')
+        
+        ttk.Button(control_frame, text="🔄 Обновить", command=self.refresh_deleted_list).pack(side='right', padx=5)
+        ttk.Button(control_frame, text="↩️ Восстановить выбранную", command=self.restore_from_trash).pack(side='right', padx=5)
+        
+        warn_frame = ttk.Frame(parent)
+        warn_frame.pack(fill='x', padx=10, pady=5)
+        ttk.Label(warn_frame, text="⚠️ Внимание! Физическое удаление НЕОБРАТИМО. Восстановить данные будет невозможно.",
+                 foreground='red', font=('Arial', 9, 'bold')).pack()
+        
+        delete_frame = ttk.Frame(parent)
+        delete_frame.pack(fill='x', padx=10, pady=10)
+        ttk.Button(delete_frame, text="💀 ОКОНЧАТЕЛЬНО удалить все помеченные",
+                  command=self.permanent_delete_all).pack(ipady=5)
+        
+        list_frame = ttk.Frame(parent)
+        list_frame.pack(fill='both', expand=True, padx=10, pady=5)
+        
+        columns = ('id', 'title', 'importedFrom', 'deleted_at')
+        self.deleted_tree = SortableTreeview(list_frame, columns=columns, show='headings')
+        
+        self.deleted_tree.set_heading('id', 'ID', sortable=False)
+        self.deleted_tree.set_heading('title', 'Название', sortable=True)
+        self.deleted_tree.set_heading('importedFrom', 'Источник', sortable=True)
+        self.deleted_tree.set_heading('deleted_at', 'Помечена на удаление', sortable=True)
+        
+        self.deleted_tree.column('id', width=80)
+        self.deleted_tree.column('title', width=350)
+        self.deleted_tree.column('importedFrom', width=200)
+        self.deleted_tree.column('deleted_at', width=170)
+        
+        scrollbar = ttk.Scrollbar(list_frame, orient='vertical', command=self.deleted_tree.yview)
+        self.deleted_tree.configure(yscrollcommand=scrollbar.set)
+        
+        self.deleted_tree.pack(side='left', fill='both', expand=True)
+        scrollbar.pack(side='right', fill='y')
+        
+        self.deleted_count_var = tk.StringVar(value="Помечено на удаление: 0")
+        ttk.Label(parent, textvariable=self.deleted_count_var, font=('Arial', 10)).pack(pady=5)
+        
+        self.refresh_deleted_list()
+    
+    def setup_editor_tab(self, parent):
+        editor_frame = ttk.Frame(parent)
+        editor_frame.pack(fill='both', expand=True, padx=10, pady=10)
+        
+        canvas = tk.Canvas(editor_frame)
+        scrollbar = ttk.Scrollbar(editor_frame, orient="vertical", command=canvas.yview)
+        scrollable_frame = ttk.Frame(canvas)
+        
+        scrollable_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        
+        fields = [
+            ('id', 'ID:', 300, 'readonly'),
+            ('title', 'Название:', 400, 'normal'),
+            ('content_type', 'Тип содержимого:', 200, 'readonly'),
+            ('file_name', 'Имя файла:', 300, 'normal'),
+            ('imported_from', 'Источник:', 300, 'normal'),
+            ('imported_at', 'Дата импорта:', 200, 'readonly'),
+        ]
+        
+        self.editor_vars = {}
+        
+        for field, label, width, state in fields:
+            frame = ttk.Frame(scrollable_frame)
+            frame.pack(fill='x', pady=5)
+            ttk.Label(frame, text=label, width=15).pack(side='left')
+            
+            if field == 'content_type':
+                entry = ttk.Combobox(frame, values=self.content_types, width=width-5, state='readonly')
+            else:
+                entry = ttk.Entry(frame, width=width)
+                if state == 'readonly':
+                    entry.config(state='readonly')
+            entry.pack(side='left', fill='x', expand=True)
+            self.editor_vars[field] = entry
+        
+        btn_frame = ttk.Frame(scrollable_frame)
+        btn_frame.pack(fill='x', pady=5)
+        ttk.Button(btn_frame, text="🆔 Новый ID", command=self.generate_new_id).pack(side='left', padx=5)
+        ttk.Button(btn_frame, text="Изменить тип", command=self.change_content_type).pack(side='left', padx=5)
+        
+        content_frame = ttk.Frame(scrollable_frame)
+        content_frame.pack(fill='both', expand=True, pady=5)
+        ttk.Label(content_frame, text='Содержимое:', width=15).pack(side='left', anchor='n')
+        
+        self.content_text = scrolledtext.ScrolledText(content_frame, width=80, height=20)
+        self.content_text.pack(side='left', fill='both', expand=True)
+        
+        # Shift+Insert для вставки, Ctrl+Insert для копирования, Shift+Delete для вырезания
+        self.content_text.bind('<Shift-Insert>', lambda e: self.content_text.event_generate('<<Paste>>'))
+        self.content_text.bind('<Control-Insert>', lambda e: self.content_text.event_generate('<<Copy>>'))
+        self.content_text.bind('<Shift-Delete>', lambda e: self.content_text.event_generate('<<Cut>>'))
+        
+        # Подсказка
+        tip_label = ttk.Label(content_frame, text='💡 Shift+Insert — вставить из буфера', 
+                             foreground='gray', font=('Arial', 8))
+        tip_label.pack(side='bottom', anchor='w', padx=5)
+        
+        button_frame = ttk.Frame(scrollable_frame)
+        button_frame.pack(fill='x', pady=10)
+        ttk.Button(button_frame, text="💾 Сохранить (Ctrl+S)", command=self.save_instruction).pack(side='left', padx=5)
+        ttk.Button(button_frame, text="🆕 Очистить", command=self.clear_editor).pack(side='left', padx=5)
+        
+        def on_mousewheel(event):
+            canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+        canvas.bind_all("<MouseWheel>", on_mousewheel)
+    
+    def change_content_type(self):
+        if not self.current_instruction_id:
+            messagebox.showwarning("Предупреждение", "Сначала выберите инструкцию")
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Изменить тип содержимого")
+        dialog.geometry("300x150")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        ttk.Label(dialog, text="Выберите новый тип:").pack(pady=10)
+        type_var = tk.StringVar(value=self.editor_vars['content_type'].get())
+        type_combo = ttk.Combobox(dialog, textvariable=type_var, values=self.content_types, width=25)
+        type_combo.pack(pady=10)
+        
+        def apply():
+            new_type = type_var.get()
+            instruction = self.db.get_by_id(self.current_instruction_id)
+            if instruction:
+                instruction['content_type'] = new_type
+                self.db.save(instruction)
+                self.editor_vars['content_type'].set(new_type)
+                self.refresh_list()
+                self.status_var.set(f"Тип изменён на: {new_type}")
+            dialog.destroy()
+        
+        ttk.Button(dialog, text="Применить", command=apply).pack(pady=5)
+        dialog.bind('<Return>', lambda e: apply())
+    
+    def setup_storage_tab(self, parent):
+        export_frame = ttk.LabelFrame(parent, text="📤 Экспорт")
+        export_frame.pack(fill='x', padx=10, pady=5)
+        ttk.Button(export_frame, text="Экспортировать всё в JSON", command=self.export_all_to_file).pack(pady=5, padx=10)
+        
+        import_frame = ttk.LabelFrame(parent, text="📥 Импорт")
+        import_frame.pack(fill='x', padx=10, pady=5)
+        ttk.Button(import_frame, text="Импортировать из JSON-файла", command=self.import_from_file).pack(pady=5, padx=10)
+        ttk.Button(import_frame, text="Импортировать из папки с JSON", command=self.import_from_folder).pack(pady=5, padx=10)
+        
+        backup_frame = ttk.LabelFrame(parent, text="💾 Резервное копирование")
+        backup_frame.pack(fill='x', padx=10, pady=5)
+        ttk.Button(backup_frame, text="Создать бэкап БД", command=self.create_backup).pack(pady=5, padx=10)
+        ttk.Button(backup_frame, text="Восстановить из бэкапа", command=self.restore_from_backup).pack(pady=5, padx=10)
+        
+        info_frame = ttk.LabelFrame(parent, text="ℹ️ Информация")
+        info_frame.pack(fill='x', padx=10, pady=5)
+        self.storage_info = tk.StringVar()
+        ttk.Label(info_frame, textvariable=self.storage_info).pack(pady=5)
+        self.update_storage_info()
+    
+    # ========== Корзина ==========
+    
+    def mark_for_delete(self):
+        selection = self.instructions_tree.selection()
+        if not selection:
+            messagebox.showwarning("Предупреждение", "Выберите инструкцию для перемещения в корзину")
+            return
+        
+        inst_id = self.instructions_tree.item(selection[0], 'values')[0]
+        inst_title = self.instructions_tree.item(selection[0], 'values')[1]
+        
+        instruction = self.db.get_by_id(inst_id)
+        if instruction and instruction.get('deleted', 0) == 1:
+            messagebox.showinfo("Информация", f"Инструкция «{inst_title}» уже в корзине")
+            return
+        
+        if messagebox.askyesno("Подтверждение", 
+                              f"Переместить инструкцию «{inst_title}» в корзину?\n\n"
+                              "Инструкция будет скрыта из основного списка,\n"
+                              "но останется доступной для восстановления."):
+            if self.db.mark_deleted(inst_id):
+                self.refresh_list()
+                self.refresh_deleted_list()
+                self.clear_editor()
+                self.status_var.set(f"В корзину: {inst_title}")
+            else:
+                messagebox.showerror("Ошибка", "Не удалось пометить инструкцию")
+    
+    def restore_instruction(self):
+        selection = self.instructions_tree.selection()
+        if not selection:
+            messagebox.showwarning("Предупреждение", "Выберите помеченную инструкцию для восстановления")
+            return
+        
+        inst_id = self.instructions_tree.item(selection[0], 'values')[0]
+        inst_title = self.instructions_tree.item(selection[0], 'values')[1]
+        
+        instruction = self.db.get_by_id(inst_id)
+        if not instruction or instruction.get('deleted', 0) == 0:
+            messagebox.showinfo("Информация", "Эта инструкция не в корзине")
+            return
+        
+        if self.db.restore(inst_id):
+            self.refresh_list()
+            self.refresh_deleted_list()
+            self.status_var.set(f"Восстановлено: {inst_title}")
+        else:
+            messagebox.showerror("Ошибка", "Не удалось восстановить инструкцию")
+    
+    def restore_from_trash(self):
+        selection = self.deleted_tree.selection()
+        if not selection:
+            messagebox.showwarning("Предупреждение", "Выберите инструкцию для восстановления")
+            return
+        
+        inst_id = self.deleted_tree.item(selection[0], 'values')[0]
+        inst_title = self.deleted_tree.item(selection[0], 'values')[1]
+        
+        if self.db.restore(inst_id):
+            self.refresh_list()
+            self.refresh_deleted_list()
+            self.status_var.set(f"Восстановлено из корзины: {inst_title}")
+        else:
+            messagebox.showerror("Ошибка", "Не удалось восстановить инструкцию")
+    
+    def permanent_delete_all(self):
+        deleted = self.db.get_deleted()
+        
+        if not deleted:
+            messagebox.showinfo("Информация", "Корзина пуста. Нет инструкций для удаления.")
+            return
+        
+        list_text = "Следующие инструкции будут БЕЗВОЗВРАТНО удалены:\n\n"
+        for i, inst in enumerate(deleted, 1):
+            title = inst.get('title', 'Без названия')
+            src = inst.get('imported_from', '—')
+            deleted_at = inst.get('deleted_at', '')
+            list_text += f"  {i}. «{title}»\n     Источник: {src}\n     Помечена: {deleted_at}\n\n"
+        
+        list_text += f"\nВсего: {len(deleted)} инструкций\n\n"
+        list_text += "⚠️ ЭТО ДЕЙСТВИЕ НЕОБРАТИМО! ВОССТАНОВИТЬ ДАННЫЕ БУДЕТ НЕВОЗМОЖНО!"
+        
+        confirm1 = messagebox.askokcancel("💀 Подтверждение удаления (1/3)", list_text, icon='warning')
+        if not confirm1:
+            return
+        
+        confirm2 = messagebox.askyesno("💀 Подтверждение удаления (2/3)",
+                                      f"Вы уверены?\n\nБудут удалены {len(deleted)} инструкций.\n\n"
+                                      "Это последний шанс отменить операцию.\n\nПродолжить?", icon='warning')
+        if not confirm2:
+            self.status_var.set("Удаление отменено")
+            return
+        
+        dialog = tk.Toplevel(self.root)
+        dialog.title("💀 ФИНАЛЬНОЕ ПОДТВЕРЖДЕНИЕ (3/3)")
+        dialog.geometry("500x250")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+        
+        ttk.Label(dialog, text="⚠️ ПОСЛЕДНЕЕ ПРЕДУПРЕЖДЕНИЕ",
+                 font=('Arial', 14, 'bold'), foreground='red').pack(pady=10)
+        ttk.Label(dialog, text=f"Будут безвозвратно удалены {len(deleted)} инструкций.",
+                 font=('Arial', 10)).pack()
+        ttk.Label(dialog, text="\nДля подтверждения введите: ДА, УДАЛИТЬ",
+                 font=('Arial', 10, 'bold')).pack()
+        
+        confirm_var = tk.StringVar()
+        confirm_entry = ttk.Entry(dialog, textvariable=confirm_var, width=30, font=('Arial', 12))
+        confirm_entry.pack(pady=10)
+        confirm_entry.focus()
+        
+        result = {'confirmed': False}
+        
+        def do_delete():
+            if confirm_var.get().strip().upper() == "ДА, УДАЛИТЬ":
+                result['confirmed'] = True
+                dialog.destroy()
+            else:
+                messagebox.showwarning("Ошибка", "Введите точно: ДА, УДАЛИТЬ", parent=dialog)
+        
+        ttk.Button(dialog, text="💀 УДАЛИТЬ НАВСЕГДА", command=do_delete).pack(pady=5)
+        ttk.Button(dialog, text="❌ Отмена", command=dialog.destroy).pack()
+        dialog.bind('<Return>', lambda e: do_delete())
+        
+        self.root.wait_window(dialog)
+        
+        if result['confirmed']:
+            count = self.db.delete_all_marked()
+            self.refresh_list()
+            self.refresh_deleted_list()
+            self.clear_editor()
+            self.status_var.set(f"💀 Окончательно удалено: {count} инструкций")
+            messagebox.showinfo("Готово", f"Удалено {count} инструкций.")
+        else:
+            self.status_var.set("Удаление отменено")
+    
+    def refresh_deleted_list(self):
+        for item in self.deleted_tree.get_children():
+            self.deleted_tree.delete(item)
+        
+        deleted = self.db.get_deleted()
+        
+        for inst in deleted:
+            self.deleted_tree.insert('', 'end', values=(
+                inst.get('id', ''),
+                inst.get('title', 'Без названия'),
+                inst.get('imported_from', '—'),
+                inst.get('deleted_at', '')
+            ))
+        
+        count = len(deleted)
+        self.deleted_count_var.set(f"Помечено на удаление: {count}")
+        return count
+    
+    # ========== Окно создания ==========
+    
+    def open_new_instruction_window(self):
+        new_window = tk.Toplevel(self.root)
+        new_window.title("Новая инструкция")
+        new_window.geometry("750x750")
+        new_window.transient(self.root)
+        new_window.grab_set()
+        
+        ttk.Label(new_window, text="➕ Создание новой инструкции", font=('Arial', 14, 'bold')).pack(pady=10)
+        main_frame = ttk.Frame(new_window)
+        main_frame.pack(fill='both', expand=True, padx=20, pady=10)
+        
+        id_frame = ttk.Frame(main_frame)
+        id_frame.pack(fill='x', pady=5)
+        ttk.Label(id_frame, text="ID:").pack(side='left')
+        new_id = str(uuid.uuid4())[:8]
+        id_var = tk.StringVar(value=new_id)
+        id_entry = ttk.Entry(id_frame, textvariable=id_var, state='readonly', width=20)
+        id_entry.pack(side='left', padx=5)
+        ttk.Button(id_frame, text="🆔 Новый", command=lambda: id_var.set(str(uuid.uuid4())[:8])).pack(side='left')
+        
+        title_frame = ttk.Frame(main_frame)
+        title_frame.pack(fill='x', pady=5)
+        ttk.Label(title_frame, text="Название *:").pack(side='left')
+        title_var = tk.StringVar()
+        title_entry = ttk.Entry(title_frame, textvariable=title_var, width=60)
+        title_entry.pack(side='left', padx=5, fill='x', expand=True)
+        
+        type_frame = ttk.Frame(main_frame)
+        type_frame.pack(fill='x', pady=5)
+        ttk.Label(type_frame, text="Тип:").pack(side='left')
+        type_var = tk.StringVar(value='text')
+        type_combo = ttk.Combobox(type_frame, textvariable=type_var, values=self.content_types, width=30)
+        type_combo.pack(side='left', padx=5)
+        
+        file_frame = ttk.Frame(main_frame)
+        file_frame.pack(fill='x', pady=5)
+        ttk.Label(file_frame, text="Имя файла:").pack(side='left')
+        file_var = tk.StringVar()
+        file_entry = ttk.Entry(file_frame, textvariable=file_var, width=60)
+        file_entry.pack(side='left', padx=5, fill='x', expand=True)
+        
+        source_frame = ttk.Frame(main_frame)
+        source_frame.pack(fill='x', pady=5)
+        ttk.Label(source_frame, text="Источник:").pack(side='left')
+        source_var = tk.StringVar()
+        source_entry = ttk.Entry(source_frame, textvariable=source_var, width=60)
+        source_entry.pack(side='left', padx=5, fill='x', expand=True)
+        
+        ttk.Label(main_frame, text="Содержимое *:").pack(anchor='w', pady=(10, 0))
+        
+        content_text = scrolledtext.ScrolledText(main_frame, width=80, height=20)
+        content_text.pack(fill='both', expand=True, pady=5)
+        
+        # Shift+Insert для вставки, Ctrl+Insert для копирования, Shift+Delete для вырезания
+        content_text.bind('<Shift-Insert>', lambda e: content_text.event_generate('<<Paste>>'))
+        content_text.bind('<Control-Insert>', lambda e: content_text.event_generate('<<Copy>>'))
+        content_text.bind('<Shift-Delete>', lambda e: content_text.event_generate('<<Cut>>'))
+        
+        # Подсказка
+        tip_label = ttk.Label(main_frame, text='💡 Shift+Insert — вставить из буфера', 
+                             foreground='gray', font=('Arial', 8))
+        tip_label.pack(anchor='w', pady=(0, 5))
+        
+        button_frame = ttk.Frame(new_window)
+        button_frame.pack(fill='x', padx=20, pady=10)
+        
+        def create_instruction():
+            title = title_var.get().strip()
+            content = content_text.get(1.0, tk.END).strip()
+            if not title:
+                messagebox.showerror("Ошибка", "Введите название инструкции")
+                return
+            if not content:
+                messagebox.showerror("Ошибка", "Введите содержимое инструкции")
+                return
+            
+            new_instruction = {
+                'id': id_var.get(), 'title': title, 'content': content,
+                'content_type': type_var.get(), 'file_name': file_var.get().strip(),
+                'imported_from': source_var.get().strip(),
+                'imported_at': datetime.now().isoformat(),
+                'modified': datetime.now().isoformat(),
+                'deleted': 0, 'deleted_at': ''
+            }
+            
+            if self.db.save(new_instruction):
+                self.current_instruction_id = new_instruction['id']
+                self.refresh_list()
+                self.update_type_filter_list()
+                new_window.destroy()
+                self.load_instruction_to_editor(new_instruction['id'])
+                self.status_var.set(f"Создана инструкция: {title}")
+            else:
+                messagebox.showerror("Ошибка", "Не удалось сохранить инструкцию")
+        
+        new_window.bind('<Control-s>', lambda e: create_instruction())
+        new_window.bind('<Control-Return>', lambda e: create_instruction())
+        ttk.Button(button_frame, text="✅ Создать (Ctrl+S)", command=create_instruction).pack(side='left', padx=5)
+        ttk.Button(button_frame, text="❌ Отмена", command=new_window.destroy).pack(side='right', padx=5)
+        title_entry.focus()
+    
+    # ========== Остальные методы ==========
+    
+    def update_type_filter_list(self):
+        types = ['Все'] + self.content_types
+        current = self.type_filter_var.get()
+        self.type_filter_combo['values'] = types
+        if current in types:
+            self.type_filter_var.set(current)
+        else:
+            self.type_filter_var.set('Все')
+    
+    def refresh_list(self):
+        for item in self.instructions_tree.get_children():
+            self.instructions_tree.delete(item)
+        
+        search_term = self.search_var.get().strip()
+        type_filter = self.type_filter_var.get()
+        instructions = self.db.get_all(search_term, type_filter, show_deleted=True)
+        
+        for inst in instructions:
+            is_deleted = inst.get('deleted', 0)
+            status = '🗑️ В корзине' if is_deleted else '✅ Активна'
+            
+            item_id = self.instructions_tree.insert('', 'end', values=(
+                inst.get('id', ''), inst.get('title', 'Без названия'),
+                inst.get('content_type', 'text'), inst.get('imported_from', '—'),
+                inst.get('imported_at', '—'), status
+            ))
+            
+            if is_deleted:
+                self.instructions_tree.item(item_id, tags=('deleted',))
+        
+        self.update_storage_info()
+    
+    def on_instruction_select(self, event):
+        selection = self.instructions_tree.selection()
+        if selection:
+            inst_id = self.instructions_tree.item(selection[0], 'values')[0]
+            self.load_instruction_to_editor(inst_id)
+    
+    def load_instruction_to_editor(self, inst_id):
+        instruction = self.db.get_by_id(inst_id)
+        if instruction:
+            self.current_instruction_id = inst_id
+            self.content_text.config(state='normal')
+            
+            self.editor_vars['id'].config(state='normal')
+            self.editor_vars['id'].delete(0, tk.END)
+            self.editor_vars['id'].insert(0, instruction.get('id', ''))
+            self.editor_vars['id'].config(state='readonly')
+            
+            self.editor_vars['title'].delete(0, tk.END)
+            self.editor_vars['title'].insert(0, instruction.get('title', ''))
+            self.editor_vars['content_type'].set(instruction.get('content_type', 'text'))
+            self.editor_vars['file_name'].delete(0, tk.END)
+            self.editor_vars['file_name'].insert(0, instruction.get('file_name', ''))
+            self.editor_vars['imported_from'].delete(0, tk.END)
+            self.editor_vars['imported_from'].insert(0, instruction.get('imported_from', ''))
+            
+            self.editor_vars['imported_at'].config(state='normal')
+            self.editor_vars['imported_at'].delete(0, tk.END)
+            self.editor_vars['imported_at'].insert(0, instruction.get('imported_at', ''))
+            self.editor_vars['imported_at'].config(state='readonly')
+            
+            self.content_text.delete(1.0, tk.END)
+            self.content_text.insert(1.0, instruction.get('content', ''))
+    
+    def save_instruction(self):
+        if not self.current_instruction_id:
+            messagebox.showwarning("Предупреждение", "Сначала выберите или создайте инструкцию")
+            return
+        
+        existing = self.db.get_by_id(self.current_instruction_id)
+        if existing and existing.get('deleted', 0) == 1:
+            if not messagebox.askyesno("В корзине", 
+                                      "Эта инструкция находится в корзине.\n"
+                                      "Сохранить изменения и восстановить?"):
+                return
+            existing['deleted'] = 0
+            existing['deleted_at'] = ''
+        
+        instruction = {
+            'id': self.current_instruction_id,
+            'title': self.editor_vars['title'].get().strip(),
+            'content': self.content_text.get(1.0, tk.END).strip(),
+            'content_type': self.editor_vars['content_type'].get(),
+            'file_name': self.editor_vars['file_name'].get().strip(),
+            'imported_from': self.editor_vars['imported_from'].get().strip(),
+            'imported_at': self.editor_vars['imported_at'].get().strip(),
+        }
+        
+        if not instruction['title']:
+            messagebox.showerror("Ошибка", "Введите название инструкции")
+            return
+        
+        if self.db.save(instruction):
+            self.refresh_list()
+            self.refresh_deleted_list()
+            self.status_var.set(f"Сохранено: {instruction['title']}")
+        else:
+            messagebox.showerror("Ошибка", "Не удалось сохранить инструкцию")
+    
+    def edit_selected(self):
+        selection = self.instructions_tree.selection()
+        if selection:
+            inst_id = self.instructions_tree.item(selection[0], 'values')[0]
+            self.load_instruction_to_editor(inst_id)
+    
+    def clear_editor(self):
+        self.current_instruction_id = None
+        for field in ['title', 'file_name', 'imported_from']:
+            self.editor_vars[field].delete(0, tk.END)
+        for field in ['id', 'imported_at']:
+            self.editor_vars[field].config(state='normal')
+            self.editor_vars[field].delete(0, tk.END)
+            self.editor_vars[field].config(state='readonly')
+        self.editor_vars['content_type'].set('text')
+        self.content_text.config(state='normal')
+        self.content_text.delete(1.0, tk.END)
+        self.content_text.focus_set()
+    
+    def generate_new_id(self):
+        new_id = str(uuid.uuid4())[:8]
+        self.current_instruction_id = new_id
+        self.editor_vars['id'].config(state='normal')
+        self.editor_vars['id'].delete(0, tk.END)
+        self.editor_vars['id'].insert(0, new_id)
+        self.editor_vars['id'].config(state='readonly')
+    
+    def export_all_to_file(self):
+        file_path = filedialog.asksaveasfilename(
+            defaultextension=".json", filetypes=[("JSON files", "*.json")],
+            initialdir=self.export_dir, title="Экспорт инструкций"
+        )
+        if file_path:
+            count = self.db.export_all(file_path)
+            self.status_var.set(f"Экспортировано {count} инструкций")
+    
+    def import_from_file(self):
+        file_path = filedialog.askopenfilename(
+            filetypes=[("JSON files", "*.json")], title="Выберите файл для импорта"
+        )
+        if file_path:
+            imported = self.db.import_from_json(file_path)
+            self.refresh_list()
+            self.update_type_filter_list()
+            self.clear_editor()
+            self.status_var.set(f"Импортировано {imported} новых инструкций")
+    
+    def import_from_folder(self):
+        folder_path = filedialog.askdirectory(title="Выберите папку с JSON-файлами")
+        if folder_path:
+            total_imported = 0
+            for filename in os.listdir(folder_path):
+                if filename.lower().endswith('.json'):
+                    total_imported += self.db.import_from_json(os.path.join(folder_path, filename))
+            self.refresh_list()
+            self.update_type_filter_list()
+            self.clear_editor()
+            self.status_var.set(f"Импортировано {total_imported} инструкций из папки")
+    
+    def create_backup(self):
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_file = os.path.join(self.backup_dir, f"backup_{timestamp}.db")
+        shutil.copy2(self.db.db_path, backup_file)
+        messagebox.showinfo("Бэкап создан", f"Файл: {backup_file}")
+        self.status_var.set(f"Бэкап создан: {os.path.basename(backup_file)}")
+    
+    def restore_from_backup(self):
+        backup_file = filedialog.askopenfilename(
+            initialdir=self.backup_dir, filetypes=[("Database files", "*.db")],
+            title="Выберите бэкап для восстановления"
+        )
+        if backup_file:
+            if messagebox.askyesno("Подтверждение", "Восстановить базу данных из бэкапа?\nТекущие данные будут заменены."):
+                shutil.copy2(backup_file, self.db.db_path)
+                self.refresh_list()
+                self.refresh_deleted_list()
+                self.clear_editor()
+                self.status_var.set("База данных восстановлена из бэкапа")
+    
+    def update_storage_info(self):
+        count = self.db.count()
+        deleted_count = self.db.count_deleted()
+        size = self.db.get_size()
+        types = self.db.get_content_types()
+        type_stats = "\n".join([f"  • {t}: {len(self.db.get_all(content_type=t))}" for t in types])
+        info_text = (f"Активных инструкций: {count}\n"
+                    f"В корзине: {deleted_count}\n"
+                    f"Размер БД: {size:,} байт\n"
+                    f"Типы содержимого:\n{type_stats}\n"
+                    f"Путь: {self.db.db_path}")
+        self.storage_info.set(info_text)
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = InstructionManager(root)
+    root.mainloop()

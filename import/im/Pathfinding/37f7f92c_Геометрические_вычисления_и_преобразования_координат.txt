@@ -1,0 +1,32 @@
+---
+id: "37f7f92c"
+title: "Геометрические вычисления и преобразования координат"
+content_type: "python"
+imported_from: "pathfinding_project"
+imported_at: "2026-06-12T19:09:20.496651"
+modified: "2026-06-12T19:09:20.496651"
+---
+
+"""Геометрические вычисления и преобразования координат"""
+
+class GeometryHelper:
+    """Вспомогательный класс для работы с координатами"""
+    
+    def __init__(self, scale=1.0, offset_x=0, offset_y=0):
+        self.scale = scale
+        self.offset_x = offset_x
+        self.offset_y = offset_y
+    
+    def update(self, scale, offset_x, offset_y):
+        """Обновляет параметры преобразования"""
+        self.scale = scale
+        self.offset_x = offset_x
+        self.offset_y = offset_y
+    
+    def to_screen(self, x, y):
+        """Преобразует мировые координаты в экранные"""
+        return (x * self.scale + self.offset_x, y * self.scale + self.offset_y)
+    
+    def to_world(self, x, y):
+        """Преобразует экранные координаты в мировые"""
+        return ((x - self.offset_x) / self.scale, (y - self.offset_y) / self.scale)

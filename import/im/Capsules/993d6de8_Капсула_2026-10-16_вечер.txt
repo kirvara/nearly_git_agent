@@ -1,0 +1,371 @@
+---
+id: "993d6de8"
+title: "Капсула 2026-10-16 (вечер)"
+content_type: "text"
+imported_from: "NearlyGitAgent"
+imported_at: "2026-10-16T11:08:04.871814"
+modified: "2026-10-16T11:08:04.870815"
+---
+
+Капсула 2026-10-16 (вечер). NearlyGitAgent (NG)
+ЗАМЕНЯЕТ все капсулы от 2026-10-15 и от 2026-10-16 (утро).
+
+Проект
+Путь: D:\ai_workspace\projects\nearly_git_agent
+
+Модель: qwen2.5-coder:7b (Ollama, CPU)
+
+Ветка в работе: feat/editor (от master, НЕ от feat/branches)
+
+HEAD: 99672d4
+
+Тесты: 368 зелёных (unittest, НЕ pytest)
+
+Мастер не тронут. Merge — отдельным решением позже.
+
+Стратегия на 2026-10-17
+Продолжаем встроенный редактор в NGA. Ветка feat/editor.
+
+Главное за 2026-10-16
+Сохранение в редакторе работает от начала до конца. Начали с 1.3b.1-fix (откат второй строки тулбара), закончили 1.4.6 (сохранение на диск с проверкой .py/.json).
+
+Коммиты в feat/editor (16 октября)
+cb9b3d3 — refactor(ui): откатить вторую строку в FilesToolbar (1.3b.1-fix)
+
+4f77892 — refactor(ui): добавить EditorToolbar для вкладки Редактор (1.3b.2-new)
+
+29aaa58 — refactor(ui): добавить build_editor_tab для вкладки Редактор (1.3b.3-new)
+
+6baa5b0 — refactor(ui): зарегистрировать вкладку Редактор в gui.py (1.3b.4-new)
+
+576e5b4 — refactor(ui): добавить колбэк on_selection_changed в FilesTree (1.3b.5a)
+
+8eb701f — feat(ui): подключить кнопку Редактор во вкладке Файлы (1.3b.5b)
+
+5afb820 — feat(core): добавить модуль filetype для определения типа файла (1.4.0)
+
+557b105 — feat(core): добавить check_text и check_json в syntax_check (1.4.1)
+
+180dcd3 — feat(core): добавить editor_io для записи файлов (1.4.2)
+
+c2bbb54 — feat(ui): добавить save_to_disk в PreviewPanel (1.4.3)
+
+0074895 — feat(ui): подключить EditableController во вкладке Редактор (1.4.4)
+
+adbbb13 — fix(ui): исправить can_undo в PreviewPanel (1.4.6 fix)
+
+99672d4 — feat(ui): открывать файл через EditableController в files_tab (1.4.6 feat)
+
+Что работает в GUI
+Вкладка «Файлы»: дерево слева, превью справа (read-only).
+
+Тулбар «Файлов»: ● РУС [Обновить] [Показать] [Копировать путь] ... [✎ Редактор] [🔍 Поиск].
+
+[✎ Редактор] активна при выделенном файле, серая при папке / пустом выделении.
+
+[🔍 Поиск] — disabled (задача на будущее).
+
+Кнопка [✎ Редактор] → переход на вкладку «Редактор», файл открыт в editable.
+
+Вкладка «Редактор»: тулбар ● РУС [💾 Сохранить] [↶ Отменить] [✗ Закрыть] ... [🔍 Поиск], панель редактирования.
+
+Матрица кнопок редактора:
+
+файл не открыт → всё серое;
+
+файл открыт, без изменений → всё серое;
+
+есть изменения → [💾] и [↶] активны;
+
+отменил всё → [💾] и [↶] серые.
+
+[✗ Закрыть] — серая всегда (задача 1.4.7).
+
+Сохранение: [💾 Сохранить] → core/editor_io.write_text с запомненной кодировкой.
+
+.py → проверка синтаксиса (check_text), ошибка → файл не сохраняется, статус-бар «Ошибка: …».
+
+.json → проверка структуры (check_json), ошибка → не сохраняется.
+
+.md, .txt — без проверки.
+
+Кодировки: utf-8, cp1251 — сохраняются в той же, в которой открыт файл.
+
+Статус-бар показывает результат: «Сохранено» или «Ошибка: …».
+
+Архитектура редактора (актуальная)
+text
+core/
+├── filetype.py        — get_file_type, is_checked_type (PYTHON/JSON/MARKDOWN/TEXT/OTHER)
+├── syntax_check.py    — check_syntax(project), check_text(text), check_json(text)
+└── editor_io.py       — write_text(path, text, encoding) -> (ok, error)
+
+ui/editor/
+├── __init__.py
+├── coding.py          — decode_bytes + BINARY_CHECK_BYTES
+├── preview.py         — PreviewPanel (read-only + editable + save_to_disk)
+├── editable.py        — EditableController (сборщик: wire, enter, save, undo)
+├── editor_main.py     — заготовка
+├── versions.py        — заготовка (1.6)
+├── status_edit.py     — StatusEdit (обёртка над status_bar)
+└── editor_toolbar.py  — EditorToolbar
+
+ui/
+├── files_tab.py       — сборка вкладки «Файлы»
+├── files_toolbar.py   — FilesToolbar
+├── files_tree.py      — FilesTree (+ on_selection_changed)
+├── editor_tab.py      — build_editor_tab, класс EditorTab
+└── gui.py             — create_notebook: вкладки Консоль, Тесты, Git, Файлы, Редактор, Настройки
+Правила работы (актуальные)
+Маленькие шаги. Одна команда → пауза → результат.
+
+Ждать явного Ок / ок (пустой вывод = ОК, непустой = прислать).
+
+Пользователь — не программист. Программист — я.
+
+Полные файлы на замену, не куски. Код выводится один раз.
+
+CC-коммиты: тип(область): инфинитив, ≤50 символов. Обязателен Body: 2–5 строк. Явно выписывать: тип, область, заголовок, тело.
+
+Разбивать коммиты по областям: core / tests / ui.
+
+Команды git — по одной.
+
+Логика — только в core. UI только подключает и вызывает.
+
+После правки файла: py_compile → тесты → коммит.
+
+Каждые 30–40 минут — полный zip + облако.
+
+Тесты — unittest (НЕ pytest). Библиотеки pytest в проекте нет.
+
+Запуск: python -m unittest discover tests (или кнопкой в GUI).
+
+В чате не предлагать pytest.
+
+Команды для консоли — без точки в конце (точка = часть аргумента, git ругается).
+
+Если тесты гонялись < 5 минут назад — флаг «Прогонять тесты перед коммитом» СНЯТЬ.
+
+Команда для открытия файла в Блокноте — обязательно перед выдачей кода.
+
+Проверка синтаксиса .py в GUI — только всех. Точечная — через python -m py_compile <файл>.
+
+В GUI нет лога -3, минимум -5. Не просить git log -3.
+
+Опечатки в английских именах — правлю я.
+
+Бэкап после тестов и коммита перед паузой.
+
+Команды
+Запуск GUI:
+
+text
+python main.py --gui
+Если «Программа уже запущена»:
+
+text
+taskkill /IM python.exe /F
+Бэкап:
+
+text
+powershell -Command "$ts = Get-Date -Format 'yyyy-MM-dd_HHmm'; Get-ChildItem -Path 'D:\ai_workspace\projects\nearly_git_agent' -Force | Compress-Archive -DestinationPath \"D:\ai_workspace\projects\nearly_git_agent_backup_$ts.zip\" -Force; Get-Item \"D:\ai_workspace\projects\nearly_git_agent_backup_$ts.zip\" | Select-Object Name, Length"
+Копирование в облако (подставить имя):
+
+text
+xcopy "D:\ai_workspace\projects\nearly_git_agent_backup_ГГГГ-ММ-ДД_ЧЧММ.zip" "C:\Users\W\Yandex.Disk\" /Y
+Настройки проекта
+settings.json в корне, в .gitignore.
+
+text
+confirm_before_commit=True
+tests_before_commit=False
+archive_enabled=False
+archive_interval_minutes=60
+archive_snooze_minutes=15
+archive_on_close=True
+archive_on_close_ask=True
+archive_prune_enabled=True
+archive_prune_keep=20
+cloud_enabled=True
+cloud_dir=C:\Users\W\Yandex.Disk
+journal_max_entries=20
+files_show_hidden=False
+files_expand_level=5
+editor_read_only=False
+console_clear_before_show=True
+План на 2026-10-17
+Задача 1.4.7 — [✗ Закрыть] + exit() + диалог.
+
+Что нужно:
+
+exit() в EditableController — с диалогом, если is_modified().
+
+Диалог: Сохранить / Выйти без сохранения / Отмена.
+
+Сохранить → save(); если ok — выйти, если ошибка — остаться.
+
+Выйти без сохранения → сброс панели, возврат на «Файлы», кнопки серые, статус «Готов».
+
+Отмена → ничего не делать.
+
+close_without_save() — сброс панели, возврат на «Файлы», кнопки серые.
+
+Активировать [✗ Закрыть]: _update_buttons → set_close_enabled(bool(self._panel.get_full_path())).
+
+В wire() подключить btn_close → exit().
+
+Возврат на «Файлы»: gui.notebook.select(gui.tab_files).
+
+После exit() — _update_buttons() (всё серое).
+
+После 1.4.7 — базовый редактор завершён, можно обсуждать merge в master.
+
+Бэклог (актуальный)
+После редактора (в порядке приоритета):
+
+IM-интеграция. ⚙️ Основа готова (редактор). IM — менеджер инструкций. Архивацию IM НЕ тащим. Кандидат: D:\ai_workspace\projects\instruction_manager_v2.
+
+Выпадающий список для поля «Область» в форме коммита.
+
+Полный архив (кнопка «Полный архив»). Доработать.
+
+Тесты для PreviewPanel — через tkinter.Tk() в setUp или unittest.mock.
+
+Сообщения об ошибках .py/.json — использовать rel_path вместо абсолютного пути (полировка).
+
+Остальное (не по порядку):
+
+Модель 14b/32b.
+
+Пост-обработка заголовка в commit_helper.
+
+Улучшение промпта в ollama_client.generate_commit_proposal.
+
+Поле «Тело» в Git-вкладке (3 бага).
+
+Иконки в дереве «Файлы» (книжки для папок + иконки для файлов, через image=, тип из core/filetype.py).
+
+Кнопка «Повторить архивацию» в диалоге pending_entries.
+
+Просмотр архива из GUI.
+
+settings.json в delta-архив — скорее НЕТ, в полный — ДА. Отложено.
+
+Список модулей тестов обновляется только при перезапуске GUI.
+
+Проверка синтаксиса ТОЛЬКО изменённых .py.
+
+Баг: settings.json «повреждается» при прогоне тестов (шум в логе, не критично, отдельной веткой fix/settings-json).
+
+✅ Кнопка «Очистить консоль» — СДЕЛАНО.
+
+Хеш коммита в списке веток.
+
+Кнопка «Изменить последний коммит» в UI.
+
+Статус-бар при прогоне тестов: «Выполняются тесты».
+
+Список репозиториев — отдельной задачей.
+
+Рефакторинг ui/git_tab.py — ⚠️ проверить, актуально ли.
+
+Пауза перед коммитом после тестов.
+
+Поиск в редакторе (Ctrl+F): по тексту и по номеру строки. Кнопка [🔍 Поиск] — disabled.
+
+Правка в превью/редакторе: контекстное меню (ПКМ) + кнопки/дубли горячих клавиш.
+
+Интеграция EditableController с закрытием программы (gui.on_closing). Диалог при наличии изменений.
+
+Настройка «Подтверждать выход без сохранения» — секция «Редактор» в настройках.
+
+Слайдер-тумблер для режима редактирования — полировка.
+
+Листинг папки в превью — при клике на папку показывать содержимое.
+
+«Показать» в контекстном меню дерева — убрать (дубль).
+
+Контекстное меню в превью — ПКМ не работает, создать.
+
+Сброс выделения в дереве «Файлы» — дерево плотное, клик «по пустому» попадает на файл. Добавить: Escape + клик в пустой области.
+
+Подсветка строк с ошибками синтаксиса в редакторе — сложно (теги, скролл).
+
+Логирование в logs/nga.log — отдельная задача.
+
+BOM при записи — если файл был с BOM, сохранять с BOM.
+
+Валидация схемы для конкретных файлов (settings.json и т.п.) — отдельной задачей.
+
+Отложено:
+
+Горячие клавиши в русской раскладке — не работает, оставляем англ.
+
+Буфер изменений для многофайлового редактирования — не нужно.
+
+archive_format в UI не показывается.
+
+files_show_hidden — ключ есть, логики нет.
+
+Инкрементальная проверка изменений по mtime — отложено.
+
+Property-based тесты (hypothesis), snapshot-тесты UI — отложены.
+
+Merge feat/editor в master — отдельным решением.
+
+Merge feat/branches в master — отдельным решением.
+
+Локализация — отдельная тема.
+
+NGA — потенциально коммерческий продукт
+Пересматривать, где заложены частные решения, которые станут барьером при продаже/масштабировании.
+
+Связанные проекты
+NearlyGitAgent (текущий): D:\ai_workspace\projects\nearly_git_agent
+
+nearlygit_v2 (предшественник): D:\ai_workspace\projects\nearlygit_v2
+
+nearly_git.py v1.8.0 (из IM) — источник идей.
+
+InstructionManager v2 (кандидат на IM): D:\ai_workspace\projects\instruction_manager_v2
+
+InstructionManager (рабочий): D:\Projects\InstructionManager\instruction_manager3.py
+
+nearly_git_desktop.py (Desktop v2.6): C:\Users\W\Yandex.Disk\Приложения\nearly_git_desktop
+
+step_by_step_branches: C:\Users\W\Yandex.Disk\Приложения\Developers\nearly_git\step_by_step_branches
+
+Бэкапы
+15 октября: nearly_git_agent_backup_2026-10-15_1437.zip, nearly_git_agent_backup_2026-10-15_1636.zip
+
+16 октября (утро): nearly_git_agent_backup_2026-10-16_0725.zip
+
+16 октября (вечер): nearly_git_agent_backup_2026-10-16_1102.zip
+
+Все в облаке C:\Users\W\Yandex.Disk\.
+
+Урок про Ollama
+Если порт 11434 занят — сначала taskkill /IM "ollama app.exe" /F, потом taskkill /IM ollama.exe /F.
+
+Урок про GUI
+Если GUI не подхватывает правки — «Программа уже запущена» (защита от второго экземпляра). Убить старый процесс:
+
+text
+taskkill /IM python.exe /F
+Иначе правите код, а GUI работает старый.
+
+Дата и статус
+Сессия: 2026-10-16 (день + вечер).
+
+Статус: ПАУЗА. Продолжим в новом чате (2026-10-17).
+
+Ветка feat/editor, HEAD 99672d4.
+
+Мастер не тронут.
+
+Тесты: 368 зелёных.
+
+Дерево: чистое.
+
+Следующая задача: 1.4.7 — [✗ Закрыть] + exit() + диалог.

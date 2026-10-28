@@ -1,0 +1,262 @@
+---
+id: "03fd547b"
+title: "A* алгоритм поиска пути"
+content_type: "python"
+imported_from: "pathfinding_project"
+imported_at: "2026-06-12T18:49:04.330854"
+modified: "2026-06-12T18:49:04.330854"
+---
+
+"""A* алгоритм поиска пути"""
+
+import heapq
+from .constants import TOTAL_GRID_SIZE, MAP_SIZE, MAP_OFFSETS, SQRT2, AVAILABLE_MAPS
+
+class PathFinder:
+    """Класс для поиска пути между точками"""
+    
+    def __init__(self, grid_manager):
+        self.grid = grid_manager
+        self.path_cache = {}
+        self.distance_cache = {}
+    
+    def heuristic(self, a, b):
+        """Эвристическая функция (диагональное расстояние)"""
+        dx = abs(a[0] - b[0])
+        dy = abs(a[1] - b[1])
+        return dx + dy + (SQRT2 - 2) * min(dx, dy)
+    
+    def get_map_from_global(self, global_r, global_c):
+        """Определяет, какой карте принадлежат глобальные координаты"""
+        for map_name, offset in MAP_OFFSETS.items():
+            if offset <= global_r < offset + MAP_SIZE:
+                return map_name, global_r - offset, global_c
+        return None, None, None
+    
+    def get_neighbors(self, node):
+        """Получает соседние клетки с учётом переходов между картами"""
+        r, c = node
+        
+        directions = [
+            (0, 1), (1, 0), (0, -1), (-1, 0),
+            (1, 1), (-1, -1), (1, -1), (-1, 1)
+        ]
+        
+        for dr, dc in directions:
+            nr, nc = r + dr, c + dc
+            
+            if not (0 <= nr < TOTAL_GRID_SIZE and 0 <= nc < MAP_SIZE):
+                continue
+            
+            if self.grid.is_blocked(nr, nc):
+                continue
+            
+            if dr != 0 and dc != 0:
+                if self.grid.is_blocked(r + dr, c) or self.grid.is_blocked(r, c + dc):
+                    continue
+                move_cost = SQRT2
+            else:
+                move_cost = 1
+            
+            yield ((nr, nc), move_cost)
+        
+        # Переходы между картами
+        current_map, local_r, local_c = self.get_map_from_global(r, c)
+        if current_map is None:
+            return
+        
+        # Переход вниз
+        if local_r == MAP_SIZE - 1:
+            for i, (map_name, offset) in enumerate(MAP_OFFSETS.items()):
+                if offset == r - local_r and i + 1 < len(AVAILABLE_MAPS):
+                    target_r = MAP_OFFSETS[AVAILABLE_MAPS[i + 1]]
+                    target_c = local_c
+                    if not self.grid.is_blocked(target_r, target_c):
+                        yield ((target_r, target_c), 1.0)
+                    break
+        
+        # Переход вверх
+        if local_r == 0:
+            for i, (map_name, offset) in enumerate(MAP_OFFSETS.items()):
+                if offset == r - local_r and i - 1 >= 0:
+                    target_r = MAP_OFFSETS[AVAILABLE_MAPS[i - 1]] + MAP_SIZE - 1
+                    target_c = local_c
+                    if not self.grid.is_blocked(target_r, target_c):
+                        yield ((target_r, target_c), 1.0)
+                    break
+    
+    def a_star(self, start, goal):
+        """Алгоритм поиска пути A*"""
+        cache_key = (start, goal)
+        if cache_key in self.path_cache:
+            return self.path_cache[cache_key]
+        
+        open_heap = []
+        heapq.heappush(open_heap, (0, start))
+        
+        came_from = {}
+        g_score = {start: 0}
+        closed = set()
+        
+        while open_heap:
+            _, current = heapq.heappop(open_heap)
+            
+            if current in closed:
+                continue
+            
+            closed.add(current)
+            
+            if current == goal:
+                path = self._restore_path(came_from, current)
+                self.path_cache[cache_key] = path
+                self.path_cache[(goal, start)] = path[::-1]
+                return path
+            
+            for neighbor, move_cost in self.get_neighbors(current):
+                if neighbor in closed:
+                    continue
+                
+                tentative_g = g_score[current] + move_cost
+                
+                if neighbor not in g_score or tentative_g < g_score[neighbor]:
+                    came_from[neighbor] = current
+                    g_score[neighbor] = tentative_g
+                    f = tentative_g + self.heuristic(neighbor, goal)
+                    heapq.heappush(open_heap, (f, neighbor))
+        
+        return []
+    
+    def _restore_path(self, came_from, current):
+        """Восстанавливает путь из словаря came_from"""
+        path = [current]
+        while current in came_from:
+            current = came_from[current]
+            path.append(current)
+        path.reverse()
+        return path
+    
+    def path_length(self, path):
+        """Вычисляет длину пути"""
+        if len(path) < 2:
+            return 0
+        
+        total = 0
+        for i in range(len(path) - 1):
+            r1, c1 = path[i]
+            r2, c2 = path[i + 1]
+            dr = abs(r1 - r2)
+            dc = abs(c1 - c2)
+            
+            if dr == 1 and dc == 1:
+                total += SQRT2
+            else:
+                total += 1
+        
+        return total
+    
+    def build_distance_matrix(self, points_list):
+        """Строит матрицу расстояний между всеми точками"""
+        self.distance_cache.clear()
+        
+        for i in range(len(points_list)):
+            for j in range(i + 1, len(points_list)):
+                a, b = points_list[i], points_list[j]
+                path = self.a_star(a, b)
+                d = self.path_length(path) if path else float('inf')
+                self.distance_cache[(a, b)] = d
+                self.distance_cache[(b, a)] = d
+    
+    def optimize_route(self, points_list):
+        """Находит оптимальный порядок обхода точек"""
+        if len(points_list) < 2:
+            return points_list
+        
+        self.build_distance_matrix(points_list)
+        
+        best = None
+        best_len = float('inf')
+        
+        for start in points_list:
+            route = self._nearest_neighbor(start, points_list)
+            route = self._two_opt(route)
+            length = self._route_length(route)
+            
+            if length < best_len:
+                best_len = length
+                best = route
+        
+        return best
+    
+    def _nearest_neighbor(self, start, pts):
+        """Алгоритм ближайшего соседа"""
+        unvisited = set(pts)
+        unvisited.remove(start)
+        route = [start]
+        
+        while unvisited:
+            last = route[-1]
+            nxt = min(unvisited, key=lambda p: self.distance_cache[(last, p)])
+            route.append(nxt)
+            unvisited.remove(nxt)
+        
+        return route
+    
+    def _two_opt(self, route):
+        """2-OPT оптимизация маршрута"""
+        best = route[:]
+        improved = True
+        
+        while improved:
+            improved = False
+            
+            for i in range(1, len(best) - 2):
+                for j in range(i + 1, len(best)):
+                    if j - i == 1:
+                        continue
+                    
+                    a, b = best[i - 1], best[i]
+                    c, d = best[j - 1], best[j % len(best)]
+                    
+                    old = self.distance_cache[(a, b)] + self.distance_cache[(c, d)]
+                    new = self.distance_cache[(a, c)] + self.distance_cache[(b, d)]
+                    
+                    if new < old:
+                        best[i:j] = reversed(best[i:j])
+                        improved = True
+        
+        return best
+    
+    def _route_length(self, route):
+        """Вычисляет общую длину маршрута"""
+        total = 0
+        for i in range(len(route) - 1):
+            total += self.distance_cache[(route[i], route[i + 1])]
+        return total
+    
+    def build_full_path(self, points_list):
+        """Строит полный путь, проходящий через все точки в оптимальном порядке"""
+        if len(points_list) < 2:
+            return []
+        
+        order = self.optimize_route(points_list)
+        
+        final_path = []
+        for i in range(len(order)):
+            start = order[i]
+            goal = order[(i + 1) % len(order)]
+            segment = self.path_cache.get((start, goal), [])
+            
+            if not segment:
+                continue
+            
+            if final_path:
+                final_path.extend(segment[1:])
+            else:
+                final_path.extend(segment)
+        
+        return final_path
+    
+    def clear_cache(self):
+        """Очищает кэш путей"""
+        self.path_cache.clear()
+        self.distance_cache.clear()

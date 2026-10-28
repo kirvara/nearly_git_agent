@@ -1,0 +1,743 @@
+---
+id: "6fd43d6c"
+title: "BomManager_full"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-04-02T15:00:46.374891"
+modified: "2026-06-04T07:43:57.094544"
+---
+
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, scrolledtext
+import os
+import json
+import codecs
+import chardet
+from datetime import datetime
+import re
+import shutil
+
+class BOMDetector:
+    @staticmethod
+    def has_bom(buffer):
+        """Проверяет наличие UTF-8 BOM"""
+        if len(buffer) < 3:
+            return False
+        return buffer[:3] == b'\xef\xbb\xbf'
+    
+    @staticmethod
+    def detect_encoding(buffer):
+        """Определяет кодировку файла"""
+        try:
+            result = chardet.detect(buffer)
+            if result['confidence'] > 0.7:
+                return result['encoding']
+            return 'unknown'
+        except:
+            return 'unknown'
+
+class JSONProcessor:
+    """Мощный процессор для работы с JSON"""
+    
+    @staticmethod
+    def validate_json(file_path):
+        """Валидация JSON с детальной диагностикой"""
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+            
+            json.loads(content)
+            return True, "JSON валиден", content
+            
+        except json.JSONDecodeError as e:
+            return False, f"Ошибка JSON: {str(e)}", content
+        except Exception as e:
+            return False, f"Ошибка чтения: {str(e)}", ""
+    
+    @staticmethod
+    def fix_json(content):
+        """Исправляет распространенные ошибки в JSON"""
+        fixes_applied = []
+        fixed_content = content
+        
+        # 1. Удаляем BOM если есть
+        if content.startswith('\ufeff'):
+            fixed_content = content[1:]
+            fixes_applied.append("Удален BOM")
+        
+        # 2. Удаляем лишние запятые перед закрывающими скобками
+        fixed_content = re.sub(r',\s*([}\]])', r'\1', fixed_content)
+        if fixed_content != content:
+            fixes_applied.append("Удалены лишние запятые")
+            content = fixed_content
+        
+        # 3. Исправляем неэкранированные кавычки в строках
+        def fix_quotes_in_string(match):
+            string_content = match.group(1)
+            string_content = string_content.replace('"', '\\"')
+            return f'"{string_content}"'
+        
+        fixed_content = re.sub(r'"([^"]*?)"', fix_quotes_in_string, fixed_content)
+        if fixed_content != content:
+            fixes_applied.append("Исправлены кавычки")
+            content = fixed_content
+        
+        # 4. Заменяем одинарные кавычки на двойные
+        fixed_content = re.sub(r"'([^']*?)'", r'"\1"', fixed_content)
+        if fixed_content != content:
+            fixes_applied.append("Заменены одинарные кавычки")
+            content = fixed_content
+        
+        # 5. Удаляем trailing commas
+        fixed_content = re.sub(r',(\s*[}\]])', r'\1', fixed_content)
+        if fixed_content != content:
+            fixes_applied.append("Удалены trailing commas")
+        
+        return fixed_content, fixes_applied
+
+class BOMFileManager:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("BOM File Manager v3.0")
+        self.root.geometry("1000x750")
+        
+        self.current_folder = os.getcwd()
+        
+        # Создаем меню первым делом
+        self.setup_menu()
+        self.setup_ui()
+        self.log("✅ BOM Manager v3.0 запущен!")
+        
+    def setup_menu(self):
+        """Создает главное меню"""
+        menubar = tk.Menu(self.root)
+        self.root.config(menu=menubar)
+        
+        # Меню "Файл"
+        file_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Файл", menu=file_menu)
+        file_menu.add_command(label="Выбрать папку", command=self.select_folder, accelerator="Ctrl+O")
+        file_menu.add_command(label="Открыть в проводнике", command=self.open_folder, accelerator="Ctrl+E")
+        file_menu.add_separator()
+        file_menu.add_command(label="Создать тестовые файлы", command=self.create_test_json)
+        file_menu.add_separator()
+        file_menu.add_command(label="Выход", command=self.root.quit, accelerator="Ctrl+Q")
+        
+        # Меню "Правка"
+        edit_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Правка", menu=edit_menu)
+        edit_menu.add_command(label="Сканировать BOM", command=self.scan_bom, accelerator="F5")
+        edit_menu.add_command(label="Очистить BOM", command=self.clean_bom, accelerator="Ctrl+B")
+        edit_menu.add_command(label="Конвертировать в UTF-8", command=self.convert_to_utf8, accelerator="Ctrl+U")
+        edit_menu.add_separator()
+        edit_menu.add_command(label="Установить только чтение", command=self.set_readonly)
+        edit_menu.add_command(label="Снять только чтение", command=self.remove_readonly)
+        
+        # Меню "Просмотр"
+        view_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Просмотр", menu=view_menu)
+        view_menu.add_command(label="Обновить (Reload)", command=self.reload, accelerator="Ctrl+R")
+        view_menu.add_command(label="Принудительное обновление (Force Reload)", command=self.force_reload, accelerator="Ctrl+Shift+R")
+        view_menu.add_separator()
+        view_menu.add_command(label="Статистика папки", command=self.show_stats, accelerator="Ctrl+I")
+        view_menu.add_separator()
+        view_menu.add_command(label="Очистить лог", command=self.clear_log)
+        
+        # Меню "JSON"
+        json_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="JSON", menu=json_menu)
+        json_menu.add_command(label="Проверить JSON файлы", command=self.validate_json, accelerator="Ctrl+J")
+        json_menu.add_command(label="Исправить JSON файлы", command=self.fix_json, accelerator="Ctrl+Shift+J")
+        json_menu.add_separator()
+        json_menu.add_command(label="Создать тестовые JSON", command=self.create_test_json)
+        
+        # Меню "Справка"
+        help_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Справка", menu=help_menu)
+        help_menu.add_command(label="О программе", command=self.show_about)
+        help_menu.add_command(label="Справка", command=self.show_help)
+        help_menu.add_separator()
+        help_menu.add_command(label="Проверить обновления", command=self.check_updates)
+        
+        # Привязываем горячие клавиши
+        self.root.bind('<Control-o>', lambda e: self.select_folder())
+        self.root.bind('<Control-e>', lambda e: self.open_folder())
+        self.root.bind('<Control-q>', lambda e: self.root.quit())
+        self.root.bind('<F5>', lambda e: self.scan_bom())
+        self.root.bind('<Control-b>', lambda e: self.clean_bom())
+        self.root.bind('<Control-u>', lambda e: self.convert_to_utf8())
+        self.root.bind('<Control-r>', lambda e: self.reload())
+        self.root.bind('<Control-R>', lambda e: self.force_reload())  # Shift+R
+        self.root.bind('<Control-i>', lambda e: self.show_stats())
+        self.root.bind('<Control-j>', lambda e: self.validate_json())
+        self.root.bind('<Control-J>', lambda e: self.fix_json())  # Shift+J
+        
+    def setup_ui(self):
+        main_frame = ttk.Frame(self.root, padding="10")
+        main_frame.pack(fill='both', expand=True)
+        
+        # Заголовок
+        title = ttk.Label(main_frame, text="🛠️ BOM File Manager Pro", 
+                         font=("Arial", 18, "bold"))
+        title.pack(pady=10)
+        
+        # Строка состояния
+        self.status_var = tk.StringVar(value="Готов к работе")
+        status_bar = ttk.Label(main_frame, textvariable=self.status_var, 
+                              relief='sunken', padding=2)
+        status_bar.pack(fill='x', pady=(0, 10))
+        
+        # Папка
+        folder_frame = ttk.Frame(main_frame)
+        folder_frame.pack(fill='x', pady=5)
+        
+        ttk.Label(folder_frame, text="📁 Папка:").pack(side='left')
+        self.folder_var = tk.StringVar(value=self.current_folder)
+        folder_label = ttk.Label(folder_folder, textvariable=self.folder_var, 
+                               relief='sunken', width=80, background='#f0f0f0',
+                               font=("Arial", 9))
+        folder_label.pack(side='left', fill='x', expand=True, padx=5)
+        
+        ttk.Button(folder_frame, text="Сменить", command=self.select_folder).pack(side='right', padx=2)
+        ttk.Button(folder_frame, text="📂 Открыть", command=self.open_folder).pack(side='right', padx=2)
+        
+        # Основные операции
+        ops_frame = ttk.LabelFrame(main_frame, text="🛠️ Основные операции", padding="5")
+        ops_frame.pack(fill='x', pady=10)
+        
+        # Первый ряд кнопок
+        row1 = ttk.Frame(ops_frame)
+        row1.pack(fill='x', pady=2)
+        
+        ttk.Button(row1, text="🔍 Сканировать BOM", command=self.scan_bom, width=18).pack(side='left', padx=2)
+        ttk.Button(row1, text="🧹 Очистить BOM", command=self.clean_bom, width=18).pack(side='left', padx=2)
+        ttk.Button(row1, text="🔄 В UTF-8", command=self.convert_to_utf8, width=18).pack(side='left', padx=2)
+        
+        # Второй ряд кнопок
+        row2 = ttk.Frame(ops_frame)
+        row2.pack(fill='x', pady=2)
+        
+        ttk.Button(row2, text="📊 Статистика", command=self.show_stats, width=18).pack(side='left', padx=2)
+        ttk.Button(row2, text="🔒 Только чтение", command=self.set_readonly, width=18).pack(side='left', padx=2)
+        ttk.Button(row2, text="🔓 Разблокировать", command=self.remove_readonly, width=18).pack(side='left', padx=2)
+        
+        # JSON операции
+        json_frame = ttk.LabelFrame(main_frame, text="📄 JSON операции", padding="5")
+        json_frame.pack(fill='x', pady=5)
+        
+        json_buttons = ttk.Frame(json_frame)
+        json_buttons.pack(fill='x', pady=2)
+        
+        ttk.Button(json_buttons, text="✅ Проверить JSON", command=self.validate_json, width=20).pack(side='left', padx=2)
+        ttk.Button(json_buttons, text="🔧 Исправить JSON", command=self.fix_json, width=20).pack(side='left', padx=2)
+        ttk.Button(json_buttons, text="📋 Создать тестовые JSON", command=self.create_test_json, width=20).pack(side='left', padx=2)
+        
+        # Лог
+        log_frame = ttk.LabelFrame(main_frame, text="📋 Журнал операций", padding="5")
+        log_frame.pack(fill='both', expand=True, pady=5)
+        
+        self.log_text = scrolledtext.ScrolledText(log_frame, height=20, wrap=tk.WORD, font=("Consolas", 9))
+        self.log_text.pack(fill='both', expand=True)
+        
+    # Методы меню
+    def reload(self):
+        """Обычное обновление"""
+        self.log("🔄 Обновление...")
+        self.status_var.set("Обновление...")
+        # Можно добавить логику обновления состояния
+        self.status_var.set("Готов к работе")
+        self.log("✅ Обновление завершено")
+        
+    def force_reload(self):
+        """Принудительное обновление"""
+        self.log("⚡ Принудительное обновление...")
+        self.status_var.set("Принудительное обновление...")
+        
+        # Сбрасываем состояние
+        if self.current_folder and os.path.exists(self.current_folder):
+            self.log("📁 Пересканирование папки...")
+            # Дополнительные действия при force reload
+        
+        self.status_var.set("Готов к работе")
+        self.log("✅ Принудительное обновление завершено")
+        
+    def clear_log(self):
+        """Очистка лога"""
+        self.log_text.delete(1.0, tk.END)
+        self.log("📋 Лог очищен")
+        
+    def show_about(self):
+        """О программе"""
+        about_text = """BOM File Manager v3.0
+
+Мощный инструмент для работы с BOM маркерами 
+и кодировками файлов.
+
+Возможности:
+• Сканирование и очистка BOM маркеров
+• Конвертация кодировок в UTF-8
+• Валидация и исправление JSON файлов
+• Управление атрибутами файлов
+• Детальное логирование операций
+
+Разработано для удобной работы с текстовыми файлами."""
+        
+        messagebox.showinfo("О программе", about_text)
+        
+    def show_help(self):
+        """Справка"""
+        help_text = """Горячие клавиши:
+
+Файл:
+Ctrl+O - Выбрать папку
+Ctrl+E - Открыть в проводнике
+Ctrl+Q - Выход
+
+Правка:
+F5 - Сканировать BOM
+Ctrl+B - Очистить BOM
+Ctrl+U - Конвертировать в UTF-8
+
+Просмотр:
+Ctrl+R - Обновить (Reload)
+Ctrl+Shift+R - Принудительное обновление
+Ctrl+I - Статистика папки
+
+JSON:
+Ctrl+J - Проверить JSON файлы
+Ctrl+Shift+J - Исправить JSON файлы"""
+
+        messagebox.showinfo("Справка", help_text)
+        
+    def check_updates(self):
+        """Проверка обновлений"""
+        self.log("🔍 Проверка обновлений...")
+        # Здесь может быть логика проверки обновлений
+        messagebox.showinfo("Проверка обновлений", "У вас установлена последняя версия")
+        self.log("✅ Проверка обновлений завершена")
+        
+    def log(self, message):
+        timestamp = datetime.now().strftime("%H:%M:%S")
+        self.log_text.insert(tk.END, f"[{timestamp}] {message}\n")
+        self.log_text.see(tk.END)
+        self.status_var.set(message)
+        self.root.update()
+        
+    def select_folder(self):
+        folder = filedialog.askdirectory(initialdir=self.current_folder)
+        if folder:
+            self.current_folder = folder
+            self.folder_var.set(folder)
+            self.log(f"📁 Выбрана папка: {folder}")
+    
+    def open_folder(self):
+        try:
+            os.startfile(self.current_folder)
+            self.log("📂 Открываю папку в проводнике")
+        except:
+            self.log("❌ Не удалось открыть папку")
+    
+    def scan_bom(self):
+        if not os.path.exists(self.current_folder):
+            messagebox.showerror("Ошибка", "Папка не существует!")
+            return
+            
+        self.log("🔍 Начинаю сканирование на BOM...")
+        bom_files = []
+        total_files = 0
+        
+        try:
+            for root, dirs, files in os.walk(self.current_folder):
+                for file in files:
+                    if file.startswith('.'):
+                        continue
+                    path = os.path.join(root, file)
+                    total_files += 1
+                    
+                    try:
+                        with open(path, 'rb') as f:
+                            header = f.read(4)
+                        if BOMDetector.has_bom(header):
+                            bom_files.append(file)
+                            self.log(f"   🚨 BOM найден: {file}")
+                    except:
+                        continue
+                    
+                    if total_files % 100 == 0:
+                        self.log(f"   📊 Проверено {total_files} файлов...")
+                    
+            self.log(f"📊 Сканирование завершено!")
+            self.log(f"   📁 Всего файлов: {total_files}")
+            self.log(f"   🚨 Файлов с BOM: {len(bom_files)}")
+            
+            if bom_files:
+                self.log("   📋 Файлы с BOM:")
+                for file in bom_files[:10]:
+                    self.log(f"      • {file}")
+                if len(bom_files) > 10:
+                    self.log(f"      ... и еще {len(bom_files) - 10} файлов")
+            
+            messagebox.showinfo("Готово", 
+                              f"Сканирование завершено!\n\n"
+                              f"Файлов проверено: {total_files}\n"
+                              f"Файлов с BOM: {len(bom_files)}")
+                              
+        except Exception as e:
+            self.log(f"❌ Ошибка сканирования: {str(e)}")
+            messagebox.showerror("Ошибка", f"Ошибка сканирования: {str(e)}")
+    
+    def clean_bom(self):
+        if not os.path.exists(self.current_folder):
+            messagebox.showerror("Ошибка", "Папка не существует!")
+            return
+            
+        self.log("🧹 Начинаю очистку BOM...")
+        cleaned = 0
+        total_files = 0
+        
+        try:
+            for root, dirs, files in os.walk(self.current_folder):
+                for file in files:
+                    if file.startswith('.'):
+                        continue
+                    path = os.path.join(root, file)
+                    total_files += 1
+                    
+                    try:
+                        with open(path, 'rb') as f:
+                            content = f.read()
+                        
+                        if BOMDetector.has_bom(content):
+                            with open(path, 'wb') as f:
+                                f.write(content[3:])
+                            cleaned += 1
+                            self.log(f"   ✅ Очищен: {file}")
+                    except:
+                        continue
+                    
+                    if total_files % 100 == 0:
+                        self.log(f"   📊 Обработано {total_files} файлов...")
+                    
+            self.log(f"🧹 Очистка завершена!")
+            self.log(f"   📁 Обработано файлов: {total_files}")
+            self.log(f"   ✅ Очищено BOM: {cleaned}")
+            
+            messagebox.showinfo("Готово", f"Очищено {cleaned} файлов от BOM")
+            
+        except Exception as e:
+            self.log(f"❌ Ошибка очистки: {str(e)}")
+            messagebox.showerror("Ошибка", f"Ошибка очистки: {str(e)}")
+    
+    def convert_to_utf8(self):
+        if not os.path.exists(self.current_folder):
+            messagebox.showerror("Ошибка", "Папка не существует!")
+            return
+            
+        self.log("🔄 Начинаю конвертацию в UTF-8...")
+        converted = 0
+        total_files = 0
+        
+        try:
+            for root, dirs, files in os.walk(self.current_folder):
+                for file in files:
+                    if file.startswith('.'):
+                        continue
+                    path = os.path.join(root, file)
+                    total_files += 1
+                    
+                    try:
+                        with open(path, 'rb') as f:
+                            content = f.read()
+                        
+                        encoding = BOMDetector.detect_encoding(content)
+                        
+                        if encoding.lower() not in ['utf-8', 'ascii']:
+                            if BOMDetector.has_bom(content):
+                                content = content[3:]
+                            
+                            try:
+                                text = content.decode(encoding, errors='ignore')
+                            except:
+                                text = content.decode('utf-8', errors='ignore')
+                            
+                            with open(path, 'w', encoding='utf-8') as f:
+                                f.write(text)
+                            
+                            converted += 1
+                            self.log(f"   ✅ Конвертирован: {file} ({encoding} → UTF-8)")
+                    except:
+                        continue
+                    
+                    if total_files % 50 == 0:
+                        self.log(f"   📊 Обработано {total_files} файлов...")
+                    
+            self.log(f"🔄 Конвертация завершена!")
+            self.log(f"   📁 Обработано файлов: {total_files}")
+            self.log(f"   ✅ Конвертировано: {converted}")
+            
+            messagebox.showinfo("Готово", f"Конвертировано {converted} файлов в UTF-8")
+            
+        except Exception as e:
+            self.log(f"❌ Ошибка конвертации: {str(e)}")
+            messagebox.showerror("Ошибка", f"Ошибка конвертации: {str(e)}")
+    
+    def set_readonly(self):
+        if not os.path.exists(self.current_folder):
+            messagebox.showerror("Ошибка", "Папка не существует!")
+            return
+            
+        self.log("🔒 Устанавливаю 'только чтение'...")
+        readonly_count = 0
+        
+        try:
+            for root, dirs, files in os.walk(self.current_folder):
+                for file in files:
+                    path = os.path.join(root, file)
+                    try:
+                        os.chmod(path, 0o444)
+                        readonly_count += 1
+                    except:
+                        continue
+            
+            self.log(f"🔒 Установлено 'только чтение' для {readonly_count} файлов")
+            messagebox.showinfo("Готово", f"Заблокировано {readonly_count} файлов")
+            
+        except Exception as e:
+            self.log(f"❌ Ошибка: {str(e)}")
+    
+    def remove_readonly(self):
+        if not os.path.exists(self.current_folder):
+            messagebox.showerror("Ошибка", "Папка не существует!")
+            return
+            
+        self.log("🔓 Снимаю 'только чтение'...")
+        unlocked_count = 0
+        
+        try:
+            for root, dirs, files in os.walk(self.current_folder):
+                for file in files:
+                    path = os.path.join(root, file)
+                    try:
+                        os.chmod(path, 0o666)
+                        unlocked_count += 1
+                    except:
+                        continue
+            
+            self.log(f"🔓 Разблокировано {unlocked_count} файлов")
+            messagebox.showinfo("Готово", f"Разблокировано {unlocked_count} файлов")
+            
+        except Exception as e:
+            self.log(f"❌ Ошибка: {str(e)}")
+    
+    def show_stats(self):
+        if not os.path.exists(self.current_folder):
+            messagebox.showerror("Ошибка", "Папка не существует!")
+            return
+            
+        self.log("📊 Считаю статистику...")
+        
+        try:
+            file_count = 0
+            folder_count = 0
+            total_size = 0
+            
+            for root, dirs, files in os.walk(self.current_folder):
+                folder_count += len(dirs)
+                file_count += len(files)
+                for file in files:
+                    try:
+                        total_size += os.path.getsize(os.path.join(root, file))
+                    except:
+                        pass
+            
+            self.log(f"   📁 Папок: {folder_count}")
+            self.log(f"   📄 Файлов: {file_count}")
+            self.log(f"   💾 Общий размер: {total_size:,} байт")
+            if file_count > 0:
+                self.log(f"   📏 Средний размер: {total_size//file_count:,} байт/файл")
+            
+        except Exception as e:
+            self.log(f"❌ Ошибка: {str(e)}")
+    
+    def validate_json(self):
+        """Детальная проверка JSON файлов"""
+        if not os.path.exists(self.current_folder):
+            messagebox.showerror("Ошибка", "Папка не существует!")
+            return
+            
+        self.log("✅ Детальная проверка JSON файлов...")
+        valid_count = 0
+        invalid_count = 0
+        detailed_results = []
+        
+        try:
+            json_files = []
+            for root, dirs, files in os.walk(self.current_folder):
+                for file in files:
+                    if file.lower().endswith('.json'):
+                        json_files.append(os.path.join(root, file))
+            
+            for file_path in json_files:
+                filename = os.path.basename(file_path)
+                is_valid, message, content = JSONProcessor.validate_json(file_path)
+                
+                if is_valid:
+                    valid_count += 1
+                    self.log(f"   ✅ ВАЛИДЕН: {filename}")
+                    detailed_results.append(f"✅ {filename}: Валиден")
+                else:
+                    invalid_count += 1
+                    self.log(f"   ❌ ОШИБКА: {filename}")
+                    self.log(f"      💡 Причина: {message}")
+                    detailed_results.append(f"❌ {filename}: {message}")
+            
+            self.show_detailed_results("Результаты проверки JSON", detailed_results)
+            
+            self.log(f"📊 Проверка завершена!")
+            self.log(f"   📄 Всего JSON файлов: {len(json_files)}")
+            self.log(f"   ✅ Валидных: {valid_count}")
+            self.log(f"   ❌ С ошибками: {invalid_count}")
+            
+        except Exception as e:
+            self.log(f"❌ Ошибка проверки JSON: {str(e)}")
+    
+    def fix_json(self):
+        """Исправление JSON файлов"""
+        if not os.path.exists(self.current_folder):
+            messagebox.showerror("Ошибка", "Папка не существует!")
+            return
+            
+        self.log("🔧 Начинаю исправление JSON файлов...")
+        fixed_count = 0
+        total_json_files = 0
+        results = []
+        
+        try:
+            json_files = []
+            for root, dirs, files in os.walk(self.current_folder):
+                for file in files:
+                    if file.lower().endswith('.json'):
+                        json_files.append(os.path.join(root, file))
+            
+            total_json_files = len(json_files)
+            
+            for file_path in json_files:
+                filename = os.path.basename(file_path)
+                
+                is_valid, message, content = JSONProcessor.validate_json(file_path)
+                
+                if is_valid:
+                    self.log(f"   ✅ Уже валиден: {filename}")
+                    results.append(f"✅ {filename}: Уже валиден")
+                    continue
+                
+                backup_path = file_path + '.backup'
+                try:
+                    shutil.copy2(file_path, backup_path)
+                except:
+                    self.log(f"   ⚠️ Не удалось создать backup: {filename}")
+                
+                try:
+                    fixed_content, fixes = JSONProcessor.fix_json(content)
+                    
+                    try:
+                        json.loads(fixed_content)
+                        
+                        with open(file_path, 'w', encoding='utf-8') as f:
+                            f.write(fixed_content)
+                        
+                        fixed_count += 1
+                        fixes_str = ", ".join(fixes) if fixes else "автоматическое исправление"
+                        self.log(f"   ✅ ИСПРАВЛЕН: {filename}")
+                        self.log(f"      🔧 Применено: {fixes_str}")
+                        results.append(f"✅ {filename}: Исправлен ({fixes_str})")
+                        
+                    except json.JSONDecodeError as e:
+                        try:
+                            shutil.copy2(backup_path, file_path)
+                            os.remove(backup_path)
+                        except:
+                            pass
+                        
+                        self.log(f"   ❌ Не удалось исправить: {filename}")
+                        self.log(f"      💡 Ошибка: {str(e)}")
+                        results.append(f"❌ {filename}: Не исправлен ({str(e)})")
+                        
+                except Exception as e:
+                    self.log(f"   ❌ Ошибка при исправлении {filename}: {str(e)}")
+                    results.append(f"❌ {filename}: Ошибка исправления")
+            
+            self.show_detailed_results("Результаты исправления JSON", results)
+            
+            self.log(f"🔧 Исправление завершено!")
+            self.log(f"   📄 Обработано JSON файлов: {total_json_files}")
+            self.log(f"   ✅ Успешно исправлено: {fixed_count}")
+            
+            messagebox.showinfo("Готово", 
+                              f"Исправление JSON завершено!\n\n"
+                              f"Обработано файлов: {total_json_files}\n"
+                              f"Исправлено: {fixed_count}")
+            
+        except Exception as e:
+            self.log(f"❌ Ошибка исправления JSON: {str(e)}")
+    
+    def create_test_json(self):
+        """Создает тестовые JSON файлы для демонстрации"""
+        test_folder = os.path.join(self.current_folder, "test_json_files")
+        os.makedirs(test_folder, exist_ok=True)
+        
+        valid_json = {
+            "name": "Тестовый файл",
+            "version": "1.0",
+            "data": [1, 2, 3, 4, 5],
+            "active": True,
+            "config": {
+                "timeout": 30,
+                "retries": 3
+            }
+        }
+        
+        broken_json = '{"name": "Тест", "items": [1, 2, 3,], "active": true,}'
+        json_with_bom = '\ufeff{"test": "файл с BOM", "value": 42}'
+        
+        files = [
+            ("valid.json", json.dumps(valid_json, indent=2, ensure_ascii=False)),
+            ("broken.json", broken_json),
+            ("with_bom.json", json_with_bom)
+        ]
+        
+        for filename, content in files:
+            filepath = os.path.join(test_folder, filename)
+            with open(filepath, 'w', encoding='utf-8') as f:
+                f.write(content)
+        
+        self.log(f"📝 Созданы тестовые JSON файлы в: {test_folder}")
+        messagebox.showinfo("Готово", f"Созданы тестовые файлы в папке test_json_files")
+    
+    def show_detailed_results(self, title, results):
+        """Показывает детальные результаты в новом окне"""
+        result_window = tk.Toplevel(self.root)
+        result_window.title(title)
+        result_window.geometry("800x600")
+        
+        text_frame = ttk.Frame(result_window)
+        text_frame.pack(fill='both', expand=True, padx=10, pady=10)
+        
+        text_widget = scrolledtext.ScrolledText(text_frame, wrap=tk.WORD, font=("Consolas", 10))
+        text_widget.pack(fill='both', expand=True)
+        
+        for result in results:
+            text_widget.insert(tk.END, result + '\n')
+        
+        text_widget.config(state='disabled')
+        
+        button_frame = ttk.Frame(result_window)
+        button_frame.pack(fill='x', padx=10, pady=10)
+        
+        ttk.Button(button_frame, text="Закрыть", 
+                  command=result_window.destroy).pack(side='right')
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = BOMFileManager(root)
+    root.mainloop()

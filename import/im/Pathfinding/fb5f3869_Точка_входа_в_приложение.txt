@@ -1,0 +1,371 @@
+---
+id: "fb5f3869"
+title: "Точка входа в приложение"
+content_type: "python"
+imported_from: "pathfinding_project"
+imported_at: "2026-06-12T19:16:43.744164"
+modified: "2026-06-12T19:16:43.744164"
+---
+
+"""Точка входа в приложение"""
+
+import tkinter as tk
+from tkinter import ttk, messagebox
+from core.constants import AVAILABLE_MAPS, MAP_OFFSETS, MAP_SIZE, CELL_SIZE, GRID_WIDTH, GRID_HEIGHT
+from core.grid import GridManager
+from core.pathfinding import PathFinder
+from data.map_manager import MapManager
+from data.save_load import SaveLoadManager
+from ui.canvas_widget import CanvasWidget
+from ui.top_panel import TopPanel
+from ui.menu import MainMenu
+from utils.geometry import GeometryHelper
+
+class PathfindingApp:
+    """Главный класс приложения"""
+    
+    def __init__(self):
+        # Инициализация компонентов
+        self.root = tk.Tk()
+        self.root.title("Поиск пути - Навигация по картам")
+        
+        # Настройка окна
+        screen_width = self.root.winfo_screenwidth()
+        screen_height = self.root.winfo_screenheight()
+        self.window_width = min(1400, screen_width - 100)
+        self.window_height = min(900, screen_height - 100)
+        self.root.geometry(f"{self.window_width}x{self.window_height}")
+        
+        # Основные модули
+        self.grid_manager = GridManager()
+        self.pathfinder = PathFinder(self.grid_manager)
+        self.map_manager = MapManager()
+        self.save_manager = SaveLoadManager(self.grid_manager)
+        
+        # Геометрия
+        self.geometry = GeometryHelper(scale=0.5, offset_x=0, offset_y=0)
+        
+        # UI компоненты
+        self.top_panel = None
+        self.canvas_widget = None
+        self.main_menu = None
+        
+        self._setup_ui()
+        self._setup_hotkeys()
+        
+        # Задержка для центрирования
+        self.root.after(500, self._initial_center)
+    
+    def _setup_ui(self):
+        """Настройка пользовательского интерфейса"""
+        # Верхняя панель
+        self.top_panel = TopPanel(
+            self.root,
+            AVAILABLE_MAPS,
+            self._on_map_selected,
+            self._on_center_click
+        )
+        self.top_panel.pack()
+        
+        # Canvas
+        self.canvas_widget = CanvasWidget(
+            self.root,
+            self.window_width,
+            self.window_height - 40,
+            self._on_left_click,
+            self._on_right_click,
+            self._on_drag_start,
+            self._on_drag_move,
+            self._on_zoom
+        )
+        self.canvas_widget.pack()
+        
+        # Меню
+        self.main_menu = MainMenu(
+            self.root,
+            self._on_reset,
+            self._on_calculate_route,
+            self._on_save,
+            self._on_load,
+            self._on_stats,
+            self._on_clear_all_obstacles,
+            self._on_clear_current_obstacles,
+            self._on_clear_current_points,
+            self._on_fill_obstacles,
+            self._on_toggle_obstacles,
+            self._on_center,
+            self._on_zoom_in,
+            self._on_zoom_out,
+            self._on_reset_view
+        )
+        
+        # Обновление фона
+        self.canvas_widget.set_background_image(self.map_manager.get_full_image())
+        self.canvas_widget.update_background()
+    
+    def _setup_hotkeys(self):
+        """Настройка горячих клавиш"""
+        self.root.bind("<Control-r>", lambda e: self._on_reset())
+        self.root.bind("<Control-c>", lambda e: self._on_calculate_route())
+        self.root.bind("<Control-s>", lambda e: self._on_save())
+        self.root.bind("<Control-l>", lambda e: self._on_load())
+        self.root.bind("<Control-0>", lambda e: self._on_reset_view())
+        self.root.bind("<Control-plus>", lambda e: self._on_zoom_in())
+        self.root.bind("<Control-minus>", lambda e: self._on_zoom_out())
+    
+    def _on_map_selected(self, map_name):
+        """Обработчик выбора карты"""
+        offset = MAP_OFFSETS[map_name]
+        self.top_panel.update_info(map_name, offset, offset + MAP_SIZE - 1)
+    
+    def _on_center_click(self):
+        """Обработчик клика по кнопке центрирования"""
+        map_name = self.top_panel.get_selected_map()
+        offset = MAP_OFFSETS[map_name]
+        map_center_y = (offset + MAP_SIZE / 2) * CELL_SIZE
+        
+        scale = min(self.window_width / GRID_WIDTH, self.window_height / (MAP_SIZE * CELL_SIZE), 1.0)
+        offset_x = (self.window_width - GRID_WIDTH * scale) / 2
+        offset_y = self.window_height / 2 - map_center_y * scale
+        
+        self.geometry.update(scale, offset_x, offset_y)
+        self.canvas_widget.set_geometry(self.geometry)
+        self.canvas_widget.update_background()
+        self._on_redraw()
+    
+    def _on_left_click(self, x, y):
+        """Обработчик левого клика мыши"""
+        wx, wy = self.geometry.to_world(x, y)
+        c = int(wx // CELL_SIZE)
+        r = int(wy // CELL_SIZE)
+        
+        if self.grid_manager.toggle_point(r, c):
+            self._on_redraw()
+    
+    def _on_right_click(self, x, y):
+        """Обработчик правого клика мыши"""
+        wx, wy = self.geometry.to_world(x, y)
+        c = int(wx // CELL_SIZE)
+        r = int(wy // CELL_SIZE)
+        
+        if self.grid_manager.toggle_blocked(r, c):
+            self._on_redraw()
+    
+    def _on_drag_start(self, x, y):
+        self.drag_start = (x, y)
+    
+    def _on_drag_move(self, x, y):
+        if hasattr(self, 'drag_start'):
+            dx = x - self.drag_start[0]
+            dy = y - self.drag_start[1]
+            
+            self.geometry.offset_x += dx
+            self.geometry.offset_y += dy
+            
+            self.canvas_widget.move_camera(dx, dy)
+            self.drag_start = (x, y)
+    
+    def _on_zoom(self, delta, mouse_x, mouse_y):
+        world_x = (mouse_x - self.geometry.offset_x) / self.geometry.scale
+        world_y = (mouse_y - self.geometry.offset_y) / self.geometry.scale
+        
+        factor = 1.1 if delta > 0 else 0.9
+        new_scale = self.geometry.scale * factor
+        
+        from core.constants import MIN_SCALE, MAX_SCALE
+        new_scale = max(MIN_SCALE, min(MAX_SCALE, new_scale))
+        
+        if new_scale != self.geometry.scale:
+            self.geometry.scale = new_scale
+            self.geometry.offset_x = mouse_x - world_x * new_scale
+            self.geometry.offset_y = mouse_y - world_y * new_scale
+            
+            self.canvas_widget.set_geometry(self.geometry)
+            self.canvas_widget.update_background()
+            self._on_redraw()
+    
+    def _on_redraw(self):
+        """Перерисовка сетки и маршрута"""
+        self.canvas_widget.clear_grid()
+        self.canvas_widget.clear_route()
+        
+        if not hasattr(self, 'geometry'):
+            return
+        
+        window_width = self.canvas_widget.get_width()
+        window_height = self.canvas_widget.get_height()
+        
+        if window_width <= 1 or window_height <= 1:
+            return
+        
+        # Вычисляем видимый диапазон
+        start_x = max(0, int(-self.geometry.offset_x / (CELL_SIZE * self.geometry.scale)))
+        end_x = min(MAP_SIZE, int((window_width - self.geometry.offset_x) / (CELL_SIZE * self.geometry.scale)) + 2)
+        start_y = max(0, int(-self.geometry.offset_y / (CELL_SIZE * self.geometry.scale)))
+        end_y = min(TOTAL_GRID_SIZE, int((window_height - self.geometry.offset_y) / (CELL_SIZE * self.geometry.scale)) + 2)
+        
+        for r in range(start_y, end_y):
+            for c in range(start_x, end_x):
+                x1, y1 = self.geometry.to_screen(c * CELL_SIZE, r * CELL_SIZE)
+                x2, y2 = self.geometry.to_screen((c + 1) * CELL_SIZE, (r + 1) * CELL_SIZE)
+                
+                fill = ""
+                if self.grid_manager.is_blocked(r, c):
+                    fill = "#8d8f87"
+                if self.grid_manager.is_point(r, c):
+                    fill = "white"
+                
+                if fill:
+                    self.canvas_widget.draw_rectangle(x1, y1, x2, y2, fill)
+                
+                if self.grid_manager.is_point(r, c):
+                    cx = (x1 + x2) / 2
+                    cy = (y1 + y2) / 2
+                    self.canvas_widget.draw_marker(cx, cy)
+        
+        # Рисуем маршрут
+        route = self.grid_manager.get_route()
+        if len(route) >= 2:
+            points_screen = [(self.geometry.to_screen(x, y)) for x, y in route]
+            for i in range(len(points_screen) - 1):
+                self.canvas_widget.draw_line(points_screen[i], points_screen[i + 1])
+    
+    def _on_reset(self):
+        """Сброс всего состояния"""
+        if messagebox.askyesno("Подтверждение", "Вы уверены, что хотите сбросить ВСЁ?"):
+            self.grid_manager.clear_all()
+            self.pathfinder.clear_cache()
+            self._on_redraw()
+    
+    def _on_calculate_route(self):
+        """Построение маршрута"""
+        points = self.grid_manager.get_all_points()
+        
+        if len(points) < 2:
+            messagebox.showinfo("Информация", "Добавьте хотя бы 2 точки для построения маршрута")
+            return
+        
+        self.pathfinder.clear_cache()
+        final_path = self.pathfinder.build_full_path(points)
+        
+        # Преобразуем в пиксельные координаты
+        route_pixels = [((c + 0.5) * CELL_SIZE, (r + 0.5) * CELL_SIZE) for r, c in final_path]
+        self.grid_manager.set_route(route_pixels)
+        
+        self._on_redraw()
+        
+        # Показываем информацию
+        maps_visited = set()
+        for r, c in final_path:
+            map_name, _, _ = self.pathfinder.get_map_from_global(r, c)
+            if map_name:
+                maps_visited.add(map_name)
+        
+        messagebox.showinfo("Информация о маршруте",
+            f"Маршрут построен!\n\n"
+            f"Всего точек: {len(points)}\n"
+            f"Задействовано карт: {len(maps_visited)}\n"
+            f"Карты: {', '.join(maps_visited)}")
+    
+    def _on_save(self):
+        """Сохранение состояния"""
+        self.save_manager.save_all()
+    
+    def _on_load(self):
+        """Загрузка состояния"""
+        if self.save_manager.load_all():
+            self.pathfinder.clear_cache()
+            self._on_redraw()
+    
+    def _on_stats(self):
+        """Показ статистики"""
+        stats = self.grid_manager.get_stats()
+        text = "Статистика препятствий:\n\n"
+        for map_name, data in stats.items():
+            text += f"{map_name}: {data['blocked']} препятствий ({data['blocked_percent']:.1f}%), {data['points']} точек\n"
+        
+        total_blocked = sum(d['blocked'] for d in stats.values())
+        total_points = sum(d['points'] for d in stats.values())
+        text += f"\nВсего: {total_blocked} препятствий, {total_points} точек"
+        
+        messagebox.showinfo("Статистика", text)
+    
+    def _on_clear_all_obstacles(self):
+        """Очистка всех препятствий"""
+        if messagebox.askyesno("Подтверждение", "Удалить ВСЕ препятствия на всех картах?"):
+            self.grid_manager.clear_blocked()
+            self._on_redraw()
+    
+    def _on_clear_current_obstacles(self):
+        """Очистка препятствий на текущей карте"""
+        map_name = self.top_panel.get_selected_map()
+        if messagebox.askyesno("Подтверждение", f"Удалить препятствия на карте '{map_name}'?"):
+            self.grid_manager.clear_map_blocked(map_name)
+            self._on_redraw()
+    
+    def _on_clear_current_points(self):
+        """Очистка точек на текущей карте"""
+        map_name = self.top_panel.get_selected_map()
+        if messagebox.askyesno("Подтверждение", f"Удалить точки на карте '{map_name}'?"):
+            self.grid_manager.clear_map_points(map_name)
+            self._on_redraw()
+    
+    def _on_fill_obstacles(self):
+        """Заполнение карты препятствиями"""
+        map_name = self.top_panel.get_selected_map()
+        if messagebox.askyesno("Подтверждение", f"Заполнить карту '{map_name}' препятствиями?"):
+            self.grid_manager.fill_map_blocked(map_name)
+            self._on_redraw()
+    
+    def _on_toggle_obstacles(self):
+        """Инвертирование препятствий"""
+        map_name = self.top_panel.get_selected_map()
+        if messagebox.askyesno("Подтверждение", f"Инвертировать препятствия на карте '{map_name}'?"):
+            self.grid_manager.toggle_map_blocked(map_name)
+            self._on_redraw()
+    
+    def _on_center(self):
+        """Центрирование на текущей карте"""
+        self._on_center_click()
+    
+    def _on_zoom_in(self):
+        """Приближение"""
+        self._on_zoom(1, self.window_width // 2, self.window_height // 2)
+    
+    def _on_zoom_out(self):
+        """Отдаление"""
+        self._on_zoom(-1, self.window_width // 2, self.window_height // 2)
+    
+    def _on_reset_view(self):
+        """Сброс вида"""
+        self.geometry.update(0.5, 0, 0)
+        self.canvas_widget.set_geometry(self.geometry)
+        self.canvas_widget.update_background()
+        self._on_redraw()
+    
+    def _initial_center(self):
+        """Начальное центрирование камеры"""
+        self.window_width = self.canvas_widget.get_width()
+        self.window_height = self.canvas_widget.get_height()
+        
+        if self.window_width > 50 and self.window_height > 50:
+            from core.constants import GRID_WIDTH, GRID_HEIGHT
+            scale = min(self.window_width / GRID_WIDTH, self.window_height / GRID_HEIGHT, 0.5)
+            offset_x = max(0, (self.window_width - GRID_WIDTH * scale) / 2)
+            offset_y = max(0, (self.window_height - GRID_HEIGHT * scale) / 2)
+            
+            self.geometry.update(scale, offset_x, offset_y)
+            self.canvas_widget.set_geometry(self.geometry)
+            self.canvas_widget.update_background()
+            self._on_redraw()
+        else:
+            self.root.after(100, self._initial_center)
+    
+    def run(self):
+        """Запуск приложения"""
+        self.root.mainloop()
+
+
+if __name__ == "__main__":
+    app = PathfindingApp()
+    app.run()
