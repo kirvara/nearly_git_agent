@@ -140,6 +140,34 @@ def git_current_branch(cwd=None):
         return None
     return branch
 
+def git_branch_list(cwd=None):
+    """
+    Получить список локальных веток.
+
+    Использует `git branch --format=%(refname:short)|%(HEAD)`.
+
+    Возвращает:
+    - list[dict] с ключами 'name' и 'is_current' — при успехе
+    - [] — если git недоступен, не репозиторий или ошибка
+    """
+    result = run_command(
+        ['git', 'branch', '--format=%(refname:short)|%(HEAD)'],
+        cwd=cwd
+    )
+    if not result['success']:
+        return []
+    branches = []
+    for line in result['stdout'].splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        name, _, head = line.partition('|')
+        branches.append({
+            'name': name,
+            'is_current': head == '*',
+        })
+    return branches
+
 def git_commit(subject, body='', files=None, cwd=None):
     """
     Создать коммит.
