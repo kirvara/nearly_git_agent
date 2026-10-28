@@ -168,6 +168,21 @@ def git_branch_list(cwd=None):
         })
     return branches
 
+def git_branch_create(name, cwd=None):
+    """
+    Создать новую локальную ветку (без переключения на неё).
+
+    Использует `git branch <name>`.
+
+    Параметры:
+    - name: имя новой ветки
+    - cwd: рабочая директория
+
+    Возвращает:
+    - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
+    """
+    return run_command(['git', 'branch', name], cwd=cwd)
+
 def git_commit(subject, body='', files=None, cwd=None):
     """
     Создать коммит.
