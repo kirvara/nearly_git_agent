@@ -7,6 +7,7 @@ import unittest
 import os
 import sys
 from unittest.mock import patch
+from core.git_ops import git_current_branch, git_branch_list, git_branch_create
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -108,6 +109,29 @@ class TestGitBranchList(unittest.TestCase):
                 ['git', 'branch', '--format=%(refname:short)|%(HEAD)'],
             )
             self.assertEqual(kwargs.get('cwd'), 'D:/tmp/repo')
+
+class TestGitBranchCreate(unittest.TestCase):
+    """Тесты git_branch_create."""
+
+    def test_success_returns_run_command_result(self):
+        """Успешное создание — возвращается dict run_command как есть."""
+        with patch('core.git_ops.run_command', return_value=_ok()) as m:
+            result = git_branch_create('feat/new')
+        self.assertTrue(result['success'])
+        self.assertEqual(m.call_args[0][0], ['git', 'branch', 'feat/new'])
+
+    def test_failure_propagated(self):
+        """Ошибка git пробрасывается без искажений."""
+        with patch('core.git_ops.run_command', return_value=_fail('already exists')):
+            result = git_branch_create('master')
+        self.assertFalse(result['success'])
+        self.assertIn('already exists', result['stderr'])
+
+    def test_passes_cwd(self):
+        """cwd пробрасывается в run_command."""
+        with patch('core.git_ops.run_command', return_value=_ok()) as m:
+            git_branch_create('feat/x', cwd='D:/tmp/repo')
+            self.assertEqual(m.call_args[1].get('cwd'), 'D:/tmp/repo')
 
 
 if __name__ == '__main__':
