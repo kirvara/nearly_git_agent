@@ -118,6 +118,28 @@ def git_diff(cwd=None):
     """
     return run_command(['git', 'diff'], cwd=cwd)
 
+def git_current_branch(cwd=None):
+    """
+    Получить имя текущей ветки.
+
+    Использует `git rev-parse --abbrev-ref HEAD`.
+
+    Возвращает:
+    - строку с именем ветки — при успехе
+    - None — если git недоступен, не репозиторий или detached HEAD
+      (в detached HEAD git отдаёт "HEAD")
+    """
+    result = run_command(
+        ['git', 'rev-parse', '--abbrev-ref', 'HEAD'],
+        cwd=cwd
+    )
+    if not result['success']:
+        return None
+    branch = result['stdout'].strip()
+    if not branch or branch == 'HEAD':
+        return None
+    return branch
+
 def git_commit(subject, body='', files=None, cwd=None):
     """
     Создать коммит.
