@@ -8,6 +8,12 @@ import os
 import sys
 from unittest.mock import patch
 from core.git_ops import git_current_branch, git_branch_list, git_branch_create
+from core.git_ops import (
+    git_current_branch,
+    git_branch_list,
+    git_branch_create,
+    git_branch_switch,
+)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -131,6 +137,30 @@ class TestGitBranchCreate(unittest.TestCase):
         """cwd пробрасывается в run_command."""
         with patch('core.git_ops.run_command', return_value=_ok()) as m:
             git_branch_create('feat/x', cwd='D:/tmp/repo')
+            self.assertEqual(m.call_args[1].get('cwd'), 'D:/tmp/repo')
+
+
+class TestGitBranchSwitch(unittest.TestCase):
+    """Тесты git_branch_switch."""
+
+    def test_success_returns_run_command_result(self):
+        """Успешное переключение — dict run_command как есть."""
+        with patch('core.git_ops.run_command', return_value=_ok("Switched to branch 'master'\n")) as m:
+            result = git_branch_switch('master')
+        self.assertTrue(result['success'])
+        self.assertEqual(m.call_args[0][0], ['git', 'checkout', 'master'])
+
+    def test_failure_propagated(self):
+        """Ошибка git (нет ветки) пробрасывается без искажений."""
+        with patch('core.git_ops.run_command', return_value=_fail("pathspec 'nope' did not match")):
+            result = git_branch_switch('nope')
+        self.assertFalse(result['success'])
+        self.assertIn('did not match', result['stderr'])
+
+    def test_passes_cwd(self):
+        """cwd пробрасывается в run_command."""
+        with patch('core.git_ops.run_command', return_value=_ok()) as m:
+            git_branch_switch('feat/x', cwd='D:/tmp/repo')
             self.assertEqual(m.call_args[1].get('cwd'), 'D:/tmp/repo')
 
 
