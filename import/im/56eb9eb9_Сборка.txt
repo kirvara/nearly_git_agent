@@ -1,0 +1,10 @@
+---
+id: "56eb9eb9"
+title: "Сборка"
+content_type: "bash"
+imported_from: "pathfinding_project"
+imported_at: "2026-06-12T19:23:45.751471"
+modified: "2026-06-12T19:23:45.751471"
+---
+
+pyinstaller --onefile --noconsole --add-data "assets;assets" --add-data "assets/maps;assets/maps" --hidden-import PIL --hidden-import PIL.Image --hidden-import PIL.ImageTk main.py

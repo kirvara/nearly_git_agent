@@ -1,0 +1,31 @@
+---
+id: "2bd1e7ac"
+title: "запуск"
+content_type: "bash"
+imported_from: "DS"
+imported_at: "2026-06-04T17:28:21.343853"
+modified: "2026-06-04T17:28:21.343853"
+---
+
+bash
+# Переход в папку с Python проектом
+cd /d D:\Projects\InstructionManager
+
+# ИЛИ если вы работаете в PowerShell
+cd D:\Projects\InstructionManager
+Полные команды для запуска:
+bash
+# Переход в папку проекта
+cd /d D:\Projects\InstructionManager
+
+# Запуск Python скрипта
+python instruction_manager.py
+
+# Или если файл называется иначе (посмотрите список)
+dir *.py
+
+# Если файл называется main.py
+python main.py
+
+# Если файл называется app.py
+python app.py

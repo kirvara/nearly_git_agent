@@ -1,0 +1,22 @@
+---
+id: "8ec37ac6"
+title: "после рефакторинг-подготовки"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-10-15T16:34:43.513360"
+modified: "2026-10-15T16:34:43.512359"
+---
+
+ui/
+├── files_tab.py           — тонкая сборка (клей)
+├── files_toolbar.py       — верхняя панель (FilesToolbar)
+├── files_tree.py          — дерево (FilesTree)
+├── editor/
+│   ├── __init__.py
+│   ├── coding.py          — определение кодировки
+│   ├── preview.py         — PreviewPanel
+│   ├── editable.py        — заготовка (1.3b)
+│   ├── editor_main.py     — заготовка
+│   ├── versions.py        — заготовка (1.6)
+│   └── status_edit.py     — StatusEdit (пока не подключён)
+└── ...

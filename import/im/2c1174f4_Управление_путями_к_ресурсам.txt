@@ -1,0 +1,27 @@
+---
+id: "2c1174f4"
+title: "Управление путями к ресурсам"
+content_type: "python"
+imported_from: "pathfinding_project"
+imported_at: "2026-06-12T18:58:59.602184"
+modified: "2026-06-12T18:58:59.601183"
+---
+
+"""Управление путями к ресурсам"""
+
+import sys
+import os
+
+def resource_path(relative_path):
+    """Получить абсолютный путь к ресурсу (работает и для .py, и для .exe)"""
+    try:
+        base_path = sys._MEIPASS
+    except Exception:
+        base_path = os.path.abspath(".")
+    
+    return os.path.join(base_path, relative_path)
+
+# Основные пути
+MAPS_DIR = resource_path("maps")
+DEFAULT_IMAGE_PATH = resource_path("map.png")
+MARKER_PATH = resource_path("marker.png")

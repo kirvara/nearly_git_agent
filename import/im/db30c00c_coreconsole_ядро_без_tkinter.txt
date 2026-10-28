@@ -1,0 +1,30 @@
+---
+id: "db30c00c"
+title: "core/console/ — ядро, без tkinter"
+content_type: "text"
+imported_from: "NearlyGitAgent"
+imported_at: "2026-10-26T05:51:53.183997"
+modified: "2026-10-26T05:51:53.183997"
+---
+
+core/console/ — ядро, без tkinter
+Файл	Назначение	Docstring (одна строка)
+__init__.py	Публичное API пакета	"""Ядро консоли NearlyGitAgent: команды, git-задания, фоновые процессы."""
+jobs.py	Фоновый запуск процессов (threading + Popen, callbacks on_line/on_done)	"""Фоновый запуск внешних процессов с построчным выводом (без tkinter)."""
+git_jobs.py	Whitelist git-команд, классификация опасности, сборка argv	"""Git-команды для консоли: whitelist, уровни опасности, сборка argv."""
+commands.py	Реестр команд консоли (имя → обработчик, опасность, нужно ли подтверждение)	"""Реестр команд консоли: имя, обработчик, уровень опасности."""
+help.py	Сборка текста помощь из реестра	"""Формирование текста команды «помощь» из реестра команд."""
+ui/console/ — UI, tkinter, без бизнес-логики
+Файл	Назначение	Docstring
+__init__.py	Публичное API UI-пакета	"""UI вкладки «Консоль»: построение, поиск, буфер, выполнение."""
+tab.py	build_console_tab — только виджеты	"""Построение виджетов вкладки «Консоль»."""
+find.py	Поиск/подсветка/навигация	"""Поиск и подсветка в выводе консоли."""
+clipboard.py	Контекстные меню + буфер	"""Контекстные меню и буфер обмена консоли."""
+scroll.py	Скролл вверх/вниз	"""Прокрутка вывода консоли."""
+execute.py	execute_console_command — диспетчеризация в ядро	"""Выполнение команд консоли: разбор, подтверждение, вызов ядра."""
+background.py	Мост core.console.jobs ↔ tk (after, спиннер, messagebox)	"""Мост фоновых заданий ядра в Tk: очередь, after-поллинг, спиннер."""
+Тесты
+Файл	Назначение	Docstring
+tests/test_console_jobs.py	Тесты core/console/jobs.py	"""Тесты фонового запуска процессов (core/console/jobs.py)."""
+tests/test_console_git_jobs.py	Тесты core/console/git_jobs.py	"""Тесты git-команд консоли (core/console/git_jobs.py)."""
+tests/test_console_commands.py	Тесты реестра	"""Тесты реестра команд консоли (core/console/commands.py)."""

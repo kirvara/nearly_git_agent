@@ -1,0 +1,10 @@
+---
+id: "92e5e625"
+title: "зависимости"
+content_type: "text"
+imported_from: "pathfinding_project"
+imported_at: "2026-06-12T19:19:26.480524"
+modified: "2026-06-12T19:19:26.479521"
+---
+
+Pillow>=10.0.0

@@ -1,0 +1,92 @@
+---
+id: "b921bb8e"
+title: "Генерация CC-коммитов"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-10-18T08:02:06.599540"
+modified: "2026-10-18T08:02:06.598538"
+---
+
+Итог сессии — зафиксируем
+Главное
+Генерация CC-коммитов впервые работает end-to-end (за всю историю проекта). Раньше: до 6b135fb UI вызывал ollama_client.generate_commit_proposal напрямую, но давал «сумбур» (72 символа, тип «feature», пустое тело). В 6b135fb рабочий вызов заменили на несуществующую обёртку commit_helper.generate_proposal → AttributeError при каждом «✨ Сгенерировать». В ba13de4 перенесли сломанный вызов в ui/git/git_commit.py:72, ничего не починив.
+
+Сделано
+Ветка: fix/commit-generation (от feat/editor, HEAD d7a9253).
+
+Коммит: 6fb10f1 — fix(core): рабочая генерация CC-коммитов через Ollama, 3 файла, +298/−56.
+
+core/commit_helper.py: generate_proposal(files_text, diff_text, agent) (обёртка) + нормализация (_strip_markdown_fences, _drop_preamble, _normalize_type/scope/subject/body, SUBJECT_MAX_LEN=50, KNOWN_SCOPES).
+
+core/ollama_client.py: chat() с options (temperature=0.1, num_predict=400, num_ctx=4096, top_p=0.9) + SYSTEM_PROMPT; промпт на английском, 3 few-shot, лимит 50, список scope, запрет markdown.
+
+tests/test_commit_helper.py: test_scope_with_spaces_normalized → test_scope_known_with_spaces_normalized (Git Tab → git) + test_scope_unknown_dropped (my module → '').
+
+Тесты: 385 OK (было 384, +1).
+
+Сквозной прогон GUI: работает — fix / core / 42 из 50 / тело 5 строк.
+
+Бэкап: full-2026-10-18_080034.zip (диск + облако).
+
+Дерево: чистое.
+
+Уроки
+findstr не видит кириллицу в UTF-8 файлах — использовать Python (subprocess.run(..., encoding='utf-8')) для чтения git show.
+
+Diff ≠ определение: git log -S "generate_proposal" ловил вызовы, а не def. Проверять через findstr /n "^def " или dir(module) в Python.
+
+7b + temperature=0.8 = сумбур. 0.1 + num_predict + num_ctx + few-shot + нормализация — стабильный CC.
+
+Нормализация парсера важнее модели: даже если 7b ошибётся, _normalize_* приведёт к валидному CC.
+
+git status --porcelain — база перед коммитом. Три файла, ничего лишнего.
+
+Что дальше — на твой выбор
+Merge fix/commit-generation → feat/editor — влить правки в основную ветку. Это отдельный шаг с прогоном тестов после мержа. git merge --no-ff fix/commit-generation из feat/editor, потом python -m unittest discover tests → 385 OK. Если захотим — сделаем сейчас.
+
+Продолжаем бэклог — из капсулы: автообновление превью «Файлов», рестарт настроек, индикатор прогресса full-архива, проверка синтаксиса по изменённым, индикатор «Настройки вступят в силу после перезапуска» и т.д. Маленькими шагами, по одному файлу.
+
+Закрыть сессию — я обновлю капсулу (ветка fix/commit-generation, коммит 6fb10f1, тесты 385 OK, бэкап full-2026-10-18_080034.zip, дерево чистое, главная задача закрыта, бэклог без изменений).
+
+Моя рекомендацияИтог сессии — зафиксируем
+Главное
+Генерация CC-коммитов впервые работает end-to-end (за всю историю проекта). Раньше: до 6b135fb UI вызывал ollama_client.generate_commit_proposal напрямую, но давал «сумбур» (72 символа, тип «feature», пустое тело). В 6b135fb рабочий вызов заменили на несуществующую обёртку commit_helper.generate_proposal → AttributeError при каждом «✨ Сгенерировать». В ba13de4 перенесли сломанный вызов в ui/git/git_commit.py:72, ничего не починив.
+
+Сделано
+Ветка: fix/commit-generation (от feat/editor, HEAD d7a9253).
+
+Коммит: 6fb10f1 — fix(core): рабочая генерация CC-коммитов через Ollama, 3 файла, +298/−56.
+
+core/commit_helper.py: generate_proposal(files_text, diff_text, agent) (обёртка) + нормализация (_strip_markdown_fences, _drop_preamble, _normalize_type/scope/subject/body, SUBJECT_MAX_LEN=50, KNOWN_SCOPES).
+
+core/ollama_client.py: chat() с options (temperature=0.1, num_predict=400, num_ctx=4096, top_p=0.9) + SYSTEM_PROMPT; промпт на английском, 3 few-shot, лимит 50, список scope, запрет markdown.
+
+tests/test_commit_helper.py: test_scope_with_spaces_normalized → test_scope_known_with_spaces_normalized (Git Tab → git) + test_scope_unknown_dropped (my module → '').
+
+Тесты: 385 OK (было 384, +1).
+
+Сквозной прогон GUI: работает — fix / core / 42 из 50 / тело 5 строк.
+
+Бэкап: full-2026-10-18_080034.zip (диск + облако).
+
+Дерево: чистое.
+
+Уроки
+findstr не видит кириллицу в UTF-8 файлах — использовать Python (subprocess.run(..., encoding='utf-8')) для чтения git show.
+
+Diff ≠ определение: git log -S "generate_proposal" ловил вызовы, а не def. Проверять через findstr /n "^def " или dir(module) в Python.
+
+7b + temperature=0.8 = сумбур. 0.1 + num_predict + num_ctx + few-shot + нормализация — стабильный CC.
+
+Нормализация парсера важнее модели: даже если 7b ошибётся, _normalize_* приведёт к валидному CC.
+
+git status --porcelain — база перед коммитом. Три файла, ничего лишнего.
+
+Что дальше — на твой выбор
+Merge fix/commit-generation → feat/editor — влить правки в основную ветку. Это отдельный шаг с прогоном тестов после мержа. git merge --no-ff fix/commit-generation из feat/editor, потом python -m unittest discover tests → 385 OK. Если захотим — сделаем сейчас.
+
+Продолжаем бэклог — из капсулы: автообновление превью «Файлов», рестарт настроек, индикатор прогресса full-архива, проверка синтаксиса по изменённым, индикатор «Настройки вступят в силу после перезапуска» и т.д. Маленькими шагами, по одному файлу.
+
+Закрыть сессию — я обновлю капсулу (ветка fix/commit-generation, коммит 6fb10f1, тесты 385 OK, бэкап full-2026-10-18_080034.zip, дерево чистое, главная задача закрыта, бэклог без изменений).
+
+Моя рекомендация

@@ -1,0 +1,38 @@
+---
+id: "280cc595"
+title: "Константы приложения"
+content_type: "python"
+imported_from: "pathfinding_project"
+imported_at: "2026-06-12T19:10:19.305271"
+modified: "2026-06-12T19:10:19.304270"
+---
+
+"""Константы приложения"""
+
+# Размеры сетки
+CELL_SIZE = 12
+MAP_SIZE = 200  # Размер одной карты (200x200)
+
+# Список карт
+AVAILABLE_MAPS = ["Лагри", "Акватория", "Одиллита", "Хакабон+"]
+
+# Смещения для каждой карты
+MAP_OFFSETS = {
+    "Лагри": 0,
+    "Акватория": 200,
+    "Одиллита": 400,
+    "Хакабон+": 600
+}
+
+# Производные размеры
+TOTAL_GRID_SIZE = len(AVAILABLE_MAPS) * MAP_SIZE
+GRID_WIDTH = MAP_SIZE * CELL_SIZE
+GRID_HEIGHT = TOTAL_GRID_SIZE * CELL_SIZE
+
+# Параметры масштабирования
+MIN_SCALE = 0.1
+MAX_SCALE = 5.0
+DEFAULT_SCALE = 0.5
+
+# Математика
+SQRT2 = 1.4142135623730951

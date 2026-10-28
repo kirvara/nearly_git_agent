@@ -1,0 +1,142 @@
+---
+id: "1cd23959"
+title: "КОНТЕКСТНАЯ КАПСУЛА СЕССИИ"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-04-04T11:58:21.451828"
+modified: "2026-06-04T07:43:57.327718"
+---
+
+КОНТЕКСТНАЯ КАПСУЛА СЕССИИ
+Проект: Nearly Git VCS
+Цель: Система контроля версий с веб-интерфейсом, работающая как отдельное Windows-приложение и доступная с Android
+🟢 ЧТО УЖЕ РАБОТАЕТ
+1. Бэкенд (Python/Flask)
+app.py — основной сервер (Flask)
+
+nearly_Git.py — ядро VCS (коммиты, ветки, версии)
+
+locales.py — локализация (RU/EN)
+
+Сервер запускается на 0.0.0.0:5000, доступен по IP 192.168.0.22
+
+2. Фронтенд (HTML/CSS/JS)
+templates/index.html — интерфейс с вкладками:
+
+📁 Files (дерево файлов)
+
+📊 Status (изменения)
+
+💾 Commit (Conventional Commits)
+
+📜 History (история)
+
+Есть смена папки, переключение языка
+
+3. Десктопное приложение (Windows)
+main.py — запускает Flask в потоке и открывает WebView
+
+Собрано через PyInstaller в dist/NearlyGit/NearlyGit.exe
+
+Размер ~14 MB, не требует Python
+
+4. DDNS (доступ с телефона)
+Домен: nearlygit.sytes.net → 192.168.0.22:5000
+
+Клиент No-IP установлен, работает (3 зелёные галочки)
+
+5. Flutter (для Android APK)
+Flutter SDK установлен: C:\flutter
+
+Android Studio установлена
+
+Android toolchain готов (flutter doctor показывает ✅)
+
+🔧 ПРОБЛЕМЫ, КОТОРЫЕ РЕШЕНЫ
+Проблема	Решение
+Ошибка Cannot read properties of null (reading 'target')	Исправлена функция selectCommitType() в index.html
+Tkinter не работал в --onefile	Перешли на --onedir сборку
+WebView не открывал браузер	Создали main.py с отдельным окном
+Смена папки не работала	Добавлен маршрут /api/change_directory
+Переменные PUB_HOSTED_URL зависали	Удалены, Flutter заработал
+📁 СТРУКТУРА ПРОЕКТА
+text
+D:\Developers\nearly_git\
+├── app.py
+├── nearly_Git.py
+├── locales.py
+├── main.py (WebView)
+├── templates\
+│   └── index.html
+├── static\
+├── dist\
+│   └── NearlyGit\
+│       └── NearlyGit.exe
+└── build_exe_webview.py
+🚀 ЧТО ОСТАЛОСЬ СДЕЛАТЬ
+1. Собрать Android APK
+Использовать Flutter + WebView
+
+Адрес приложения: http://nearlygit.sytes.net:5000
+
+Инструменты: SWAB или простой Flutter проект
+
+2. Простой Flutter WebView код (готов)
+dart
+// lib/main.dart
+import 'package:flutter/material.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+void main() => runApp(MyApp());
+
+class MyApp extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Nearly Git VCS',
+      home: WebViewExample(),
+    );
+  }
+}
+
+class WebViewExample extends StatefulWidget {
+  @override
+  _WebViewExampleState createState() => _WebViewExampleState();
+}
+
+class _WebViewExampleState extends State<WebViewExample> {
+  late WebViewController _controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Nearly Git VCS')),
+      body: WebViewWidget(
+        controller: WebViewController()
+          ..setJavaScriptMode(JavaScriptMode.unrestricted)
+          ..setNavigationDelegate(NavigationDelegate())
+          ..loadRequest(Uri.parse('http://nearlygit.sytes.net:5000')),
+      ),
+    );
+  }
+}
+3. Сборка APK
+bash
+flutter create nearly_git_app
+cd nearly_git_app
+# добавить webview_flutter в pubspec.yaml
+flutter pub get
+flutter build apk --release
+📝 ВАЖНЫЕ ЗАМЕТКИ
+IP компьютера: 192.168.0.22 (статический не нужен, DDNS решает)
+
+Сервер должен быть запущен при использовании приложения
+
+No-IP клиент должен работать в фоне
+
+Flutter готов к сборке APK
+
+✅ СОХРАНИТЕ ЭТОТ ТЕКСТ
+Вечером загрузите его в новый чат, и я продолжу с того места, где мы остановились.
+
+Ключевая фраза для продолжения: "Продолжаем с Nearly Git — сборка Android APK через Flutter"

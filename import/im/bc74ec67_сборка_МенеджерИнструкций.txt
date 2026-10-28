@@ -1,0 +1,14 @@
+---
+id: "bc74ec67"
+title: "сборка МенеджерИнструкций"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-06-04T20:07:32.026315"
+modified: "2026-06-04T20:07:32.025315"
+---
+
+Нажать Win+R
+Ввести cmd
+После приглашения ввести d:
+Затем: cd D:\Projects\InstructionManager
+После этого: pyinstaller --onefile --windowed --name "InstructionManager" instruction_manager.py

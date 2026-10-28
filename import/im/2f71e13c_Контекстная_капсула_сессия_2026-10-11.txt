@@ -1,0 +1,419 @@
+---
+id: "2f71e13c"
+title: "Контекстная капсула — сессия 2026-10-11"
+content_type: "text"
+imported_from: "NearlyGitAgent"
+imported_at: "2026-10-11T06:43:26.997445"
+modified: "2026-10-11T06:43:26.997445"
+---
+
+Контекстная капсула — сессия 2026-10-11
+О сессии
+Работа над NearlyGitAgent (NG). Две сессии подряд: вечер 2026-10-10
+(после сохранённой капсулы за 10.10) и день 2026-10-11. За это время
+сделано: оркестрация архивации, журнал неудач, облачная архивация,
+кнопка «Архив» на вкладке Git. Капсула за 2026-10-10 устарела на
+шесть коммитов и заменяется этой.
+
+Проект: D:\ai_workspace\projects\nearly_git_agent
+Модель: qwen2.5-coder:7b (Ollama, CPU — GPU не поддерживается)
+Последний коммит до 10.10: 210c6ce
+Последний коммит на момент капсулы: 10abd46
+
+Коммиты за период (от старого к новому):
+
+564bec2 feat(core): автозапуск serve и устранение дублирующей проверки
+fb149b9 fix(ollama): _model_matches распознаёт теги через дефис
+9c3aecd test(ollama): покрыть ensure_ollama восемью сценариями
+c02589c feat(core): copy_to_cloud и защита full-архивов от ротации
+64bd4c2 feat(core): журнал неудачных попыток архивации
+9339b65 refactor(core): create_delta_archive возвращает ArchiveResult
+cfc85f8 feat(core): ключи cloud_enabled, cloud_dir, journal_max_entries
+2a71960 feat(core): закрытие неудач через mark_resolved
+b29b2f7 feat(core): модуль archive_flow - оркестрация архивации
+81981a9 feat(ui): настройки облака и журнала, прокрутка вкладки
+235df88 chore: добавить archives/ в .gitignore
+10abd46 feat(ui): добавить кнопку Архив на вкладку Git
+
+Всего коммитов за период: 12.
+
+Сделано
+core/archive.py — существенно доработан
+
+create_delta_archive теперь возвращает ArchiveResult (а не Path,
+не бросает исключений). Поля: ok, path, error, message.
+Категории ошибок: 'empty_files', 'os_error'.
+
+copy_to_cloud(archive_path, cloud_dir) -> CloudCopyResult.
+Поля: ok, path, error, message.
+Категории ошибок: 'source_missing', 'cloud_dir_missing', 'os_error'.
+
+DELTA_PREFIX = "delta-" (было ARCHIVE_PREFIX).
+
+prune_archives удаляет ТОЛЬКО delta-.zip. Полные full-.zip
+защищены от ротации: их создаёт пользователь, они ценнее.
+
+list_archives возвращает ВСЕ zip (и delta, и full).
+
+ArchiveReason: TIMER, CLOSE, MANUAL, CLOSE_NO_ARCHIVE.
+CLOUD из enum убран — не имеет смысла, облако часть flow.
+
+should_archive(files, settings, now) — без изменений.
+
+core/archive_flow.py — новый модуль
+
+run_archive_flow(project_root, files, reason, settings, now)
+-> ArchiveFlowResult.
+
+Порядок: проверка «есть что» → архив на диск → облако (если
+cloud_enabled) → ротация (если archive_prune_enabled) →
+mark_resolved (закрытие прошлых неудач).
+
+Приоритеты: упал диск → облако не трогаем, пишем в журнал;
+упало облако → диск цел, пишем в журнал; оба ок → закрываем
+прошлые неудачи.
+
+ArchiveFlowResult: ok, stage ('empty'|'pc'|'cloud'|'done'),
+archive_path, cloud_path, pc_error, pc_message, cloud_attempted,
+cloud_error, cloud_message, pruned, journaled, resolved_count.
+
+Что НЕ делает: не показывает диалогов (GUI), не читает журнал
+для показа (GUI), не обновляет last_archive_time (вызывающий код).
+
+core/journal.py — новый модуль
+
+Журнал НЕУДАЧНЫХ попыток архивации. Путь:
+<project_root>/archives/.journal.json (точка в начале имени —
+не мешает glob("*.zip") в ротации).
+
+JournalEntry: started_at (ISO, уникальный ключ), reason, files,
+pc_ok, pc_error, pc_message, cloud_attempted, cloud_ok, cloud_error,
+cloud_message, completed, resolved, resolved_at.
+
+Функции: load_journal (битый → []), save_journal (атомарно:
+tmp → os.replace), append_failure (обрезает до max_entries),
+remove_entry (по started_at), clear_journal, mark_resolved
+(все незакрытые → resolved=True, возвращает число),
+pending_entries (не завершены и не закрыты — для GUI).
+
+mark_resolved закрывает ВСЕ незакрытые одним успехом.
+
+remove_entry не удаляет файл, если журнал опустел — остаётся [].
+
+core/settings.py — добавлены ключи
+
+cloud_enabled (bool, дефолт False)
+
+cloud_dir (строка)
+
+journal_max_entries (int, дефолт 20)
+
+last_archive_time (служебный, в SERVICE_KEYS)
+
+ui/settings_tab.py — расширен
+
+Раздел «Архив»: облако (галочка + поле пути + Обзор + Проверить
+
+статус), журнал (Combobox: 20/10/5/0 записей).
+
+Блок облака скрывается, если cloud_enabled=False.
+
+Прокрутка Canvas + Scrollbar + кнопки ⬆/⬇ (как в «Консоли»).
+
+Колесо мыши привязывается/отвязывается по <Enter>/<Leave> —
+чтобы не перехватывать на других вкладках.
+
+_check_cloud_dir предлагает создать папку, если её нет.
+
+Все ссылки на виджеты сохранены в gui.settings_*_var.
+
+ui/git_tab.py — добавлена кнопка «Архив»
+
+Отдельная группа после вертикального разделителя (|),
+зелёная (#27ae60), не путается с «Статус/Лог/Диф» (синие).
+
+_do_archive(gui):
+
+get_changed_files в потоке.
+Если пусто → вывод «Изменений нет», статус «Изменений нет».
+run_archive_flow в потоке.
+По stage: 'done' → ✓ Архив создан, статус зелёный;
+'pc' → ✗ Ошибка + messagebox.showerror; 'cloud' →
+⚠ Архив создан, но в облако не ушёл + messagebox.showwarning,
+статус жёлтый.
+При ok=True обновляет last_archive_time в settings.json.
+Ссылка на кнопку: gui.git_archive_btn.
+
+.gitignore
+
+Добавлена строка archives/.
+
+До этого archives/ попадала в git status как untracked,
+могла уехать в коммит.
+
+Тесты
+
+tests/test_archive.py: 39 тестов, все зелёные.
+Покрытие: TestArchiveReason, TestCreateDeltaArchive (с os_error
+через mock), TestPruneArchives, TestPruneArchivesFull (защита
+full-архивов), TestListArchives, TestCreateFullArchive,
+TestCopyToCloud (success, source_missing, cloud_dir_missing,
+os_error, overwrites_existing), TestShouldArchive,
+TestCollectChangedFiles.
+
+tests/test_journal.py: новый, покрывает load/save/append/remove/
+mark_resolved/pending_entries.
+
+Всего в проекте: 254 теста, все зелёные.
+
+Проверено вручную
+
+Кнопка «Архив» на вкладке Git: создаёт delta-YYYY-MM-DD_HHMMSS.zip
+в archives/, копирует в C:\Users\W\Yandex.Disk, обновляет
+last_archive_time, показывает ✓ Архив создан.
+
+Проверено: delta-2026-10-11_061922.zip создан и в облаке.
+
+Сценарий «облако недоступно» проверять вручную не стали —
+покрыт тестом test_cloud_dir_missing. Переименовать реальную
+папку Яндекс.Диска не удалось (открыта программой синхронизации),
+и это было бы грязно.
+
+Правила работы (обновлены за сессию)
+Процессные:
+
+Один коммит — одна область. Если изменения затрагивают
+несколько областей (core, ui, tests, chore) — разбивать
+через диалог выбора файлов в GUI. Механизм есть
+(confirm_before_commit).
+
+CC-формат обязателен: type(scope): subject, инфинитив,
+≤50 символов, тело — после пустой строки.
+
+Коммит через GUI — как только возможно, по правилам шага.
+Кнопка «✨ Сгенерировать» — первый шаг, потом правки руками.
+
+Правки существующих файлов — полный код файла на экран,
+не куски (Блокнот ломает отступы при вставке кусков).
+
+py_compile после каждого созданного/изменённого .py файла.
+Пусто = ок, непусто = чиним до перехода к следующему шагу.
+
+Порядок шага: команды (cd, notepad) → код → сохранение →
+py_compile → пауза до подтверждения.
+
+Если был открыт GUI — уточнять, надо ли закрывать перед
+правкой.
+
+Пояснения — только по делу, без воды.
+
+Архивация перед рискованными правками: до нормальной
+рабочей архивации через GUI — через разумные интервалы
+самостоятельно предлагать создать архивную копию на ПК
+и в облаке (см. команды ниже).
+
+Технические уроки:
+
+Порядок инициализации в build_*_tab: виджеты →
+gui.<name> = ... → первичное заполнение. Иначе AttributeError.
+
+Agent.cwd = None — Path(None) падает, subprocess(cwd=None)
+берёт текущую директорию. Фикс: main.py передаёт project_root
+в Agent при создании.
+
+nga.lock может остаться после падения GUI (исключение в
+init → mainloop не стартовал, atexit не сработал).
+Лечение: tasklist /FI "PID eq <N>" → taskkill /PID <N> /F →
+del nga.lock.
+
+tk.Spinbox: validate='key' + validatecommand с %P — блокирует
+нецифры. command= срабатывает только на стрелки. Обрезка по
+диапазону — в _on_spin_change, не в валидаторе.
+
+pycache иногда мешает подхватить изменения — удалять
+при странном поведении.
+
+Tkinter не перечитывает код на лету — перезапускать GUI
+после правок.
+
+Блокнот: «Формат → Переносить по словам» выключить, иначе
+большие вставки ломают отступы.
+
+Про модель:
+
+qwen2.5-coder:7b путает область — цепляется за первый файл
+в diff, игнорирует главное.
+
+Путает тип: предложила refactor для нового функционала.
+
+Заголовок неточный, тело сумбурное, дублирует смысл заголовка.
+
+Всегда проверять и править руками перед «Создать».
+
+Варианты фикса (в бэклог): (а) улучшить промпт — явно
+перечислять файлы и просить определить главное изменение,
+(б) пост-обработка в commit_helper, (в) модель 14b/32b
+(медленно на CPU).
+
+Про Ollama:
+
+ollama app.exe (трей) может висеть с занятым портом 11434
+и не отвечать. requests даёт таймаут, netstat показывает
+LISTENING. Лечение: убить процесс, ollama serve в отдельном окне.
+
+GTX 1060 6GB (compute capability 6.1) не поддерживается
+CUDA-ядрами Ollama 0.40.2 (минимум 7.5). Модель идёт на CPU.
+
+OLLAMA_VULKAN:true в env — потенциальный путь ускорения
+на старых картах. Не проверено.
+
+ensure_ollama добавлен, автозапуск serve из main.py,
+дублирующая проверка устранена (коммиты 564bec2, fb149b9,
+9c3aecd).
+
+Команды архивации (ручной способ, до GUI-таймера)
+cd /d D:\ai_workspace\projects
+powershell Compress-Archive -Path "nearly_git_agent"
+-DestinationPath "nearly_git_agent_backup_YYYY-MM-DD.zip" -Force
+xcopy /Y "D:\ai_workspace\projects\nearly_git_agent_backup_YYYY-MM-DD.zip"
+"C:\Users\W\Yandex.Disk"
+
+Файл с архивом — рядом с проектом (в D:\ai_workspace\projects),
+не внутри папки проекта.
+Папка Яндекс.Диска: C:\Users\W\Yandex.Disk
+(не .Disk — это внутренняя папка синхронизации, команды идут
+в Yandex.Disk).
+
+Бэклог на будущее
+Архивация через GUI — что осталось
+
+Показ pending_entries при запуске GUI. Функция
+core.journal.pending_entries готова. При старте GUI проверять
+незакрытые неудачи, показывать пользователю (диалог или
+строка в статусе). Журнал существует именно для этого.
+
+Авто-таймер. root.after(15*60*1000, tick) в gui.py +
+should_archive + проверка gui.busy. При срабатывании —
+диалог «Работа не архивировалась N минут. Создать архив?»
+Да/Нет. «Отложить на 15 минут» — отдельная кнопка, в бэклог.
+
+Диалог при закрытии. archive_on_close / archive_on_close_ask.
+Меню «Файл → Выход» — по логике archive_on_close +
+archive_on_close_ask. «Выход без архивации» — всегда
+пропускает. X (крестик) — как «Выход».
+
+Кнопка «Полный архив». create_full_archive — скелет
+(NotImplementedError). Полный архив требует обхода всего
+дерева с исключениями. Отдельная задача.
+
+Просмотр архива из GUI. Открыть папку archives/, показать
+список, открыть манифест без распаковки.
+
+Косметика UI
+
+Иконки в дереве «Файлы»: треугольники заменить на классические
+иконки папок (закрытая/открытая) + иконки типов файлов.
+Через Treeview.tag_configure с image, картинки в ui/icons/.
+
+Устойчивость
+
+nga.lock: таймаут или --force флаг. Лечение «зависшего lock
+после падения GUI». Сейчас — руками через taskkill + del.
+
+Двойная проверка Ollama (run.bat + main.py) — оставить одну.
+
+start_ollama.bat: убрать рекурсию, использовать ollama serve
+вручную.
+
+Модель и коммиты
+
+Улучшение промпта в ollama_client.generate_commit_proposal:
+явно перечислять файлы, просить определить главное изменение.
+
+Пост-обработка заголовка в commit_helper: если есть новый
+файл (untracked/A), и он не упомянут — переписать заголовок
+вокруг него.
+
+Попробовать модель 14b/32b (медленно на CPU).
+
+Интеграции
+
+InstructionManager v2
+(D:\ai_workspace\projects\instruction_manager_v2) —
+рефакторинг завершён, 12 коммитов, 58 тестов.
+Кандидат на интеграцию:
+
+как внешний редактор (заменить серый пункт
+«Открыть в системе» в ui/files_tab.py),
+
+«Резервное копирование» (создать бэкап / восстановить) —
+возможно, использовать готовое при интеграции.
+Но не тащить как отдельную вкладку: IM-бэкап «сохранить всё»
+и NG-архив «дельта изменений» — разные модели.
+
+BOM-менеджер — кандидат на интеграцию. Файлы с битым BOM,
+восстановление кодировки. Не изучен.
+
+Отложено / запомнить
+
+Счётчик body в Git-вкладке считает длину строки под курсором,
+не всего тела. Заполнение через «✨ Сгенерировать» не триггерит
+счётчик. Нюанс для документации.
+
+archive_format в UI не показывается, живёт в settings.json.
+
+files_show_hidden — ключ есть, логики в files.py нет. Включить,
+когда решим, что показывать.
+
+Инкрементальная проверка изменений по mtime и размеру —
+отложено, git делает это лучше.
+
+Property-based тесты (hypothesis), snapshot-тесты UI —
+отложены.
+
+Логирование в logs/nga.log — отдельная задача.
+
+Запуск GUI
+
+Из cmd (надёжно):
+cd /d D:\ai_workspace\projects\nearly_git_agent
+python main.py --gui
+
+Ярлык на рабочем столе: рабочая папка ярлыка должна быть
+D:\ai_workspace\projects\nearly_git_agent, аргументы
+main.py --gui, интерпретатор pythonw.exe. Перепроверить после
+правок main.py (Agent.cwd).
+
+Настройки проекта
+
+settings.json в корне, в .gitignore.
+
+DEFAULT_SETTINGS — пользовательские ключи + служебный
+last_archive_time.
+
+SERVICE_KEYS = {'last_archive_time'} — не в UI.
+
+Текущие значения могут отличаться от дефолтов —
+артефакты ручного тестирования спинбоксов.
+
+Дефолты: archive_interval_minutes=60, archive_prune_keep=20,
+files_expand_level=1, cloud_enabled=False, journal_max_entries=20.
+
+Дата и статус
+Сессия: 2026-10-11
+Статус: пауза, всё закоммичено
+Последний коммит: 10abd46
+Следующая задача: показ pending_entries при запуске GUI,
+затем авто-таймер, затем диалог при закрытии
+
+Связанные проекты
+
+InstructionManager v2
+(D:\ai_workspace\projects\instruction_manager_v2) —
+рефакторинг завершён, 12 коммитов, 58 тестов. Готов к интеграции.
+
+InstructionManager (рабочий)
+(D:\Projects\InstructionManager\instruction_manager3.py) —
+рабочая версия, 87 капсул, не трогается.
+
+BOM-менеджер — упоминался, кандидат на интеграцию. Не изучен.

@@ -1,0 +1,139 @@
+---
+id: "8995a344"
+title: "Карта шагов: пакет core/console и ui/console_ui"
+content_type: "text"
+imported_from: "NearlyGitAgent"
+imported_at: "2026-10-26T10:49:15.668239"
+modified: "2026-10-26T10:49:15.668239"
+---
+
+# Карта шагов: пакет core/console и ui/console_ui
+
+**Проект:** NearlyGitAgent
+**Ветка:** `feat/console`
+**HEAD (на момент обновления):** `4759f41` (refactor(console): удалить старый ui/console_tab.py)
+**Дата старта:** 2026-10-26
+**Дата обновления:** 2026-10-26 (после закрытия шага 10)
+
+**Цель:** вынести консоль в пакеты `core/console/` (ядро, без `tkinter`) и `ui/console_ui/` (UI), перевести `тесты` и git-команды на ядро, добавить изменяющие git-команды (`push`/`pull`/`fetch`/`restore`/`checkout`/`stash`) с подтверждениями и фоновым выводом.
+
+## Статус
+
+| Шаг | Что | Статус |
+|---|---|---|
+| 1 | `core/console/__init__.py` + `jobs.py` | ✅ закрыт (`871be30` + фикс `962b8e6`) |
+| 2 | Тесты `jobs.py` | ✅ закрыт (`962b8e6`) |
+| 3 | `core/console/git_jobs.py` | ✅ закрыт (`3339a82`) |
+| 4 | Тесты `git_jobs.py` | ✅ закрыт (`e1d8588`) |
+| 5 | `core/console/commands.py` + `help.py` | ✅ закрыт (`5d5813b`) |
+| 6 | Тесты `commands.py` / `help.py` | ✅ закрыт (`a44927e`) |
+| 7 | `ui/console_ui/__init__.py` + `tab.py` | ✅ закрыт (`d9904bc`) |
+| 8 | `scroll.py`, `find.py`, `clipboard.py` | ✅ закрыт (`59d316c`, `95dafc7`, `33ae2a5`) |
+| 9 | `background.py` + `execute.py` | ✅ закрыт (`7b2234c`, `c53b501`) |
+| 10 | Переключение `ui/gui.py` + удаление старого | ✅ закрыт (`c67f98b`, `ec5bf2a`, `4759f41`) |
+| 11 | `push` / `pull` / `fetch` | ⏳ следующий |
+| 12 | `restore` / `checkout` / `stash` | ⏳ |
+| **P-help-registry** | `помощь` из реестра | ✅ **закрыт** (`ec5bf2a`) |
+
+**Сюита на момент обновления:** 589 OK.
+
+## Правила работы (не нарушать)
+
+- **Один листинг → пауза.** Ждать возврат результата или прямое подтверждение («ОК», «дальше»).
+- **Шаг → минимальные действия.** После каждого действия — пауза и подтверждение.
+- **Тесты — отдельными шагами**, не вместе с модулем.
+- **Пустых `.py` нет.** Каждый файл при создании сразу с docstring.
+- **Команды для консоли** — явно указывать, для **PowerShell** или **cmd**.
+- **Ядро/логика отдельно — UI отдельно.** `core/` не импортирует `tkinter`.
+- **Прогон тестов:** `python -m unittest discover -s tests -t .` (точка в конце обязательна). Через вкладку «Тесты» (можно один модуль) или вкладку «Консоль» → `тесты`.
+- **Коммиты через GUI**, Conventional Commits, инфинитив после `тип(область):`, title ≤ 50, body ≤ 72/строку.
+- **Один коммит — одна логическая единица.** Не пихать 3 модуля в один коммит.
+- **Перед каждым коммитом** — `git status` (только нужные файлы) **и** `Get-Content <файл> | Measure-Object -Line` для **всех** файлов коммита (после инцидента с пустым `execute.py`).
+- **`git diff` — с `--no-pager`** (иначе залипание в пейджере): `git --no-pager diff --cached --stat`.
+- **Ручные проверки — точечно** (после шагов 9, 10, 11, 12), а не на каждый шаг.
+- **Маленькие шаги, один листинг → пауза.** Явное подтверждение (ОК/ок).
+
+## Важные изменения от исходной карты
+
+1. **`ui/console/` → `ui/console_ui/`.** Причина: коллизия с существующим `ui/console.py` (CLI-интерфейс, `run_console`), который импортирует корневой `main.py`. Создание каталога `ui/console/` ломало `main.py` (`ImportError`). Решение: пакет назван `console_ui`, `ui/console.py` (CLI) не тронут.
+2. **`ui/gui.py`, не `ui/main.py`.** Делегаты консоли и `build_console_tab` живут в `ui/gui.py` (`NearlyGitAgentGUI`). Корневой `main.py` — только точка входа (CLI/GUI), его не трогаем.
+3. **Шаг 10 разбит на 10.1–10.5** (gui.py → прогон → ручная проверка → удаление старого → прогон).
+4. **`background.py`** — единый мост `core.console.jobs` ↔ Tk (`queue.Queue` + `after`-поллинг + спиннер + `messagebox`). `тесты` переведены на него (`execute._run_tests`), вчерашний `_run_tests_in_console` удалён вместе с `console_tab.py`.
+5. **`help.py`** — генерация из реестра; `git <подкоманда>` разбит на строки с отступом (разрешено / пока не поддерживается / опасные). Дубль «(фоновый запуск)» у `тесты` убран (пометка из флага `background`).
+
+## Целевая структура
+
+### `core/console/` — ядро, без `tkinter`
+
+| Файл | Назначение | Статус |
+|---|---|---|
+| `__init__.py` | Публичное API пакета | ✅ |
+| `jobs.py` | Фоновый запуск процессов (`threading` + `Popen`, `on_line`/`on_done`, `JobHandle.cancel`, `done_event`) | ✅ |
+| `git_jobs.py` | Whitelist git-команд, классификация (`SAFE`/`CHANGING`/`DANGEROUS`), `build_argv`, `remote -v` | ✅ |
+| `commands.py` | Реестр команд консоли (имя/алиасы → `Command`, флаги `needs_confirm`/`background`/`ui_only`/`dynamic_git`/`enabled`) | ✅ |
+| `help.py` | Генерация `помощь` из реестра + `git_jobs` | ✅ |
+
+### `ui/console_ui/` — UI, `tkinter`, без бизнес-логики
+
+| Файл | Назначение | Статус |
+|---|---|---|
+| `__init__.py` | Публичное API UI-пакета | ✅ |
+| `tab.py` | `build_console_tab` — только виджеты (атрибуты `gui.console_*` сохранены) | ✅ |
+| `scroll.py` | `scroll_to_top` / `scroll_to_bottom` | ✅ |
+| `find.py` | `show/hide_find_panel`, `highlight_all`, `find_next`/`prev` | ✅ |
+| `clipboard.py` | Контекстные меню, буфер, `clear_output` | ✅ |
+| `background.py` | Мост `core.console.jobs` ↔ Tk (`run_job`: очередь, `after`, спиннер, `confirm`) | ✅ |
+| `execute.py` | `execute_console_command` — диспетчеризация в ядро (`help`, `git_jobs`, `background`, `agent`) | ✅ |
+
+### Тесты
+
+| Файл | Назначение | Статус |
+|---|---|---|
+| `tests/test_console_jobs.py` | `core/console/jobs.py` | ✅ |
+| `tests/test_console_git_jobs.py` | `core/console/git_jobs.py` | ✅ |
+| `tests/test_console_commands.py` | `core/console/commands.py` + `help.py` | ✅ |
+
+## Шаги 11–12 (предстоящие)
+
+### Шаг 11. Изменяющие git-команды: `fetch` / `pull` / `push`
+
+**Порядок:** от безопасного к изменяющему — `fetch` → `pull` → `push`.
+
+- **Действие 11.1.** В `core/console/git_jobs.py` включить `fetch`/`pull`/`push` (`enabled=True`), уточнить уровни:
+  - `fetch` — ⚠ `CHANGING` (сетевой, меняет `.git`, но не рабочую копию), `needs_confirm=False` (безопасен);
+  - `pull` — ⚠ `CHANGING`, `needs_confirm=True`;
+  - `push` — ⚠ `CHANGING`, `needs_confirm=True`;
+  - `push --force` / `--force-with-lease` — ⛔ `DANGEROUS`, `needs_double_confirm=True` (обсудить: в шаге 11 или отдельно в 12).
+- **Действие 11.2.** Тесты `tests/test_console_git_jobs.py` на новые записи (enabled, confirm, double_confirm).
+- **Действие 11.3.** В `core/console/commands.py` — записи с подтверждениями (или изменение флагов, если реестр уже содержит `push`/`pull`/`fetch` через `git_jobs`).
+- **Действие 11.4.** Тесты `tests/test_console_commands.py` на `needs_confirm`.
+- **Действие 11.5.** В `ui/console_ui/execute.py` — обработка изменяющих git-команд через `background.run_job` (фоновый `git push/pull/fetch` с `confirm`/`confirm_text`).
+- **Действие 11.6.** Прогон + **ручная проверка** (`git fetch` — вывод, `git pull` — спиннер, `git push` — `messagebox`, отказ по «Нет», `push --force` — двойное подтверждение).
+- **Коммиты:** `feat(console): включить fetch/pull/push в git_jobs`, `feat(console): добавить подтверждения для push/pull`, `feat(console): фоновый запуск push/pull/fetch через background`.
+
+### Шаг 12. Изменяющие git-команды: `restore` / `checkout` / `stash`
+
+Аналогично шагу 11:
+- `restore` — ⛔ `DANGEROUS`, **двойное** подтверждение + показ затронутых файлов (`git status --porcelain` перед выполнением).
+- `checkout <branch>` — ⚠ `CHANGING`, с проверкой «нет ли незакоммиченных изменений».
+- `stash` / `stash pop` — ⚠ `CHANGING`.
+- Ручная проверка + коммиты по одной фиче.
+
+## Бэклог (обновлённый, приоритеты)
+
+1. **P-confirm-toggle** — отключаемые подтверждения для опытных: ⚠ отдельно от ⛔; ⛔ (`push --force`, `reset --hard`, `restore`) **всегда** хотя бы одно подтверждение (или слово `FORCE`/`RESET`). Ключи в `settings.json`: `confirm_changing`, `confirm_dangerous`, `experienced_mode`.
+2. **P-settings-refactor** — вкладка «Настройки» → подменю/диалоги по подсистемам (Коммит / Архив / Консоль / Корзина / Редактор). Связь с `P-workspace` (настройки проекта vs приложения).
+3. **P-workspace** — фиксация рабочей папки проекта + выбор пути (`filedialog`) + переключение между проектами. Связано с `P-workspace-manager` (список проектов).
+4. **P-trash** — «умная корзина» (мягкое удаление коммитов/файлов с пометкой, физическая очистка отдельной GUI-командой). **Вкл/выкл через Настройки** (`trash_enabled`, дефолт вкл).
+5. **P-full-barrier** — полный архив не проверяет синтаксис **внешних** файлов на диске (не открытых в Редакторе).
+6. **P-branches-visual** — визуальное дерево веток (стратегическая).
+7. **P-rust-core** — переписать узкие места на Rust (стратегическая).
+8. **GUI-кнопки** для новых git-команд (когда обкатаны в Консоли).
+
+## Инциденты и решения (для памяти)
+
+- **Коллизия `ui/console`.** Создание каталога `ui/console/` перекрыло файл `ui/console.py` (CLI) → `main.py` упал с `ImportError: cannot import name 'run_console'`. Решение: пакет переименован в `ui/console_ui/`, импорты в `tab.py` и `gui.py` обновлены.
+- **Пустой `execute.py` в коммите.** Коммит `a43e606` ушёл с 1 строкой (только docstring): листинг не сохранился на диск. Откат `git reset --soft HEAD~1`, повторное сохранение, `git add`, проверка `git diff --cached --stat` (154 insertions), повторный коммит `c53b501`. **Вывод:** перед каждым коммитом — `Measure-Object -Line` для всех файлов.
+- **Пейджер `git diff`.** `git diff --cached --stat` залипал в `less` (двоеточие внизу, нет приглашения). Выход — `q`. **Вывод:** `git --no-pager diff ...`.
+- **`readline()` busy-loop в `jobs.py`.** На Windows `readline()` на pipe возвращал `''` без EOF при живом процессе → CPU-цикл. Фикс v3: `Popen` синхронный, `is_alive()` по `done_event`, `time.sleep(0.01)` при пустой строке и живом процессе.
+- **`cancel()` сразу после `run_process`.** Гонка старта: `cancel()` видел пустой `proc_holder`. Фикс v3: `Popen` синхронный в `run_process`.
