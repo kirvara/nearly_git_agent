@@ -267,6 +267,28 @@ def git_show_file(rev, path, cwd=None):
         result['content'] = None
     return result
 
+def git_commit_files(rev, cwd=None):
+    """Список файлов, изменённых в коммите rev.
+
+    git show --name-only --pretty=format:<rev>.
+    Возвращает list[str] относительных путей (через '/'),
+    [] при ошибке или пустом коммите.
+    """
+    result = run_command(
+        ['git', 'show', '--name-only', '--pretty=format:', rev],
+        cwd=cwd,
+    )
+    if not result.get('success'):
+        return []
+    out = result.get('stdout') or ''
+    files = []
+    for line in out.splitlines():
+        path = line.strip().strip('"').replace('\\', '/')
+        if path:
+            files.append(path)
+    return files
+
+
 def detect_scope(cwd=None):
     """
     Определить область коммита по изменённым файлам.
