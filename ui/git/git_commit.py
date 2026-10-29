@@ -11,13 +11,13 @@
 - run_tests_for_commit(gui, cc) — прогон тестов перед коммитом;
 - on_tests_for_commit_done(gui, cc, output, rc) — результат тестов;
 - continue_commit(gui, cc)    — диалог выбора файлов → коммит;
-- on_commit_result(gui, result) — итог коммита.
+- on_commit_result(gui, result, version_result) — итог коммита.
 
 Зависимости:
 - ask_files_for_commit — из ui.git.git_commit_dialog;
 - clear_git_output — из ui.git.git_output;
 - start_spinner, stop_spinner — из ui.spinner;
-- core.git_ops, core.commit_helper — внутри функций (как было).
+- core.git_ops, core.commit_helper, core.version_service — внутри функций.
 """
 
 import os
@@ -386,12 +386,29 @@ def continue_commit(gui, cc_message):
                     'stderr': f'ОШИБКА: {e}',
                     'returncode': -1,
                 }
-        gui.root.after(0, on_commit_result, gui, result)
+
+            # Умное версионирование: после успешного коммита
+            # пересчитать версии файлов и сохранить в .nga_versions.json.
+            version_result = None
+            if result.get('success'):
+                try:
+                    from core.version_service import (
+                        update_versions_after_commit,
+                    )
+                    version_result = update_versions_after_commit(
+                        gui.agent.cwd, cwd=gui.agent.cwd,
+                    )
+                except Exception as e:
+                    version_result = {
+                        'updated': {}, 'skipped': [], 'saved': False,
+                        'error': str(e),
+                    }
+        gui.root.after(0, on_commit_result, gui, result, version_result)
 
     threading.Thread(target=worker, daemon=True).start()
 
 
-def on_commit_result(gui, result):
+def on_commit_result(gui, result, version_result=None):
     """Обработка результата коммита (result — dict от git_ops.git_commit)."""
     out = gui.git_output
     out.config(state=tk.NORMAL)
@@ -401,6 +418,26 @@ def on_commit_result(gui, result):
         if stdout:
             out.insert(tk.END, stdout + '\n', 'ok')
         out.insert(tk.END, 'Коммит создан.\n', 'ok')
+        if version_result:
+            updated = version_result.get('updated') or {}
+            skipped = version_result.get('skipped') or []
+            err = version_result.get('error')
+            if err:
+                out.insert(tk.END, f'Версии: ошибка — {err}\n', 'fail')
+            elif updated:
+                out.insert(
+                    tk.END,
+                    f'Версии: обновлено {len(updated)} файлов.\n',
+                    'ok',
+                )
+                for path, ver in updated.items():
+                    out.insert(tk.END, f'  {path} → {ver}\n', 'dim')
+            if skipped:
+                out.insert(
+                    tk.END,
+                    f'Версии: пропущено {len(skipped)} (удалены/нет на диске).\n',
+                    'dim',
+                )
     else:
         stderr = (result.get('stderr') or '').strip()
         out.insert(tk.END, stderr or 'Ошибка коммита', 'fail')
