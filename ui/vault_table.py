@@ -10,6 +10,10 @@ from tkinter import ttk
 
 # Импорт менеджера хранилища
 from core.vault import VaultManager
+from ui.text_helpers import (
+    attach_entry_context_menu,
+    attach_entry_copy_bindings,
+)
 
 
 class VaultTable:
@@ -26,7 +30,7 @@ class VaultTable:
         self._project_root = project_root
         self._on_file_selected = on_file_selected
         self._on_selection_changed = on_selection_changed
-        
+
         # Менеджер vault
         self._vm = VaultManager(project_root)
 
@@ -38,7 +42,7 @@ class VaultTable:
         top_panel.pack(side=tk.TOP, fill=tk.X, pady=(0, 5))
 
         tk.Label(top_panel, text='Тип:', bg='#2c3e50', fg='white').pack(side=tk.LEFT, padx=(0, 5))
-        
+
         self._type_var = tk.StringVar(value='Все')
         self._type_combo = ttk.Combobox(
             top_panel, textvariable=self._type_var, width=15, state='readonly'
@@ -47,11 +51,14 @@ class VaultTable:
         self._type_combo.bind('<<ComboboxSelected>>', lambda e: self.refresh())
 
         tk.Label(top_panel, text='Поиск:', bg='#2c3e50', fg='white').pack(side=tk.LEFT, padx=(0, 5))
-        
+
         self._search_var = tk.StringVar()
         self._search_entry = ttk.Entry(top_panel, textvariable=self._search_var, width=20)
         self._search_entry.pack(side=tk.LEFT, padx=(0, 10))
         self._search_entry.bind('<KeyRelease>', lambda e: self.refresh())
+
+        attach_entry_context_menu(self._search_entry, self._search_entry.winfo_toplevel())
+        attach_entry_copy_bindings(self._search_entry, self._search_entry.winfo_toplevel())
 
         btn_refresh = ttk.Button(top_panel, text='🔄', width=3, command=self.refresh)
         btn_refresh.pack(side=tk.RIGHT)
@@ -61,7 +68,7 @@ class VaultTable:
         self.tree = ttk.Treeview(
             self.frame, columns=columns, show='headings', selectmode='browse'
         )
-        
+
         self.tree.heading('id', text='ID')
         self.tree.heading('title', text='Название')
         self.tree.heading('type', text='Тип')
@@ -147,10 +154,10 @@ class VaultTable:
             return
         rel = sel[0]
         full_path = self.get_selected_full()
-        
+
         if self._on_file_selected and full_path:
             self._on_file_selected(full_path, rel)
-            
+
         return 'break'  # отключаем встроенное поведение
 
     def _on_select(self, event):
@@ -160,7 +167,7 @@ class VaultTable:
             if self._on_selection_changed:
                 self._on_selection_changed('', False)
             return
-            
+
         rel = sel[0]
         if self._on_selection_changed:
             self._on_selection_changed(rel, True)
