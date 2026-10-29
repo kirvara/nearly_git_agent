@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 Дерево файлов для вкладки «Файлы».
 
@@ -8,11 +9,16 @@
 Связь с внешним миром — через callback-и:
 - on_file_selected(full_path, rel_path) — клик по файлу
 - on_folder_selected()                — клик по папке
+
+Версия файла хранится в values (колонка «Версия»), rel_path —
+в iid узла. Плейсхолдеры имеют iid с префиксом PLACEHOLDER.
 """
 
 import os
 import tkinter as tk
 from tkinter import ttk
+
+from core import version_store
 
 
 PLACEHOLDER = '__placeholder__'      # маркер неразвёрнутого узла
@@ -36,13 +42,22 @@ class FilesTree:
         self._on_file_selected = on_file_selected
         self._on_folder_selected = on_folder_selected
         self._on_selection_changed = on_selection_changed
-    
+        self._versions_data = {'program_version': '0.0.0', 'files': {}}
+
         # --- Внешний Frame ---
         self.frame = tk.Frame(parent, bg='#2c3e50')
 
         # --- Treeview ---
-        self.tree = ttk.Treeview(self.frame, show='tree',
-                                 selectmode='browse')
+        self.tree = ttk.Treeview(
+            self.frame,
+            show='tree headings',
+            columns=('version',),
+            selectmode='browse',
+        )
+        self.tree.heading('#0', text='Файл')
+        self.tree.heading('version', text='Версия')
+        self.tree.column('#0', width=220, stretch=True)
+        self.tree.column('version', width=90, stretch=False, anchor='center')
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         # --- Скролл ---
@@ -71,7 +86,15 @@ class FilesTree:
         for item in self.tree.get_children(''):
             self.tree.delete(item)
 
-        self._populate('', parent_item='')
+        try:
+            versions_data = version_store.load_versions(
+                version_store.get_versions_path(self._root_path)
+            )
+        except Exception:
+            versions_data = {'program_version': '0.0.0', 'files': {}}
+
+        self._versions_data = versions_data
+        self._populate('', parent_item='', versions_data=versions_data)
 
     def get_selected_rel(self):
         """rel_path текущего выделения. Пустая строка — если ничего нет."""
@@ -102,20 +125,29 @@ class FilesTree:
     # Заполнение
     # ------------------------------------------------------------------
 
-    def _populate(self, parent_rel, parent_item=''):
+    def _populate(self, parent_rel, parent_item='', versions_data=None):
         """Заполнить один уровень. parent_rel — путь относительно корня."""
+        if versions_data is None:
+            versions_data = {'program_version': '0.0.0', 'files': {}}
         entries = self._explorer.list_dir(parent_rel)
         for e in entries:
+            version = ''
+            if not e.is_dir:
+                version = version_store.get_file_version(
+                    versions_data, e.rel_path
+                )
             item = self.tree.insert(
                 parent_item, 'end',
+                iid=e.rel_path,
                 text=e.name,
-                values=(e.rel_path,),
+                values=(version,),
                 open=False,
             )
             if e.is_dir:
                 # Плейсхолдер, чтобы узел выглядел раскрываемым
                 self.tree.insert(item, 'end', text='…',
-                                 values=(PLACEHOLDER,))
+                                 iid=f'{PLACEHOLDER}{e.rel_path}',
+                                 values=('',))
 
     # ------------------------------------------------------------------
     # Обработчики
@@ -136,7 +168,8 @@ class FilesTree:
         if children and self._item_rel(children[0]) == PLACEHOLDER:
             # неразвёрнутая папка — раскрываем впервые
             self.tree.delete(children[0])
-            self._populate(rel, parent_item=item)
+            self._populate(rel, parent_item=item,
+                           versions_data=self._versions_data)
             self.tree.item(item, open=True)
         else:
             # уже развёрнутая папка или файл — переключаем open
@@ -179,14 +212,16 @@ class FilesTree:
     # ------------------------------------------------------------------
 
     def _item_rel(self, item):
-        """Достать rel_path из узла Treeview."""
-        try:
-            values = self.tree.item(item, 'values')
-        except tk.TclError:
+        """Достать rel_path из узла Treeview.
+
+        rel_path хранится в iid узла; values — только версия.
+        Плейсхолдеры (iid с префиксом PLACEHOLDER) → PLACEHOLDER.
+        """
+        if not item:
             return ''
-        if not values:
-            return ''
-        return values[0] if values else ''
+        if item.startswith(PLACEHOLDER):
+            return PLACEHOLDER
+        return item
 
     def _notify_selection_changed(self, rel_path, is_file):
         """Сообщить подписчику о смене выделения."""
