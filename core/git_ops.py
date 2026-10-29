@@ -243,7 +243,20 @@ def git_commit(subject, body='', files=None, cwd=None):
 
     return run_command(cmd, cwd=cwd)
 
+def git_show_file(rev, path, cwd=None):
+    """Содержимое файла path в ревизии rev.
 
+    git show <rev>:<path>.
+    Возвращает dict от run_command с дополнительным ключом
+    'content': str | None — декодированный текст (None при ошибке
+    или бинарном файле).
+    """
+    result = run_command(['git', 'show', f'{rev}:{path}'], cwd=cwd)
+    if result.get('success'):
+        result['content'] = result.get('stdout')
+    else:
+        result['content'] = None
+    return result
 
 def detect_scope(cwd=None):
     """
