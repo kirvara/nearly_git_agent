@@ -252,6 +252,24 @@ def git_commit(subject, body='', files=None, cwd=None):
 
     return run_command(cmd, cwd=cwd)
 
+def git_ls_files(cwd=None):
+    """Список трекаемых git файлов (git ls-files).
+
+    Возвращает list[str] относительных путей (через '/'),
+    [] при ошибке или пустом репозитории.
+    """
+    result = run_command(['git', 'ls-files'], cwd=cwd)
+    if not result.get('success'):
+        return []
+    out = result.get('stdout') or ''
+    files = []
+    for line in out.splitlines():
+        path = line.strip().strip('"').replace('\\', '/')
+        if path:
+            files.append(path)
+    return files
+
+
 def git_show_file(rev, path, cwd=None):
     """Содержимое файла path в ревизии rev.
 
