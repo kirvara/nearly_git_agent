@@ -199,9 +199,29 @@ class NearlyGitAgentGUI:
         from ui.settings_tab import build_settings_tab
         build_settings_tab(self)
 
+        # При смене вкладки сбрасываем статус-бар в «Готов»,
+        # чтобы надпись редактора («Редактирование: …») не залипала
+        # на других вкладках.
+        self.notebook.bind('<<NotebookTabChanged>>', self._on_tab_changed)
+
     def update_layout_indicator(self):
         """Обновить индикатор раскладки клавиатуры."""
         pass
+    def _on_tab_changed(self, event=None):
+        """Сбросить статус-бар при уходе с вкладки «Редактор».
+
+        При входе на «Редактор» не трогаем — редактор сам выставляет
+        «Редактирование: …» при открытии файла. Сбрасываем только
+        когда активная вкладка — не «Редактор», чтобы надпись
+        не залипала на других вкладках.
+        """
+        try:
+            current = self.notebook.select()
+            if current and current == str(self.tab_editor):
+                return
+            self.status_bar.config(text='Готов')
+        except tk.TclError:
+            pass
 
     # ==================== Консоль (делегаты в ui/console_ui/) ====================
 
