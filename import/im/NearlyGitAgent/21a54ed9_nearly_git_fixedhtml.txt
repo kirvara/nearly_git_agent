@@ -1,0 +1,476 @@
+---
+id: "21a54ed9"
+title: "nearly_git_fixed.html"
+content_type: "html"
+imported_from: ""
+imported_at: "2026-04-06T21:11:30.814308"
+modified: "2026-06-04T08:50:07.550625"
+---
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>nearly_Git Portable</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+            padding-bottom: 60px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: rgba(255,255,255,0.95);
+            border-radius: 15px;
+            overflow: hidden;
+        }
+        .header {
+            background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        .header h1 { font-size: 2.5em; }
+        .controls { background: #f8f9fa; padding: 20px; border-bottom: 1px solid #e9ecef; }
+        .section { background: white; margin: 20px; padding: 25px; border-radius: 10px; border: 1px solid #e9ecef; }
+        h2 { color: #2c3e50; margin-bottom: 20px; padding-bottom: 10px; border-bottom: 2px solid #667eea; }
+        .status-badge { display: inline-block; padding: 5px 12px; border-radius: 20px; font-weight: bold; margin: 0 5px; }
+        .status-modified { background: #fff3cd; color: #856404; }
+        .status-new { background: #d4edda; color: #155724; }
+        .status-deleted { background: #f8d7da; color: #721c24; }
+        .file-list { background: #f8f9fa; border-radius: 5px; padding: 15px; margin: 10px 0; max-height: 200px; overflow-y: auto; }
+        .file-item { padding: 8px; margin: 5px 0; border-radius: 3px; cursor: pointer; }
+        .file-modified { border-left: 4px solid #ffc107; }
+        .file-new { border-left: 4px solid #28a745; }
+        .file-deleted { border-left: 4px solid #dc3545; text-decoration: line-through; }
+        textarea { width: 100%; height: 100px; padding: 15px; border: 1px solid #ddd; border-radius: 8px; font-family: monospace; resize: vertical; }
+        .char-counter { margin: 10px 0; padding: 10px; border-radius: 5px; font-weight: bold; text-align: center; }
+        .char-ok { background: #d4edda; color: #155724; }
+        .char-warning { background: #fff3cd; color: #856404; }
+        .char-error { background: #f8d7da; color: #721c24; }
+        button { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; padding: 12px 30px; margin: 10px 5px; border-radius: 25px; cursor: pointer; font-weight: bold; }
+        button:hover { opacity: 0.9; }
+        .commit { background: #f8f9fa; padding: 15px; margin: 10px 0; border-radius: 8px; border-left: 4px solid #667eea; }
+        .file-tree { font-family: monospace; background: #f8f9fa; padding: 15px; border-radius: 8px; line-height: 1.8; max-height: 400px; overflow-y: auto; }
+        .folder { cursor: pointer; font-weight: bold; margin-top: 5px; padding: 3px 5px; border-radius: 3px; }
+        .folder:hover { background-color: #e9ecef; }
+        .folder-content { margin-left: 20px; }
+        .folder-content.hidden { display: none; }
+        .file { cursor: pointer; margin-left: 20px; white-space: nowrap; padding: 2px 5px; border-radius: 3px; }
+        .file:hover { background-color: #e9ecef; }
+        .tab-container { display: flex; border-bottom: 1px solid #ddd; }
+        .tab { padding: 15px 25px; cursor: pointer; border: none; background: none; border-bottom: 3px solid transparent; }
+        .tab.active { border-bottom-color: #667eea; color: #667eea; font-weight: bold; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .warning { background: #fff3cd; color: #856404; padding: 10px; border-radius: 5px; margin: 10px 0; border-left: 4px solid #ffc107; }
+        
+        /* Status Bar */
+        .status-bar {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: #2c3e50;
+            color: white;
+            padding: 8px 20px;
+            font-size: 13px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 1000;
+            border-top: 1px solid #34495e;
+        }
+        .status-left { display: flex; align-items: center; gap: 15px; }
+        .status-animation { font-family: monospace; min-width: 40px; color: #2ecc71; }
+        .status-btn {
+            background: #3498db;
+            border: none;
+            color: white;
+            padding: 5px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            margin-left: 8px;
+        }
+        .status-btn:hover { background: #2980b9; }
+        .stats-badge { background: #27ae60; padding: 2px 8px; border-radius: 12px; font-size: 11px; margin-left: 15px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1>🚀 nearly_Git Portable</h1>
+        <p>Система контроля версий - работает полностью в браузере</p>
+    </div>
+    <div class="controls">
+        <div class="section">
+            <h2>📁 Выбор рабочей папки</h2>
+            <div class="warning">⚠️ Данные хранятся в браузере. Используйте экспорт для резервного копирования!</div>
+            <input type="file" id="folderInput" webkitdirectory directory multiple style="display: none;">
+            <button onclick="document.getElementById('folderInput').click()">📂 Выбрать папку</button>
+            <span id="currentFolder" style="margin-left: 15px;"></span>
+            <span id="commitStats" class="stats-badge">0 коммитов</span>
+        </div>
+    </div>
+    <div class="tab-container">
+        <button class="tab active" onclick="switchTab('status')">📊 Статус</button>
+        <button class="tab" onclick="switchTab('commit')">💾 Коммит</button>
+        <button class="tab" onclick="switchTab('history')">📜 История</button>
+        <button class="tab" onclick="switchTab('files')">📁 Файлы</button>
+    </div>
+    <div id="status" class="tab-content active">
+        <div class="section">
+            <h2>📊 Статус изменений</h2>
+            <div id="statusSummary">
+                <span class="status-badge status-modified">Измененные: <span id="modifiedCount">0</span></span>
+                <span class="status-badge status-new">Новые: <span id="newCount">0</span></span>
+                <span class="status-badge status-deleted">Удаленные: <span id="deletedCount">0</span></span>
+            </div>
+            <div id="modifiedFiles" class="file-list hidden"><h3>📝 Измененные</h3></div>
+            <div id="newFiles" class="file-list hidden"><h3>🆕 Новые</h3></div>
+            <div id="deletedFiles" class="file-list hidden"><h3>🗑️ Удаленные</h3></div>
+            <button onclick="scanFiles()">🔄 Сканировать</button>
+        </div>
+    </div>
+    <div id="commit" class="tab-content">
+        <div class="section">
+            <h2>💾 Создать коммит</h2>
+            <textarea id="commitMessage" placeholder="Опишите изменения..." oninput="updateCharCounter()"></textarea>
+            <div id="charCounter" class="char-counter char-ok">0/72</div>
+            <button onclick="createCommit()">💾 Зафиксировать</button>
+            <div id="commitResult"></div>
+        </div>
+    </div>
+    <div id="history" class="tab-content">
+        <div class="section">
+            <h2>📜 История коммитов</h2>
+            <button onclick="clearHistory()" style="background:#dc3545;">🗑️ Очистить историю</button>
+            <div id="commitsList"><p>Пока нет коммитов</p></div>
+        </div>
+    </div>
+    <div id="files" class="tab-content">
+        <div class="section">
+            <h2>📁 Структура файлов</h2>
+            <div class="file-tree" id="fileTree">Выберите папку</div>
+        </div>
+    </div>
+</div>
+
+<!-- Status Bar -->
+<div class="status-bar">
+    <div class="status-left">
+        <span id="statusIcon">🟢</span>
+        <span id="statusMsg">Готов</span>
+        <span class="status-animation" id="statusAnim"></span>
+    </div>
+    <div>
+        <button class="status-btn" onclick="refreshAll()">🔄 Обновить</button>
+        <button class="status-btn" onclick="exportData()">📤 Экспорт</button>
+        <input type="file" id="importFile" accept=".json" style="display:none" onchange="importData(this.files[0])">
+        <button class="status-btn" onclick="document.getElementById('importFile').click()">📥 Импорт</button>
+    </div>
+</div>
+
+<script>
+    const APP_VERSION = '2.0.0';
+    const MAX_FILES = 30000;
+    
+    let commits = [];
+    let currentState = {};
+    let folderState = {};
+    let currentDisplayedFiles = null;
+    let folderInput = document.getElementById('folderInput');
+    
+    // Анимация
+    let animInterval = null;
+    let animFrames = ['', '.', '..', '...', '....', '.....', '....', '...', '..', '.'];
+    
+    function startAnimation(msg) {
+        if (animInterval) clearInterval(animInterval);
+        document.getElementById('statusMsg').innerHTML = msg;
+        document.getElementById('statusIcon').innerHTML = '⏳';
+        let idx = 0;
+        animInterval = setInterval(() => {
+            document.getElementById('statusAnim').innerHTML = animFrames[idx % animFrames.length];
+            idx++;
+        }, 300);
+    }
+    
+    function stopAnimation(msg, success = true) {
+        if (animInterval) { clearInterval(animInterval); animInterval = null; }
+        document.getElementById('statusAnim').innerHTML = '';
+        document.getElementById('statusMsg').innerHTML = msg;
+        document.getElementById('statusIcon').innerHTML = success ? '✅' : '❌';
+        setTimeout(() => {
+            if (document.getElementById('statusIcon').innerHTML !== '⏳')
+                document.getElementById('statusIcon').innerHTML = '🟢';
+        }, 3000);
+    }
+    
+    // Загрузка/сохранение
+    function loadData() {
+        try {
+            commits = JSON.parse(localStorage.getItem('nearlyGit_commits') || '[]');
+            currentState = JSON.parse(localStorage.getItem('nearlyGit_currentState') || '{}');
+            folderState = JSON.parse(localStorage.getItem('nearlyGit_folderState') || '{}');
+            updateStats();
+            updateHistory();
+        } catch(e) { console.error(e); }
+    }
+    
+    function saveData() {
+        localStorage.setItem('nearlyGit_commits', JSON.stringify(commits));
+        localStorage.setItem('nearlyGit_currentState', JSON.stringify(currentState));
+        localStorage.setItem('nearlyGit_folderState', JSON.stringify(folderState));
+        updateStats();
+    }
+    
+    function updateStats() {
+        document.getElementById('commitStats').textContent = `${commits.length} коммитов`;
+    }
+    
+    // Сканирование
+    async function readFile(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = e => resolve(e.target.result);
+            reader.onerror = reject;
+            reader.readAsArrayBuffer(file);
+        });
+    }
+    
+    async function hashBuffer(buf) {
+        const hash = await crypto.subtle.digest('SHA-1', buf);
+        return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2,'0')).join('');
+    }
+    
+    async function scanFiles() {
+        if (!folderInput.files.length) { alert('Выберите папку'); return; }
+        
+        startAnimation('Сканирование...');
+        const files = Array.from(folderInput.files);
+        const fileMap = {};
+        let processed = 0;
+        
+        for (const file of files.slice(0, MAX_FILES)) {
+            if (file.name === 'nearly_git_fixed.html') continue;
+            try {
+                const buf = await readFile(file);
+                const hash = await hashBuffer(buf);
+                let relPath = file.webkitRelativePath ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name;
+                fileMap[relPath] = {
+                    name: file.name, path: relPath, size: buf.byteLength, hash: hash,
+                    type: 'text', fileObject: file
+                };
+                processed++;
+                if (processed % 100 === 0) await new Promise(r => setTimeout(r, 10));
+            } catch(e) { console.warn(file.name, e); }
+        }
+        
+        currentDisplayedFiles = fileMap;
+        const oldFiles = currentState.files || {};
+        const status = { modified: [], new: [], deleted: [] };
+        
+        for (let p of Object.keys(oldFiles)) if (!fileMap[p]) status.deleted.push(p);
+        for (let [p, f] of Object.entries(fileMap)) {
+            if (!oldFiles[p]) status.new.push(p);
+            else if (f.hash !== oldFiles[p].hash) status.modified.push(p);
+        }
+        
+        updateStatusDisplay(status, fileMap);
+        stopAnimation('Готов', true);
+    }
+    
+    function updateStatusDisplay(status, files) {
+        document.getElementById('modifiedCount').textContent = status.modified.length;
+        document.getElementById('newCount').textContent = status.new.length;
+        document.getElementById('deletedCount').textContent = status.deleted.length;
+        
+        updateFileList('modifiedFiles', status.modified, 'file-modified');
+        updateFileList('newFiles', status.new, 'file-new');
+        updateFileList('deletedFiles', status.deleted, 'file-deleted');
+        
+        document.getElementById('modifiedFiles').classList.toggle('hidden', status.modified.length===0);
+        document.getElementById('newFiles').classList.toggle('hidden', status.new.length===0);
+        document.getElementById('deletedFiles').classList.toggle('hidden', status.deleted.length===0);
+        
+        updateFileTree(files, status);
+    }
+    
+    function updateFileList(containerId, files, className) {
+        const container = document.getElementById(containerId);
+        container.innerHTML = '<h3>' + (containerId==='modifiedFiles'?'📝 Измененные':(containerId==='newFiles'?'🆕 Новые':'🗑️ Удаленные')) + '</h3>';
+        files.forEach(f => {
+            const div = document.createElement('div');
+            div.className = `file-item ${className}`;
+            div.textContent = f;
+            div.onclick = () => viewFile(f);
+            container.appendChild(div);
+        });
+    }
+    
+    function updateFileTree(files, status) {
+        const tree = {};
+        for (let p of Object.keys(files)) {
+            const parts = p.split('/');
+            let cur = tree;
+            for (let i=0; i<parts.length; i++) {
+                if (i===parts.length-1) cur[parts[i]] = {type:'file', path:p};
+                else { if (!cur[parts[i]]) cur[parts[i]] = {type:'folder', children:{}}; cur = cur[parts[i]].children; }
+            }
+        }
+        
+        function render(tree, level=0, base='') {
+            let html = '';
+            const indent = '&nbsp;&nbsp;'.repeat(level);
+            for (let [name, item] of Object.entries(tree).sort(([a],[b])=>a.localeCompare(b))) {
+                const full = base ? `${base}/${name}` : name;
+                if (item.type === 'folder') {
+                    const fid = `f_${full.replace(/[^a-z0-9]/gi,'_')}`;
+                    const hidden = folderState[full] === false ? 'hidden' : '';
+                    html += `<div class="folder" onclick="toggleFolder('${full}')">${indent}📁 ${name}</div>`;
+                    html += `<div id="${fid}" class="folder-content ${hidden}">${render(item.children, level+1, full)}</div>`;
+                } else {
+                    let cls = 'file';
+                    if (status.modified.includes(full)) cls += ' file-modified';
+                    else if (status.new.includes(full)) cls += ' file-new';
+                    html += `<div class="${cls}" onclick="viewFile('${full}')">${indent}📄 ${name}</div>`;
+                }
+            }
+            return html;
+        }
+        
+        document.getElementById('fileTree').innerHTML = render(tree) || 'Нет файлов';
+    }
+    
+    window.toggleFolder = function(path) {
+        const fid = `f_${path.replace(/[^a-z0-9]/gi,'_')}`;
+        const div = document.getElementById(fid);
+        if (div) { div.classList.toggle('hidden'); folderState[path] = !div.classList.contains('hidden'); saveData(); }
+    };
+    
+    window.viewFile = async function(path) {
+        alert(`Просмотр файла: ${path}\n(Функция в разработке)`);
+    };
+    
+    window.switchTab = function(tabName) {
+        document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.getElementById(tabName).classList.add('active');
+        if (event && event.target) event.target.classList.add('active');
+    };
+    
+    async function createCommit() {
+        const msg = document.getElementById('commitMessage').value.trim();
+        if (!msg) { alert('Введите сообщение'); return; }
+        if (!currentDisplayedFiles) { alert('Сначала отсканируйте папку'); return; }
+        
+        startAnimation('Создание коммита...');
+        
+        const commit = {
+            id: Date.now().toString(36) + Math.random().toString(36).substr(2,5),
+            message: msg,
+            timestamp: new Date().toLocaleString('ru-RU'),
+            fileCount: Object.keys(currentDisplayedFiles).length
+        };
+        
+        commits.unshift(commit);
+        currentState = { version: APP_VERSION, files: currentDisplayedFiles, lastCommit: commit.id };
+        saveData();
+        updateHistory();
+        
+        stopAnimation('Коммит создан', true);
+        document.getElementById('commitMessage').value = '';
+        updateCharCounter();
+        document.getElementById('commitResult').innerHTML = `<div style="background:#d4edda;color:#155724;padding:10px;border-radius:5px;">✅ Коммит ${commit.id}</div>`;
+        setTimeout(() => document.getElementById('commitResult').innerHTML = '', 3000);
+    }
+    
+    function updateHistory() {
+        const container = document.getElementById('commitsList');
+        if (commits.length === 0) { container.innerHTML = '<p>Пока нет коммитов</p>'; return; }
+        container.innerHTML = '';
+        commits.forEach(c => {
+            const div = document.createElement('div');
+            div.className = 'commit';
+            div.innerHTML = `<strong>${c.id}</strong>: ${c.message}<div style="font-size:0.9em;color:#666;">📁 ${c.fileCount} файлов | ⏰ ${c.timestamp}</div>`;
+            container.appendChild(div);
+        });
+    }
+    
+    function clearHistory() {
+        if (confirm('Очистить всю историю?')) {
+            commits = [];
+            currentState = {};
+            saveData();
+            updateHistory();
+            alert('История очищена');
+        }
+    }
+    
+    function refreshAll() {
+        if (folderInput.files.length) scanFiles();
+        else alert('Сначала выберите папку');
+    }
+    
+    function exportData() {
+        const data = { version: APP_VERSION, exportDate: new Date().toISOString(), commits: commits, currentState: currentState };
+        const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `nearly_git_backup_${new Date().toISOString().slice(0,19)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        startAnimation('Экспорт выполнен', true);
+        setTimeout(() => stopAnimation('Готов', true), 1000);
+    }
+    
+    async function importData(file) {
+        if (!file) return;
+        startAnimation('Импорт...');
+        try {
+            const text = await file.text();
+            const data = JSON.parse(text);
+            if (data.commits) {
+                commits = data.commits;
+                currentState = data.currentState || {};
+                saveData();
+                updateHistory();
+                stopAnimation(`Импортировано ${commits.length} коммитов`, true);
+                alert(`✅ Импортировано ${commits.length} коммитов`);
+            } else throw new Error('Неверный формат');
+        } catch(e) { stopAnimation('Ошибка', false); alert(`Ошибка: ${e.message}`); }
+    }
+    
+    function updateCharCounter() {
+        const len = document.getElementById('commitMessage').value.length;
+        const max = 72;
+        const cnt = document.getElementById('charCounter');
+        const btn = document.querySelector('#commit button');
+        cnt.textContent = `${len}/${max}`;
+        if (len===0) { cnt.className = 'char-counter char-ok'; if(btn) btn.disabled=true; }
+        else if (len<=50) { cnt.className = 'char-counter char-ok'; if(btn) btn.disabled=false; }
+        else if (len<=72) { cnt.className = 'char-counter char-warning'; if(btn) btn.disabled=false; }
+        else { cnt.className = 'char-counter char-error'; if(btn) btn.disabled=true; }
+    }
+    
+    folderInput.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files);
+        if (files.length === 0) return;
+        const folder = files[0]?.webkitRelativePath?.split('/')[0] || 'Выбранная папка';
+        document.getElementById('currentFolder').textContent = `📁 ${folder} (${files.length} файлов)`;
+        await scanFiles();
+    });
+    
+    loadData();
+    updateCharCounter();
+</script>
+</body>
+</html>

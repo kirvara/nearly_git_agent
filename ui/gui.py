@@ -3,7 +3,7 @@
 Графический интерфейс NearlyGitAgent (Tkinter).
 
 Главное окно с вкладками:
-- Консоль — ввод команд
+- Консоль — ввод команд (вынесена в ui/console_ui/)
 - Тесты — запуск тестов
 - Git — git-операции
 - Файлы — работа с файлами
@@ -11,20 +11,13 @@
 
 Горячие клавиши (английская раскладка):
   Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+F, F3, Shift+F3, Escape
+  Ctrl+F5 — перезапуск программы (с восстановлением контекста)
 Индикатор раскладки показывает текущий язык ввода (ENG/РУС).
 
-Таймер архивации:
-- Раз в 60 секунд _archive_tick проверяет should_archive.
-- Back-off: если проверки подряд пусты, git дёргается реже (до 15 мин).
-- Логика back-off — в core.archive_schedule (тестируется отдельно).
-- Диалог с тремя кнопками: Сделать / Отложить N мин / Больше не спрашивать.
-- agent.busy (из core.agent) — не дёргать, пока идёт другая операция.
-
-Закрытие окна:
-- archive_on_close=False — закрываемся сразу.
-- archive_on_close_ask=True — диалог
-  [Архивировать] [Выход без архивации] [Отмена].
-- Иначе — архивируем молча.
+Таймер архивации (вынесен в ui/archive_tick.py).
+Закрытие окна (вынесено в ui/close_ui.py).
+Меню (вынесено в ui/menu.py).
+Рестарт (вынесен в ui/restart_ui.py).
 """
 
 import time
@@ -35,6 +28,7 @@ from tkinter import ttk, messagebox, filedialog
 from ui.layout import get_keyboard_layout, attach_layout_indicator
 from core import settings as app_settings
 from core import journal as app_journal
+from core.licensing import is_pro
 
 
 class NearlyGitAgentGUI:
@@ -43,7 +37,7 @@ class NearlyGitAgentGUI:
     def __init__(self, root, agent):
         """
         Инициализация GUI.
-        
+
         Параметры:
         - root: главное окно Tk
         - agent: экземпляр Agent
@@ -51,10 +45,13 @@ class NearlyGitAgentGUI:
         self.root = root
         self.agent = agent
 
+        # Проверка лицензии (Pro/Free)
+        self.is_pro = is_pro(self.agent.cwd)
+
         # Корень проекта — из agent.cwd (единый источник правды).
         self.project_root = Path(self.agent.cwd) if self.agent.cwd else Path.cwd()
 
-        # Состояние таймера архивации.
+        # Состояние таймера архивации (используется в ui/archive_tick.py).
         self._archive_snooze_until = 0.0
         self._archive_timer_id = None
         # Back-off: сколько подряд проверок не дали изменений.
@@ -62,7 +59,8 @@ class NearlyGitAgentGUI:
         # Сколько тиков прошло с момента последней реальной проверки.
         self._archive_ticks_since_check = 0
 
-        self.root.title('NearlyGitAgent v0.2')
+        version_status = "Pro" if self.is_pro else "Free"
+        self.root.title(f'NearGitAgent v0.2 [{version_status}]')
         self.root.geometry('1200x800')
         self.root.configure(bg='#ecf0f1')
 
@@ -92,6 +90,7 @@ class NearlyGitAgentGUI:
         self.root.bind('<F3>', lambda e: self.find_next())
         self.root.bind('<Shift-F3>', lambda e: self.find_prev())
         self.root.bind('<Escape>', lambda e: self.hide_find_panel())
+        self.root.bind('<Control-F5>', lambda e: self._on_restart())
 
         self.root.protocol('WM_DELETE_WINDOW', self.on_closing)
 
@@ -137,198 +136,33 @@ class NearlyGitAgentGUI:
         msg = app_journal.format_pending_message(pending)
         self.notify(msg, kind='warning')
 
-    # ==================== Таймер архивации ====================
+    # ==================== Таймер архивации (делегаты в ui/archive_tick.py) ====================
 
     def _schedule_archive_tick(self):
-        """Запланировать следующий тик таймера архивации (60 сек)."""
-        self._archive_timer_id = self.root.after(60_000, self._archive_tick)
+        from ui.archive_tick import schedule_archive_tick
+        return schedule_archive_tick(self)
 
     def _archive_tick(self):
-        """Тик таймера: проверить, не пора ли предложить архивацию."""
-        from datetime import datetime
-        from core.files import get_changed_files
-        from core.archive import should_archive
-        from core.archive_schedule import should_skip_tick, next_empty_ticks
-
-        try:
-            if not self.settings_data.get('archive_enabled', False):
-                self._schedule_archive_tick()
-                return
-
-            if time.time() < self._archive_snooze_until:
-                self._schedule_archive_tick()
-                return
-
-            if self.agent.busy:
-                self._schedule_archive_tick()
-                return
-
-            # Back-off: если недавние проверки были пустыми,
-            # пропускаем этот тик, чтобы не дёргать git зря.
-            if should_skip_tick(
-                    self._archive_empty_ticks,
-                    self._archive_ticks_since_check):
-                self._archive_ticks_since_check += 1
-                self._schedule_archive_tick()
-                return
-
-            self._archive_ticks_since_check = 0
-
-            files = get_changed_files(self.agent.cwd)
-            self._archive_empty_ticks = next_empty_ticks(
-                self._archive_empty_ticks, not files
-            )
-
-            reason = should_archive(files, self.settings_data,
-                                    now=datetime.now())
-            if reason is None:
-                self._schedule_archive_tick()
-                return
-
-            last_ts = self.settings_data.get('last_archive_time', 0) or 0
-            if last_ts > 0:
-                minutes_since = int((time.time() - last_ts) / 60)
-            else:
-                minutes_since = 0
-
-            answer = self._show_archive_timer_dialog(minutes_since)
-
-            if answer == 'do':
-                from ui.git_tab import _do_archive
-                _do_archive(self)
-            elif answer == 'snooze':
-                snooze_min = int(self.settings_data.get('archive_snooze_minutes', 15))
-                self._archive_snooze_until = time.time() + snooze_min * 60
-            elif answer == 'never':
-                self.settings_data['archive_enabled'] = False
-                try:
-                    app_settings.save_settings(self.settings_data)
-                except Exception:
-                    pass
-
-        except Exception as e:
-            try:
-                self.notify(f'Ошибка таймера архивации: {e}', kind='error')
-            except Exception:
-                pass
-
-        self._schedule_archive_tick()
+        from ui.archive_tick import archive_tick
+        return archive_tick(self)
 
     def _show_archive_timer_dialog(self, minutes_since):
-        """Диалог таймера: Сделать / Отложить N мин / Больше не спрашивать."""
-        dialog = tk.Toplevel(self.root)
-        dialog.title('Архивация')
-        dialog.geometry('460x200')
-        dialog.resizable(False, False)
-        dialog.transient(self.root)
-        dialog.grab_set()
-        dialog.configure(bg='#ecf0f1')
+        from ui.archive_tick import show_archive_timer_dialog
+        return show_archive_timer_dialog(self, minutes_since)
 
-        result = {'answer': 'snooze'}
-
-        if minutes_since > 0:
-            question = f'Работа не архивировалась {minutes_since} мин.'
-        else:
-            question = 'Работа ещё не архивировалась.'
-
-        tk.Label(
-            dialog,
-            text=question,
-            font=('Segoe UI', 11),
-            bg='#ecf0f1',
-            fg='#2c3e50',
-        ).pack(pady=(20, 5))
-
-        tk.Label(
-            dialog,
-            text='Создать архив изменений?',
-            font=('Segoe UI', 11, 'bold'),
-            bg='#ecf0f1',
-            fg='#2c3e50',
-        ).pack(pady=(0, 20))
-
-        btn_frame = tk.Frame(dialog, bg='#ecf0f1')
-        btn_frame.pack(pady=10)
-
-        def close(answer):
-            result['answer'] = answer
-            dialog.destroy()
-
-        tk.Button(
-            btn_frame,
-            text='Сделать',
-            command=lambda: close('do'),
-            bg='#27ae60',
-            fg='white',
-            font=('Segoe UI', 10, 'bold'),
-            padx=20, pady=5,
-            bd=0,
-            cursor='hand2',
-            activebackground='#229954',
-            activeforeground='white',
-        ).pack(side=tk.LEFT, padx=5)
-
-        tk.Button(
-            btn_frame,
-            text=f'Отложить {self.settings_data.get("archive_snooze_minutes", 15)} мин',
-            command=lambda: close('snooze'),
-            bg='#3498db',
-            fg='white',
-            font=('Segoe UI', 10),
-            padx=20, pady=5,
-            bd=0,
-            cursor='hand2',
-            activebackground='#2980b9',
-            activeforeground='white',
-        ).pack(side=tk.LEFT, padx=5)
-
-        tk.Button(
-            btn_frame,
-            text='Больше не спрашивать',
-            command=lambda: close('never'),
-            bg='#95a5a6',
-            fg='white',
-            font=('Segoe UI', 10),
-            padx=20, pady=5,
-            bd=0,
-            cursor='hand2',
-            activebackground='#7f8c8d',
-            activeforeground='white',
-        ).pack(side=tk.LEFT, padx=5)
-
-        dialog.protocol('WM_DELETE_WINDOW', lambda: close('snooze'))
-        dialog.bind('<Return>', lambda e: close('do'))
-        dialog.bind('<Escape>', lambda e: close('snooze'))
-
-        dialog.wait_window()
-        return result['answer']
-
-    # ==================== Меню ====================
+    # ==================== Меню (делегаты в ui/menu.py) ====================
 
     def create_menu(self):
-        """Создать главное меню."""
-        menubar = tk.Menu(self.root)
-        self.root.config(menu=menubar)
+        from ui.menu import create_menu
+        return create_menu(self)
 
-        file_menu = tk.Menu(menubar, tearoff=0)
-        menubar.add_cascade(label='Файл', menu=file_menu)
-        file_menu.add_command(label='Выход', command=self.on_closing)
+    def _run_archive_from_menu(self):
+        from ui.menu import run_archive_from_menu
+        return run_archive_from_menu(self)
 
-        edit_menu = tk.Menu(menubar, tearoff=0)
-        menubar.add_cascade(label='Правка', menu=edit_menu)
-        edit_menu.add_command(label='Вырезать', command=self.edit_cut, accelerator='Ctrl+X')
-        edit_menu.add_command(label='Копировать', command=self.edit_copy, accelerator='Ctrl+C')
-        edit_menu.add_command(label='Вставить', command=self.edit_paste, accelerator='Ctrl+V')
-        edit_menu.add_separator()
-        edit_menu.add_command(label='Выделить всё', command=self.edit_select_all, accelerator='Ctrl+A')
-        edit_menu.add_separator()
-        edit_menu.add_command(label='Найти в выводе', command=self.show_find_panel, accelerator='Ctrl+F')
-        edit_menu.add_command(label='Найти далее', command=self.find_next, accelerator='F3')
-        edit_menu.add_command(label='Найти ранее', command=self.find_prev, accelerator='Shift+F3')
-
-        help_menu = tk.Menu(menubar, tearoff=0)
-        menubar.add_cascade(label='Помощь', menu=help_menu)
-        help_menu.add_command(label='О программе', command=self.show_about)
+    def _run_full_archive_from_menu(self):
+        from ui.menu import run_full_archive_from_menu
+        return run_full_archive_from_menu(self)
 
     def create_notebook(self):
         """Создать вкладки."""
@@ -337,7 +171,8 @@ class NearlyGitAgentGUI:
 
         self.tab_console = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_console, text='Консоль')
-        self.build_console_tab()
+        from ui.console_ui.tab import build_console_tab
+        build_console_tab(self)
 
         self.tab_tests = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_tests, text='Тесты')
@@ -354,414 +189,161 @@ class NearlyGitAgentGUI:
         from ui.files_tab import build_files_tab
         build_files_tab(self)
 
+        self.tab_editor = tk.Frame(self.notebook, bg='#ecf0f1')
+        self.notebook.add(self.tab_editor, text='Редактор')
+        from ui.editor_tab import build_editor_tab
+        build_editor_tab(self)
+
         self.tab_settings = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_settings, text='Настройки')
         from ui.settings_tab import build_settings_tab
         build_settings_tab(self)
 
-    def build_console_tab(self):
-        """Построить вкладку 'Консоль'."""
-        input_frame = tk.Frame(self.tab_console, bg='#34495e', height=50)
-        input_frame.pack(fill=tk.X)
-        input_frame.pack_propagate(False)
-
-        attach_layout_indicator(input_frame, self)
-
-        tk.Label(
-            input_frame,
-            text='>',
-            font=('Consolas', 12, 'bold'),
-            bg='#34495e',
-            fg='#2ecc71'
-        ).pack(side=tk.LEFT, padx=(0, 5))
-
-        self.console_input = tk.Entry(
-            input_frame,
-            font=('Consolas', 11),
-            bg='#ecf0f1',
-            fg='#2c3e50'
-        )
-        self.console_input.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5, pady=10)
-
-        self.console_input.bind('<Return>', lambda e: self.execute_console_command())
-        self.console_input.bind('<Button-3>', self.show_input_menu)
-        self.console_input.bind('<Control-v>', lambda e: self.paste_to_input())
-        self.console_input.bind('<Control-c>', lambda e: self.copy_from_input())
-        self.console_input.bind('<Control-x>', lambda e: self.cut_from_input())
-        self.console_input.bind('<Control-a>', lambda e: self.select_all_input())
-
-        tk.Button(
-            input_frame,
-            text='Выполнить',
-            command=self.execute_console_command,
-            bg='#27ae60',
-            fg='white',
-            font=('Segoe UI', 10, 'bold'),
-            padx=15,
-            bd=0,
-            activebackground='#229954',
-            activeforeground='white'
-        ).pack(side=tk.RIGHT, padx=10)
-
-        output_container = tk.Frame(self.tab_console, bg='#2c3e50')
-        output_container.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
-
-        self.find_frame = tk.Frame(output_container, bg='#34495e', height=40)
-        self.find_frame.pack_propagate(False)
-
-        tk.Label(
-            self.find_frame,
-            text='Поиск:',
-            font=('Segoe UI', 10),
-            bg='#34495e',
-            fg='white'
-        ).pack(side=tk.LEFT, padx=(10, 5))
-
-        self.find_entry = tk.Entry(
-            self.find_frame,
-            font=('Consolas', 10),
-            bg='#ecf0f1',
-            fg='#2c3e50',
-            width=30
-        )
-        self.find_entry.pack(side=tk.LEFT, padx=5, pady=5)
-        self.find_entry.bind('<Return>', lambda e: self.find_next())
-
-        tk.Button(
-            self.find_frame,
-            text='Далее',
-            command=self.find_next,
-            bg='#3498db',
-            fg='white',
-            font=('Segoe UI', 9),
-            bd=0,
-            padx=10
-        ).pack(side=tk.LEFT, padx=3)
-
-        tk.Button(
-            self.find_frame,
-            text='Ранее',
-            command=self.find_prev,
-            bg='#3498db',
-            fg='white',
-            font=('Segoe UI', 9),
-            bd=0,
-            padx=10
-        ).pack(side=tk.LEFT, padx=3)
-
-        tk.Button(
-            self.find_frame,
-            text='Закрыть',
-            command=self.hide_find_panel,
-            bg='#95a5a6',
-            fg='white',
-            font=('Segoe UI', 9),
-            bd=0,
-            padx=10
-        ).pack(side=tk.LEFT, padx=3)
-
-        main_frame = tk.Frame(output_container, bg='#2c3e50')
-        main_frame.pack(fill=tk.BOTH, expand=True)
-
-        self.console_output = tk.Text(
-            main_frame,
-            font=('Consolas', 10),
-            wrap=tk.WORD,
-            bg='#2c3e50',
-            fg='#ecf0f1',
-            insertbackground='white',
-            padx=8,
-            pady=8,
-            bd=0,
-            highlightthickness=0
-        )
-        self.console_output.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-
-        self.console_output.bind('<Button-3>', self.show_output_menu)
-        self.console_output.bind('<Control-c>', lambda e: self.copy_from_output())
-        self.console_output.bind('<Control-a>', lambda e: self.select_all_output())
-
-        scroll_frame = tk.Frame(main_frame, bg='#34495e', width=32)
-        scroll_frame.pack(side=tk.RIGHT, fill=tk.Y)
-        scroll_frame.pack_propagate(False)
-
-        tk.Button(
-            scroll_frame,
-            text='⬆',
-            command=self.scroll_to_top,
-            bg='#34495e',
-            fg='white',
-            font=('Segoe UI', 14, 'bold'),
-            bd=0,
-            relief=tk.FLAT,
-            activebackground='#2c3e50',
-            activeforeground='white',
-            cursor='hand2'
-        ).pack(side=tk.TOP, fill=tk.X)
-
-        scrollbar = ttk.Scrollbar(
-            scroll_frame,
-            orient=tk.VERTICAL,
-            command=self.console_output.yview
-        )
-        scrollbar.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
-        self.console_output.config(yscrollcommand=scrollbar.set)
-
-        tk.Button(
-            scroll_frame,
-            text='⬇',
-            command=self.scroll_to_bottom,
-            bg='#34495e',
-            fg='white',
-            font=('Segoe UI', 14, 'bold'),
-            bd=0,
-            relief=tk.FLAT,
-            activebackground='#2c3e50',
-            activeforeground='white',
-            cursor='hand2'
-        ).pack(side=tk.BOTTOM, fill=tk.X)
-
-        self.console_output.insert(tk.END, 'NearlyGitAgent GUI v0.2\n')
-        self.console_output.insert(tk.END, '=' * 50 + '\n')
-        self.console_output.insert(tk.END, 'Введите команду (например: помощь)\n')
-        self.console_output.insert(tk.END, 'Ctrl+F — поиск, F3 — далее, Shift+F3 — ранее\n')
-        self.console_output.insert(tk.END, 'Индикатор раскладки слева (ENG — зелёный, РУС — красный)\n')
-        self.console_output.insert(tk.END, 'Горячие клавиши работают в английской раскладке\n\n')
-        self.console_output.config(state=tk.DISABLED)
-
-        self.console_output.tag_config('find_all', background='#f39c12', foreground='#2c3e50')
-        self.console_output.tag_config('find_current', background='#e74c3c', foreground='white')
+        # При смене вкладки сбрасываем статус-бар в «Готов»,
+        # чтобы надпись редактора («Редактирование: …») не залипала
+        # на других вкладках.
+        self.notebook.bind('<<NotebookTabChanged>>', self._on_tab_changed)
 
     def update_layout_indicator(self):
         """Обновить индикатор раскладки клавиатуры."""
         pass
+    def _on_tab_changed(self, event=None):
+        """Сбросить статус-бар при уходе с вкладки «Редактор».
+
+        При входе на «Редактор» не трогаем — редактор сам выставляет
+        «Редактирование: …» при открытии файла. Сбрасываем только
+        когда активная вкладка — не «Редактор», чтобы надпись
+        не залипала на других вкладках.
+        """
+        try:
+            current = self.notebook.select()
+            if current and current == str(self.tab_editor):
+                return
+            self.status_bar.config(text='Готов')
+        except tk.TclError:
+            pass
+
+    # ==================== Консоль (делегаты в ui/console_ui/) ====================
 
     def scroll_to_top(self):
-        """Прокрутить в начало вывода."""
-        self.console_output.see('1.0')
-        self.console_output.yview_moveto(0)
+        from ui.console_ui.scroll import scroll_to_top
+        return scroll_to_top(self)
 
     def scroll_to_bottom(self):
-        """Прокрутить в конец вывода."""
-        self.console_output.see(tk.END)
-        self.console_output.yview_moveto(1.0)
+        from ui.console_ui.scroll import scroll_to_bottom
+        return scroll_to_bottom(self)
 
     def show_find_panel(self):
-        """Показать панель поиска."""
-        if not self.find_visible:
-            self.find_frame.pack(fill=tk.X, before=self.console_output.master)
-            self.find_visible = True
-        self.find_entry.focus_set()
-        self.find_entry.select_range(0, tk.END)
-        return 'break'
+        from ui.console_ui.find import show_find_panel
+        return show_find_panel(self)
 
     def hide_find_panel(self):
-        """Скрыть панель поиска."""
-        if self.find_visible:
-            self.find_frame.pack_forget()
-            self.find_visible = False
-        self.console_output.tag_remove('find_all', '1.0', tk.END)
-        self.console_output.tag_remove('find_current', '1.0', tk.END)
-        return 'break'
-
-    def highlight_all(self, query):
-        """Подсветить все вхождения запроса."""
-        self.console_output.tag_remove('find_all', '1.0', tk.END)
-        self.console_output.tag_remove('find_current', '1.0', tk.END)
-        if not query:
-            return 0
-        count = 0
-        start = '1.0'
-        while True:
-            pos = self.console_output.search(query, start, stopindex=tk.END, nocase=True)
-            if not pos:
-                break
-            end = f'{pos}+{len(query)}c'
-            self.console_output.tag_add('find_all', pos, end)
-            start = end
-            count += 1
-        return count
+        from ui.console_ui.find import hide_find_panel
+        return hide_find_panel(self)
 
     def find_next(self):
-        """Найти следующее вхождение."""
-        query = self.find_entry.get().strip()
-        if not query:
-            return 'break'
-        self.find_query = query
-        count = self.highlight_all(query)
-        pos = self.console_output.search(query, tk.INSERT, stopindex=tk.END, nocase=True)
-        if not pos:
-            pos = self.console_output.search(query, '1.0', stopindex=tk.END, nocase=True)
-        if pos:
-            end = f'{pos}+{len(query)}c'
-            self.console_output.tag_remove('find_current', '1.0', tk.END)
-            self.console_output.tag_add('find_current', pos, end)
-            self.console_output.mark_set(tk.INSERT, end)
-            self.console_output.see(pos)
-            self.status_bar.config(text=f'Найдено: {count} вхождений "{query}"')
-        else:
-            self.status_bar.config(text=f'Не найдено: "{query}"')
-        return 'break'
+        from ui.console_ui.find import find_next
+        return find_next(self)
 
     def find_prev(self):
-        """Найти предыдущее вхождение."""
-        query = self.find_entry.get().strip()
-        if not query:
-            return 'break'
-        self.find_query = query
-        count = self.highlight_all(query)
-        pos = self.console_output.search(query, tk.INSERT, stopindex='1.0', backwards=True, nocase=True)
-        if not pos:
-            pos = self.console_output.search(query, tk.END, stopindex='1.0', backwards=True, nocase=True)
-        if pos:
-            end = f'{pos}+{len(query)}c'
-            self.console_output.tag_remove('find_current', '1.0', tk.END)
-            self.console_output.tag_add('find_current', pos, end)
-            self.console_output.mark_set(tk.INSERT, pos)
-            self.console_output.see(pos)
-            self.status_bar.config(text=f'Найдено: {count} вхождений "{query}"')
-        else:
-            self.status_bar.config(text=f'Не найдено: "{query}"')
-        return 'break'
+        from ui.console_ui.find import find_prev
+        return find_prev(self)
 
     def show_input_menu(self, event):
-        """Показать контекстное меню (правый клик) для поля ввода."""
-        menu = tk.Menu(self.root, tearoff=0)
-        menu.add_command(label='Вырезать', command=self.cut_from_input)
-        menu.add_command(label='Копировать', command=self.copy_from_input)
-        menu.add_command(label='Вставить', command=self.paste_to_input)
-        menu.add_separator()
-        menu.add_command(label='Выделить всё', command=self.select_all_input)
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        from ui.console_ui.clipboard import show_input_menu
+        return show_input_menu(self, event)
 
     def show_output_menu(self, event):
-        """Показать контекстное меню (правый клик) для области вывода."""
-        menu = tk.Menu(self.root, tearoff=0)
-        menu.add_command(label='Копировать', command=self.copy_from_output)
-        menu.add_command(label='Выделить всё', command=self.select_all_output)
-        menu.add_separator()
-        menu.add_command(label='Найти в выводе', command=self.show_find_panel)
-        menu.add_separator()
-        menu.add_command(label='В начало', command=self.scroll_to_top)
-        menu.add_command(label='В конец', command=self.scroll_to_bottom)
-        menu.add_separator()
-        menu.add_command(label='Очистить вывод', command=self.clear_output)
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        from ui.console_ui.clipboard import show_output_menu
+        return show_output_menu(self, event)
 
     def paste_to_input(self):
-        """Вставить из буфера обмена в поле ввода."""
-        try:
-            text = self.root.clipboard_get()
-            self.console_input.insert(tk.INSERT, text)
-        except tk.TclError:
-            pass
-        return 'break'
+        from ui.console_ui.clipboard import paste_to_input
+        return paste_to_input(self)
 
     def copy_from_input(self):
-        """Копировать выделенное из поля ввода."""
-        try:
-            if self.console_input.selection_present():
-                text = self.console_input.selection_get()
-                self.root.clipboard_clear()
-                self.root.clipboard_append(text)
-        except tk.TclError:
-            pass
-        return 'break'
+        from ui.console_ui.clipboard import copy_from_input
+        return copy_from_input(self)
 
     def cut_from_input(self):
-        """Вырезать выделенное из поля ввода."""
-        try:
-            if self.console_input.selection_present():
-                text = self.console_input.selection_get()
-                self.root.clipboard_clear()
-                self.root.clipboard_append(text)
-                self.console_input.delete(tk.SEL_FIRST, tk.SEL_LAST)
-        except tk.TclError:
-            pass
-        return 'break'
+        from ui.console_ui.clipboard import cut_from_input
+        return cut_from_input(self)
 
     def select_all_input(self):
-        """Выделить всё в поле ввода."""
-        self.console_input.select_range(0, tk.END)
-        self.console_input.icursor(tk.END)
-        return 'break'
+        from ui.console_ui.clipboard import select_all_input
+        return select_all_input(self)
 
     def copy_from_output(self):
-        """Копировать выделенное из области вывода."""
-        try:
-            if self.console_output.tag_ranges(tk.SEL):
-                text = self.console_output.get(tk.SEL_FIRST, tk.SEL_LAST)
-                self.root.clipboard_clear()
-                self.root.clipboard_append(text)
-        except tk.TclError:
-            pass
-        return 'break'
+        from ui.console_ui.clipboard import copy_from_output
+        return copy_from_output(self)
 
     def select_all_output(self):
-        """Выделить всё в области вывода."""
-        self.console_output.tag_add(tk.SEL, '1.0', tk.END)
-        self.console_output.mark_set(tk.INSERT, '1.0')
-        self.console_output.see(tk.INSERT)
-        return 'break'
+        from ui.console_ui.clipboard import select_all_output
+        return select_all_output(self)
 
     def clear_output(self):
-        """Очистить область вывода."""
-        self.console_output.config(state=tk.NORMAL)
-        self.console_output.delete('1.0', tk.END)
-        self.console_output.config(state=tk.DISABLED)
-
-    def edit_cut(self):
-        focused = self.root.focus_get()
-        if focused == self.console_input:
-            self.cut_from_input()
-
-    def edit_copy(self):
-        focused = self.root.focus_get()
-        if focused == self.console_input:
-            self.copy_from_input()
-        elif focused == self.console_output:
-            self.copy_from_output()
-
-    def edit_paste(self):
-        focused = self.root.focus_get()
-        if focused == self.console_input:
-            self.paste_to_input()
-
-    def edit_select_all(self):
-        focused = self.root.focus_get()
-        if focused == self.console_input:
-            self.select_all_input()
-        elif focused == self.console_output:
-            self.select_all_output()
+        from ui.console_ui.clipboard import clear_output
+        return clear_output(self)
 
     def execute_console_command(self):
-        """Выполнить команду в консоли."""
-        command = self.console_input.get().strip()
-        if not command:
+        from ui.console_ui.execute import execute_console_command
+        return execute_console_command(self)
+
+    # ==================== Правка ====================
+
+    def _edit_action(self, action):
+        """Применить действие к активному виджету (поле ввода, вывод или редактор)."""
+        import tkinter as tk
+        from ui.text_helpers import _copy_selection, _paste, _select_all
+
+        focused = self.root.focus_get()
+        if not focused:
             return
 
-        self.console_input.delete(0, tk.END)
-
-        self.console_output.config(state=tk.NORMAL)
-        self.console_output.insert(tk.END, f'> {command}\n')
-
         try:
-            result = self.agent.execute(command)
-            self.console_output.insert(tk.END, f'{result}\n\n')
+            # Если это поле ввода (Entry) — используем его нативные методы
+            if isinstance(focused, tk.Entry):
+                if action == 'copy':
+                    self.copy_from_input()
+                elif action == 'paste':
+                    self.paste_to_input()
+                elif action == 'cut':
+                    self.cut_from_input()
+                elif action == 'select_all':
+                    self.select_all_input()
+                return
+
+            # Для всех остальных (tk.Text — консоль, git, тесты, редактор)
+            # используем универсальные функции из text_helpers
+            if isinstance(focused, tk.Text):
+                if action == 'copy':
+                    _copy_selection(focused, self.root)
+                elif action == 'paste':
+                    _paste(focused, self.root)
+                elif action == 'select_all':
+                    _select_all(focused)
+                elif action == 'cut':
+                    try:
+                        text = focused.get(tk.SEL_FIRST, tk.SEL_LAST)
+                        self.root.clipboard_clear()
+                        self.root.clipboard_append(text)
+                        focused.delete(tk.SEL_FIRST, tk.SEL_LAST)
+                    except tk.TclError:
+                        pass
         except Exception as e:
-            self.console_output.insert(tk.END, f'ОШИБКА: {e}\n\n')
+            print(f'Edit action error: {e}')
 
-        self.console_output.see(tk.END)
-        self.console_output.config(state=tk.DISABLED)
+    def edit_cut(self):
+        self._edit_action('cut')
 
-        if not self.agent.running:
-            self.on_closing()
+    def edit_copy(self):
+        self._edit_action('copy')
+
+    def edit_paste(self):
+        self._edit_action('paste')
+
+    def edit_select_all(self):
+        self._edit_action('select_all')
 
     def show_about(self):
         """О программе."""
@@ -775,178 +357,57 @@ class NearlyGitAgentGUI:
             '  ● красный — РУС\n\n'
             'Горячие клавиши (англ. раскладка):\n'
             '  Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A\n'
-            '  Ctrl+F — поиск в выводе\n'
+            '  Ctrl+F — поиск\n'
             '  F3 — далее, Shift+F3 — ранее\n'
-            '  Escape — закрыть поиск'
+            '  Ctrl+F5 — перезапуск программы\n'
+            '  Escape — закрыть поиск\n\n'
+            '------------------------------\n'
+            'По вопросам Pro-версии и поддержки:\n'
+            'ВКонтакте: https://vk.ru/id171455168\n'
+            'Email: wkirvara@gmail.com'
         )
 
-    # ==================== Закрытие ====================
+    # ==================== Перезапуск (делегаты в ui/restart_ui.py) ====================
+
+    def _on_restart(self):
+        from ui.restart_ui import on_restart
+        return on_restart(self)
+
+    def _collect_restart_state(self):
+        from ui.restart_ui import collect_restart_state
+        return collect_restart_state(self)
+
+    def _apply_restart_state(self, state):
+        from ui.restart_ui import apply_restart_state
+        return apply_restart_state(self, state)
+
+    # ==================== Закрытие (делегаты в ui/close_ui.py) ====================
 
     def on_closing(self):
-        """Закрытие окна.
-
-        Логика:
-        1. Отменить таймер архивации.
-        2. Если archive_on_close=False — закрываемся сразу.
-        3. Если archive_on_close_ask=True — диалог
-           [Архивировать] [Выход без архивации] [Отмена].
-        4. Иначе — архивируем молча.
-        5. «Архивировать» — синхронный do_archive_once, потом закрытие.
-        """
-        if self._archive_timer_id is not None:
-            try:
-                self.root.after_cancel(self._archive_timer_id)
-            except Exception:
-                pass
-            self._archive_timer_id = None
-
-        if not self.settings_data.get('archive_on_close', True):
-            self.root.destroy()
-            return
-
-        ask = self.settings_data.get('archive_on_close_ask', True)
-
-        if ask:
-            answer = self._show_close_archive_dialog()
-            if answer == 'cancel':
-                self._schedule_archive_tick()
-                return
-            if answer == 'exit_no_archive':
-                self.root.destroy()
-                return
-
-        self._archive_on_close_now()
-
-        self.root.destroy()
+        from ui.close_ui import on_closing
+        return on_closing(self)
 
     def _archive_on_close_now(self):
-        """Синхронная архивация при закрытии."""
-        from tkinter import messagebox
-        from core.archive import ArchiveReason
-        from core.archive_flow import do_archive_once
+        from ui.close_ui import archive_on_close_now
+        return archive_on_close_now(self)
 
-        project_root = self.agent.cwd or ''
-        settings_snapshot = dict(self.settings_data)
+    def _show_close_syntax_dialog(self, issues):
+        from ui.close_ui import show_close_syntax_dialog
+        return show_close_syntax_dialog(self, issues)
 
-        try:
-            result = do_archive_once(
-                project_root,
-                settings_snapshot,
-                ArchiveReason.CLOSE,
-            )
-        except Exception as e:
-            try:
-                messagebox.showerror(
-                    'Ошибка архивации при закрытии',
-                    f'Не удалось создать архив: {e}',
-                )
-            except Exception:
-                pass
-            return
-
-        if result.stage == 'empty':
-            return
-
-        if result.stage == 'pc':
-            try:
-                messagebox.showerror(
-                    'Архив не создан',
-                    result.pc_message or 'Не удалось создать архив.',
-                )
-            except Exception:
-                pass
-        elif result.stage == 'cloud':
-            try:
-                messagebox.showwarning(
-                    'Облако недоступно',
-                    'Архив создан на диске, но не скопирован в облако.\n'
-                    + (result.cloud_message or ''),
-                )
-            except Exception:
-                pass
+    def _show_close_error_dialog(self, title, message):
+        from ui.close_ui import show_close_error_dialog
+        return show_close_error_dialog(self, title, message)
 
     def _show_close_archive_dialog(self):
-        """Диалог при закрытии: Архивировать / Выход без архивации / Отмена.
-
-        Возвращает: 'archive' | 'exit_no_archive' | 'cancel'.
-        """
-        dialog = tk.Toplevel(self.root)
-        dialog.title('Закрытие')
-        dialog.geometry('480x200')
-        dialog.resizable(False, False)
-        dialog.transient(self.root)
-        dialog.grab_set()
-        dialog.configure(bg='#ecf0f1')
-
-        result = {'answer': 'cancel'}
-
-        tk.Label(
-            dialog,
-            text='Создать архив изменений перед выходом?',
-            font=('Segoe UI', 11, 'bold'),
-            bg='#ecf0f1',
-            fg='#2c3e50',
-        ).pack(pady=(25, 20))
-
-        btn_frame = tk.Frame(dialog, bg='#ecf0f1')
-        btn_frame.pack(pady=10)
-
-        def close(answer):
-            result['answer'] = answer
-            dialog.destroy()
-
-        tk.Button(
-            btn_frame,
-            text='Архивировать',
-            command=lambda: close('archive'),
-            bg='#27ae60',
-            fg='white',
-            font=('Segoe UI', 10, 'bold'),
-            padx=20, pady=5,
-            bd=0,
-            cursor='hand2',
-            activebackground='#229954',
-            activeforeground='white',
-        ).pack(side=tk.LEFT, padx=5)
-
-        tk.Button(
-            btn_frame,
-            text='Выход без архивации',
-            command=lambda: close('exit_no_archive'),
-            bg='#95a5a6',
-            fg='white',
-            font=('Segoe UI', 10),
-            padx=20, pady=5,
-            bd=0,
-            cursor='hand2',
-            activebackground='#7f8c8d',
-            activeforeground='white',
-        ).pack(side=tk.LEFT, padx=5)
-
-        tk.Button(
-            btn_frame,
-            text='Отмена',
-            command=lambda: close('cancel'),
-            bg='#3498db',
-            fg='white',
-            font=('Segoe UI', 10),
-            padx=20, pady=5,
-            bd=0,
-            cursor='hand2',
-            activebackground='#2980b9',
-            activeforeground='white',
-        ).pack(side=tk.LEFT, padx=5)
-
-        dialog.protocol('WM_DELETE_WINDOW', lambda: close('cancel'))
-        dialog.bind('<Return>', lambda e: close('archive'))
-        dialog.bind('<Escape>', lambda e: close('cancel'))
-
-        dialog.wait_window()
-        return result['answer']
+        from ui.close_ui import show_close_archive_dialog
+        return show_close_archive_dialog(self)
 
 
 def run_gui(agent):
     """Запустить GUI."""
     root = tk.Tk()
     app = NearlyGitAgentGUI(root, agent)
+    from ui.restart_ui import try_restore_state
+    try_restore_state(app)
     root.mainloop()

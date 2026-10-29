@@ -43,6 +43,8 @@ IGNORED_DIRS: frozenset[str] = frozenset({
     ".mypy_cache",
     ".ruff_cache",
     ".tox",
+    "vault",                 # <--- ДОБАВИЛИ
+    ".aider.tags.cache.v4",  # <--- ДОБАВИЛИ
 })
 
 # Файлы, которые не показываем и не архивируем.
@@ -261,3 +263,24 @@ def _join_rel(rel_dir: str, name: str) -> str:
     if not rel_dir:
         return name
     return f"{rel_dir}/{name}"
+# ---------------------------------------------------------------------------
+# vault
+# ---------------------------------------------------------------------------
+
+def get_vault_files(project_root: str | os.PathLike) -> list[ChangedFile]:
+    """Найти все файлы в vault/ (без учета git)."""
+    root = Path(project_root).resolve()
+    vault_dir = root / "vault"
+    if not vault_dir.is_dir():
+        return []
+
+    changed = []
+    for dirpath, _, filenames in os.walk(vault_dir):
+        for filename in filenames:
+            full_path = Path(dirpath) / filename
+            try:
+                rel_path = full_path.relative_to(root).as_posix()
+            except ValueError:
+                continue
+            changed.append(ChangedFile(status="V", rel_path=rel_path))
+    return changed

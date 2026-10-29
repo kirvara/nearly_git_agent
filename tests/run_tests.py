@@ -28,7 +28,8 @@ def run_all_tests():
     loader = unittest.TestLoader()
     suite = loader.discover(
         os.path.dirname(os.path.abspath(__file__)),
-        pattern='test_*.py'
+        pattern='test_*.py',
+        top_level_dir=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     )
 
     runner = unittest.TextTestRunner(verbosity=2)

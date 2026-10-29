@@ -1,0 +1,768 @@
+---
+id: "542b7d89"
+title: "Создаем оптимизированную версию для сборки EXE"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-04-02T10:42:20.788134"
+modified: "2026-06-04T07:43:56.848132"
+---
+
+# Создаем оптимизированную версию для сборки EXE
+$exeReadyCode = @'
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+import sys
+import os
+import json
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, scrolledtext
+from datetime import datetime
+import uuid
+import shutil
+
+# Определяем путь к данным для EXE
+if getattr(sys, 'frozen', False):
+    # Если запущен как EXE
+    application_path = os.path.dirname(sys.executable)
+else:
+    # Если запущен как скрипт Python
+    application_path = os.path.dirname(os.path.abspath(__file__))
+
+class TextWithHotkeys(scrolledtext.ScrolledText):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.bind_events()
+    
+    def bind_events(self):
+        self.bind('<Control-a>', self.select_all)
+        self.bind('<Control-A>', self.select_all)
+        self.bind('<Control-c>', self.copy_text)
+        self.bind('<Control-C>', self.copy_text)
+        self.bind('<Control-x>', self.cut_text)
+        self.bind('<Control-X>', self.cut_text)
+        self.bind('<Control-v>', self.paste_text)
+        self.bind('<Control-V>', self.paste_text)
+        self.bind('<Control-z>', self.undo_text)
+        self.bind('<Control-Z>', self.undo_text)
+        self.bind('<Control-y>', self.redo_text)
+        self.bind('<Control-Y>', self.redo_text)
+    
+    def select_all(self, event=None):
+        self.tag_add('sel', '1.0', 'end')
+        return 'break'
+    
+    def copy_text(self, event=None):
+        try:
+            if self.tag_ranges('sel'):
+                self.clipboard_clear()
+                self.clipboard_append(self.get('sel.first', 'sel.last'))
+        except Exception:
+            pass
+        return 'break'
+    
+    def cut_text(self, event=None):
+        try:
+            if self.tag_ranges('sel'):
+                self.clipboard_clear()
+                self.clipboard_append(self.get('sel.first', 'sel.last'))
+                self.delete('sel.first', 'sel.last')
+        except Exception:
+            pass
+        return 'break'
+    
+    def paste_text(self, event=None):
+        try:
+            if self.tag_ranges('sel'):
+                self.delete('sel.first', 'sel.last')
+            self.insert('insert', self.clipboard_get())
+        except Exception:
+            pass
+        return 'break'
+    
+    def undo_text(self, event=None):
+        try:
+            self.edit_undo()
+        except Exception:
+            pass
+        return 'break'
+    
+    def redo_text(self, event=None):
+        try:
+            self.edit_redo()
+        except Exception:
+            pass
+        return 'break'
+
+class EntryWithHotkeys(ttk.Entry):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.bind_events()
+    
+    def bind_events(self):
+        self.bind('<Control-a>', self.select_all)
+        self.bind('<Control-A>', self.select_all)
+        self.bind('<Control-c>', self.copy_text)
+        self.bind('<Control-C>', self.copy_text)
+        self.bind('<Control-x>', self.cut_text)
+        self.bind('<Control-X>', self.cut_text)
+        self.bind('<Control-v>', self.paste_text)
+        self.bind('<Control-V>', self.paste_text)
+    
+    def select_all(self, event=None):
+        self.select_range(0, tk.END)
+        return 'break'
+    
+    def copy_text(self, event=None):
+        try:
+            if self.selection_present():
+                self.clipboard_clear()
+                self.clipboard_append(self.get())
+        except Exception:
+            pass
+        return 'break'
+    
+    def cut_text(self, event=None):
+        try:
+            if self.selection_present():
+                self.clipboard_clear()
+                self.clipboard_append(self.get())
+                self.delete(0, tk.END)
+        except Exception:
+            pass
+        return 'break'
+    
+    def paste_text(self, event=None):
+        try:
+            if self.selection_present():
+                self.delete(0, tk.END)
+            self.insert(0, self.clipboard_get())
+        except Exception:
+            pass
+        return 'break'
+
+class InstructionManager:
+    def __init__(self, root):
+        self.root = root
+        self.project_root = application_path
+        self.data_dir = os.path.join(self.project_root, 'data')
+        self.instructions_file = os.path.join(self.data_dir, 'instructions.json')
+        self.backup_dir = os.path.join(self.data_dir, 'backups')
+        self.import_dir = os.path.join(self.data_dir, 'imports')
+        self.export_dir = os.path.join(self.data_dir, 'exports')
+        
+        self.instructions = []
+        self.current_instruction_id = None
+        
+        for folder in [self.data_dir, self.backup_dir, self.import_dir, self.export_dir]:
+            os.makedirs(folder, exist_ok=True)
+        
+        self.setup_ui()
+        self.load_instructions_from_localstorage()
+    
+    def setup_ui(self):
+        self.root.title("Instruction Manager")
+        self.root.geometry("1200x800")
+        
+        self.setup_global_hotkeys()
+        
+        notebook = ttk.Notebook(self.root)
+        
+        tab_list = ttk.Frame(notebook)
+        self.setup_list_tab(tab_list)
+        
+        tab_editor = ttk.Frame(notebook)
+        self.setup_editor_tab(tab_editor)
+        
+        tab_storage = ttk.Frame(notebook)
+        self.setup_storage_tab(tab_storage)
+        
+        notebook.add(tab_list, text="📋 Список")
+        notebook.add(tab_editor, text="✏️ Редактор")
+        notebook.add(tab_storage, text="💾 LocalStorage")
+        notebook.pack(expand=True, fill='both', padx=10, pady=10)
+        
+        self.status_var = tk.StringVar(value=f"Папка данных: {self.data_dir}")
+        status_bar = ttk.Label(self.root, textvariable=self.status_var, relief='sunken')
+        status_bar.pack(side='bottom', fill='x')
+    
+    def setup_global_hotkeys(self):
+        self.root.bind('<Control-n>', lambda e: self.open_new_instruction_window())
+        self.root.bind('<Control-N>', lambda e: self.open_new_instruction_window())
+        self.root.bind('<Control-s>', lambda e: self.save_instruction())
+        self.root.bind('<Control-S>', lambda e: self.save_instruction())
+        self.root.bind('<Control-q>', lambda e: self.root.quit())
+        self.root.bind('<Control-Q>', lambda e: self.root.quit())
+    
+    def setup_list_tab(self, parent):
+        list_controls = ttk.Frame(parent)
+        list_controls.pack(fill='x', padx=10, pady=5)
+        
+        ttk.Button(list_controls, text="Обновить", command=self.refresh_list).pack(side='left')
+        ttk.Button(list_controls, text="➕ Добавить новую", command=self.open_new_instruction_window).pack(side='left', padx=5)
+        ttk.Button(list_controls, text="Удалить выбранную", command=self.delete_instruction).pack(side='left')
+        ttk.Button(list_controls, text="📖 Просмотреть", command=self.preview_selected).pack(side='left', padx=5)
+        
+        hotkey_label = ttk.Label(list_controls, text="Горячие клавиши: Ctrl+N, Ctrl+S, Ctrl+Q")
+        hotkey_label.pack(side='right', padx=10)
+        
+        search_frame = ttk.Frame(list_controls)
+        search_frame.pack(side='right')
+        ttk.Label(search_frame, text="Поиск:").pack(side='left')
+        self.search_var = tk.StringVar()
+        search_entry = EntryWithHotkeys(search_frame, textvariable=self.search_var, width=20)
+        search_entry.pack(side='left', padx=5)
+        search_entry.bind('<KeyRelease>', lambda e: self.refresh_list())
+        
+        list_frame = ttk.Frame(parent)
+        list_frame.pack(fill='both', expand=True, padx=10, pady=5)
+        
+        columns = ('id', 'title', 'importedFrom', 'importedAt')
+        self.instructions_tree = ttk.Treeview(list_frame, columns=columns, show='headings')
+        
+        self.instructions_tree.heading('id', text='ID')
+        self.instructions_tree.heading('title', text='Название')
+        self.instructions_tree.heading('importedFrom', text='Источник')
+        self.instructions_tree.heading('importedAt', text='Импортировано')
+        
+        self.instructions_tree.column('id', width=80)
+        self.instructions_tree.column('title', width=200)
+        self.instructions_tree.column('importedFrom', width=150)
+        self.instructions_tree.column('importedAt', width=150)
+        
+        scrollbar = ttk.Scrollbar(list_frame, orient='vertical', command=self.instructions_tree.yview)
+        self.instructions_tree.configure(yscrollcommand=scrollbar.set)
+        
+        self.instructions_tree.pack(side='left', fill='both', expand=True)
+        scrollbar.pack(side='right', fill='y')
+        
+        self.instructions_tree.bind('<<TreeviewSelect>>', self.on_instruction_select)
+        self.instructions_tree.bind('<Double-Button-1>', self.on_double_click)
+    
+    def setup_editor_tab(self, parent):
+        editor_frame = ttk.Frame(parent)
+        editor_frame.pack(fill='both', expand=True, padx=10, pady=10)
+        
+        fields = [
+            ('id', 'ID (автогенерация):', 300),
+            ('title', 'Название (title):', 300),
+            ('content', 'Содержимое (content):', 300),
+            ('fileName', 'Имя файла:', 300),
+            ('importedFrom', 'Источник импорта:', 300)
+        ]
+        
+        self.editor_vars = {}
+        
+        for field, label, width in fields:
+            frame = ttk.Frame(editor_frame)
+            frame.pack(fill='x', pady=5)
+            
+            ttk.Label(frame, text=label).pack(side='left')
+            
+            if field == 'content':
+                text_frame = ttk.Frame(frame)
+                text_frame.pack(side='left', fill='x', expand=True)
+                
+                text_widget = TextWithHotkeys(text_frame, width=60, height=15)
+                text_widget.pack(fill='both', expand=True)
+                text_widget.config(undo=True)
+                self.editor_vars[field] = text_widget
+            else:
+                entry = EntryWithHotkeys(frame, width=width)
+                entry.pack(side='left', fill='x', expand=True)
+                self.editor_vars[field] = entry
+        
+        button_frame = ttk.Frame(editor_frame)
+        button_frame.pack(fill='x', pady=10)
+        
+        ttk.Button(button_frame, text="Сохранить (Ctrl+S)", command=self.save_instruction).pack(side='left', padx=5)
+        ttk.Button(button_frame, text="Очистить", command=self.clear_editor).pack(side='left', padx=5)
+        ttk.Button(button_frame, text="Сгенерировать новый ID", command=self.generate_new_id).pack(side='left', padx=5)
+    
+    def setup_storage_tab(self, parent):
+        export_frame = ttk.LabelFrame(parent, text="📤 Экспорт из LocalStorage")
+        export_frame.pack(fill='x', padx=10, pady=5)
+        
+        ttk.Button(export_frame, text="Экспортировать ВСЕ инструкции в файл", 
+                  command=self.export_all_to_file).pack(pady=5)
+        
+        ttk.Button(export_frame, text="Создать полный бэкап LocalStorage", 
+                  command=self.create_backup).pack(pady=5)
+        
+        import_frame = ttk.LabelFrame(parent, text="📥 Импорт в LocalStorage")
+        import_frame.pack(fill='x', padx=10, pady=5)
+        
+        ttk.Button(import_frame, text="Импортировать инструкции из файла", 
+                  command=self.import_from_file).pack(pady=5)
+        
+        ttk.Button(import_frame, text="Импортировать из папки с JSON файлами", 
+                  command=self.import_from_folder).pack(pady=5)
+        
+        manage_frame = ttk.LabelFrame(parent, text="⚙️ Управление LocalStorage")
+        manage_frame.pack(fill='x', padx=10, pady=5)
+        
+        ttk.Button(manage_frame, text="Очистить LocalStorage (с бэкапом)", 
+                  command=self.clear_storage_with_backup).pack(pady=5)
+        
+        ttk.Button(manage_frame, text="Восстановить из бэкапа", 
+                  command=self.restore_from_backup).pack(pady=5)
+        
+        info_frame = ttk.LabelFrame(parent, text="ℹ️ Информация о LocalStorage")
+        info_frame.pack(fill='x', padx=10, pady=5)
+        
+        self.storage_info = tk.StringVar()
+        ttk.Label(info_frame, textvariable=self.storage_info).pack(pady=5)
+        self.update_storage_info()
+    
+    def open_new_instruction_window(self):
+        new_window = tk.Toplevel(self.root)
+        new_window.title("Создание новой инструкции")
+        new_window.geometry("600x700")
+        new_window.transient(self.root)
+        new_window.grab_set()
+        
+        title_label = ttk.Label(new_window, text="➕ Новая инструкция", font=('Arial', 14, 'bold'))
+        title_label.pack(pady=10)
+        
+        fields_frame = ttk.Frame(new_window)
+        fields_frame.pack(fill='both', expand=True, padx=20, pady=10)
+        
+        id_frame = ttk.Frame(fields_frame)
+        id_frame.pack(fill='x', pady=5)
+        ttk.Label(id_frame, text="ID (автоматически):").pack(side='left')
+        new_id = str(uuid.uuid4())[:8]
+        id_var = tk.StringVar(value=new_id)
+        id_entry = EntryWithHotkeys(id_frame, textvariable=id_var, state='readonly', width=20)
+        id_entry.pack(side='left', padx=5)
+        
+        title_frame = ttk.Frame(fields_frame)
+        title_frame.pack(fill='x', pady=5)
+        ttk.Label(title_frame, text="Название *:").pack(side='left')
+        title_var = tk.StringVar()
+        title_entry = EntryWithHotkeys(title_frame, textvariable=title_var, width=50)
+        title_entry.pack(side='left', padx=5, fill='x', expand=True)
+        
+        file_frame = ttk.Frame(fields_frame)
+        file_frame.pack(fill='x', pady=5)
+        ttk.Label(file_frame, text="Имя файла:").pack(side='left')
+        file_var = tk.StringVar()
+        file_entry = EntryWithHotkeys(file_frame, textvariable=file_var, width=50)
+        file_entry.pack(side='left', padx=5, fill='x', expand=True)
+        
+        source_frame = ttk.Frame(fields_frame)
+        source_frame.pack(fill='x', pady=5)
+        ttk.Label(source_frame, text="Источник:").pack(side='left')
+        source_var = tk.StringVar()
+        source_entry = EntryWithHotkeys(source_frame, textvariable=source_var, width=50)
+        source_entry.pack(side='left', padx=5, fill='x', expand=True)
+        
+        content_frame = ttk.Frame(fields_frame)
+        content_frame.pack(fill='both', expand=True, pady=5)
+        ttk.Label(content_frame, text="Содержимое *:").pack(anchor='w')
+        content_text = TextWithHotkeys(content_frame, width=70, height=20)
+        content_text.config(undo=True)
+        content_text.pack(fill='both', expand=True, pady=5)
+        
+        button_frame = ttk.Frame(new_window)
+        button_frame.pack(fill='x', pady=10)
+        
+        def create_instruction():
+            title = title_var.get().strip()
+            content = content_text.get(1.0, tk.END).strip()
+            
+            if not title:
+                messagebox.showerror("Ошибка", "Введите название инструкции")
+                return
+            
+            if not content:
+                messagebox.showerror("Ошибка", "Введите содержимое инструкции")
+                return
+            
+            new_instruction = {
+                'id': new_id,
+                'title': title,
+                'content': content,
+                'fileName': file_var.get().strip(),
+                'importedFrom': source_var.get().strip(),
+                'importedAt': datetime.now().isoformat(),
+                'modified': datetime.now().isoformat()
+            }
+            
+            self.instructions.append(new_instruction)
+            
+            if self.save_instructions_to_localstorage():
+                self.refresh_list()
+                new_window.destroy()
+                messagebox.showinfo("Успех", f"Инструкция '{title}' создана!")
+                self.load_instruction_to_editor(new_id)
+            else:
+                messagebox.showerror("Ошибка", "Не удалось сохранить инструкцию")
+        
+        def generate_new_id():
+            new_id = str(uuid.uuid4())[:8]
+            id_var.set(new_id)
+        
+        new_window.bind('<Control-s>', lambda e: create_instruction())
+        new_window.bind('<Control-S>', lambda e: create_instruction())
+        new_window.bind('<Control-Return>', lambda e: create_instruction())
+        
+        ttk.Button(button_frame, text="✅ Создать (Ctrl+S)", command=create_instruction).pack(side='left', padx=5)
+        ttk.Button(button_frame, text="🆔 Новый ID", command=generate_new_id).pack(side='left', padx=5)
+        ttk.Button(button_frame, text="❌ Отмена", command=new_window.destroy).pack(side='right', padx=5)
+        
+        title_entry.focus()
+    
+    def load_instructions_from_localstorage(self):
+        try:
+            if os.path.exists(self.instructions_file):
+                with open(self.instructions_file, 'r', encoding='utf-8') as f:
+                    self.instructions = json.load(f)
+                self.refresh_list()
+                self.update_storage_info()
+                self.status_var.set(f"LocalStorage: загружено {len(self.instructions)} инструкций")
+            else:
+                self.status_var.set("LocalStorage: файл не найден, создан новый")
+                self.instructions = []
+                self.save_instructions_to_localstorage()
+                
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Ошибка загрузки LocalStorage: {str(e)}")
+            self.instructions = []
+    
+    def save_instructions_to_localstorage(self):
+        try:
+            with open(self.instructions_file, 'w', encoding='utf-8') as f:
+                json.dump(self.instructions, f, ensure_ascii=False, indent=2)
+            self.update_storage_info()
+            return True
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Ошибка сохранения LocalStorage: {str(e)}")
+            return False
+    
+    def refresh_list(self):
+        for item in self.instructions_tree.get_children():
+            self.instructions_tree.delete(item)
+        
+        search_term = self.search_var.get().lower()
+        filtered_instructions = self.instructions
+        
+        if search_term:
+            filtered_instructions = [
+                inst for inst in self.instructions
+                if (search_term in inst.get('title', '').lower() or 
+                    search_term in inst.get('name', '').lower() or
+                    search_term in inst.get('content', '').lower())
+            ]
+        
+        for inst in filtered_instructions:
+            title = inst.get('title', inst.get('name', 'Без названия'))
+            imported_from = inst.get('importedFrom', 'Не указан')
+            imported_at = inst.get('importedAt', 'Неизвестно')
+            
+            self.instructions_tree.insert('', 'end', values=(
+                inst.get('id', ''),
+                title,
+                imported_from,
+                imported_at
+            ))
+    
+    def on_instruction_select(self, event):
+        selection = self.instructions_tree.selection()
+        if selection:
+            item = selection[0]
+            inst_id = self.instructions_tree.item(item, 'values')[0]
+            self.load_instruction_to_editor(inst_id)
+    
+    def on_double_click(self, event):
+        selection = self.instructions_tree.selection()
+        if selection:
+            item = selection[0]
+            inst_id = self.instructions_tree.item(item, 'values')[0]
+            self.show_instruction_preview(inst_id)
+    
+    def preview_selected(self):
+        selection = self.instructions_tree.selection()
+        if selection:
+            item = selection[0]
+            inst_id = self.instructions_tree.item(item, 'values')[0]
+            self.show_instruction_preview(inst_id)
+        else:
+            messagebox.showwarning("Предупреждение", "Выберите инструкцию для просмотра")
+    
+    def show_instruction_preview(self, inst_id):
+        instruction = next((inst for inst in self.instructions if inst.get('id') == inst_id), None)
+        
+        if not instruction:
+            messagebox.showerror("Ошибка", "Инструкция не найдена")
+            return
+        
+        preview_window = tk.Toplevel(self.root)
+        title = instruction.get('title', instruction.get('name', 'Без названия'))
+        preview_window.title(f"Просмотр: {title}")
+        preview_window.geometry("700x600")
+        preview_window.transient(self.root)
+        preview_window.grab_set()
+        
+        title_frame = ttk.Frame(preview_window)
+        title_frame.pack(fill='x', padx=10, pady=5)
+        ttk.Label(title_frame, text=title, font=('Arial', 14, 'bold')).pack()
+        
+        info_frame = ttk.LabelFrame(preview_window, text="Информация")
+        info_frame.pack(fill='x', padx=10, pady=5)
+        
+        info_text = f"""ID: {instruction.get('id', 'N/A')}
+Файл: {instruction.get('fileName', 'Не указан')}
+Источник: {instruction.get('importedFrom', 'Не указан')}
+Импортировано: {instruction.get('importedAt', 'Неизвестно')}"""
+        
+        ttk.Label(info_frame, text=info_text, justify='left').pack(padx=5, pady=5)
+        
+        content_frame = ttk.LabelFrame(preview_window, text="Содержимое")
+        content_frame.pack(fill='both', expand=True, padx=10, pady=5)
+        
+        content_text = TextWithHotkeys(content_frame, width=80, height=20)
+        content_text.pack(fill='both', expand=True, padx=5, pady=5)
+        
+        content = instruction.get('content', '')
+        if content:
+            content_text.insert(tk.END, content)
+        else:
+            content_text.insert(tk.END, "Содержимое отсутствует")
+        
+        content_text.config(state='disabled')
+        
+        button_frame = ttk.Frame(preview_window)
+        button_frame.pack(fill='x', padx=10, pady=10)
+        
+        ttk.Button(button_frame, text="Редактировать", 
+                  command=lambda: [preview_window.destroy(), self.load_instruction_to_editor(inst_id)]).pack(side='left')
+        ttk.Button(button_frame, text="Закрыть", 
+                  command=preview_window.destroy).pack(side='right')
+    
+    def load_instruction_to_editor(self, inst_id):
+        instruction = next((inst for inst in self.instructions if inst.get('id') == inst_id), None)
+        
+        if instruction:
+            self.current_instruction_id = inst_id
+            
+            for field, widget in self.editor_vars.items():
+                if field == 'content':
+                    content = instruction.get(field, '')
+                    widget.delete(1.0, tk.END)
+                    widget.insert(1.0, content)
+                else:
+                    if isinstance(widget, ttk.Entry):
+                        value = instruction.get(field, '')
+                        widget.delete(0, tk.END)
+                        widget.insert(0, value)
+    
+    def save_instruction(self):
+        if not self.current_instruction_id:
+            messagebox.showwarning("Предупреждение", "Сначала выберите или создайте инструкцию")
+            return
+        
+        instruction_index = next((i for i, inst in enumerate(self.instructions) 
+                                if inst.get('id') == self.current_instruction_id), None)
+        
+        if instruction_index is None:
+            new_instruction = {'id': self.current_instruction_id}
+            self.instructions.append(new_instruction)
+            instruction_index = len(self.instructions) - 1
+        
+        for field, widget in self.editor_vars.items():
+            if field == 'content':
+                content_text = widget.get(1.0, tk.END).strip()
+                self.instructions[instruction_index][field] = content_text
+            else:
+                if isinstance(widget, ttk.Entry):
+                    self.instructions[instruction_index][field] = widget.get().strip()
+        
+        self.instructions[instruction_index]['modified'] = datetime.now().isoformat()
+        
+        if self.save_instructions_to_localstorage():
+            self.refresh_list()
+            messagebox.showinfo("Успех", "Инструкция сохранена")
+    
+    def delete_instruction(self):
+        selection = self.instructions_tree.selection()
+        if not selection:
+            messagebox.showwarning("Предупреждение", "Выберите инструкцию для удаления")
+            return
+        
+        item = selection[0]
+        inst_id = self.instructions_tree.item(item, 'values')[0]
+        inst_title = self.instructions_tree.item(item, 'values')[1]
+        
+        if messagebox.askyesno("Подтверждение", f"Удалить инструкцию '{inst_title}'?"):
+            self.instructions = [inst for inst in self.instructions if inst.get('id') != inst_id]
+            
+            if self.save_instructions_to_localstorage():
+                self.refresh_list()
+                self.clear_editor()
+                messagebox.showinfo("Успех", "Инструкция удалена")
+    
+    def clear_editor(self):
+        self.current_instruction_id = None
+        for field, widget in self.editor_vars.items():
+            if field == 'content':
+                widget.delete(1.0, tk.END)
+            else:
+                if isinstance(widget, ttk.Entry):
+                    widget.delete(0, tk.END)
+    
+    def generate_new_id(self):
+        new_id = str(uuid.uuid4())[:8]
+        self.current_instruction_id = new_id
+        if 'id' in self.editor_vars and isinstance(self.editor_vars['id'], ttk.Entry):
+            self.editor_vars['id'].delete(0, tk.END)
+            self.editor_vars['id'].insert(0, new_id)
+    
+    def export_all_to_file(self):
+        file_path = filedialog.asksaveasfilename(
+            defaultextension=".json",
+            filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
+            title="Экспорт инструкций"
+        )
+        
+        if file_path:
+            try:
+                with open(file_path, 'w', encoding='utf-8') as f:
+                    json.dump(self.instructions, f, ensure_ascii=False, indent=2)
+                messagebox.showinfo("Успех", f"Экспортировано {len(self.instructions)} инструкций в файл")
+            except Exception as e:
+                messagebox.showerror("Ошибка", f"Ошибка экспорта: {str(e)}")
+    
+    def import_from_file(self):
+        file_path = filedialog.askopenfilename(
+            filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
+            title="Выберите файл для импорта"
+        )
+        
+        if file_path:
+            try:
+                with open(file_path, 'r', encoding='utf-8') as f:
+                    new_instructions = json.load(f)
+                
+                if not isinstance(new_instructions, list):
+                    messagebox.showerror("Ошибка", "Файл должен содержать массив инструкций")
+                    return
+                
+                original_count = len(self.instructions)
+                for new_inst in new_instructions:
+                    if not any(inst['id'] == new_inst.get('id') for inst in self.instructions):
+                        self.instructions.append(new_inst)
+                
+                self.save_instructions_to_localstorage()
+                self.refresh_list()
+                
+                added_count = len(self.instructions) - original_count
+                messagebox.showinfo("Успех", f"Добавлено {added_count} новых инструкций")
+                
+            except Exception as e:
+                messagebox.showerror("Ошибка", f"Ошибка импорта: {str(e)}")
+    
+    def import_from_folder(self):
+        folder_path = filedialog.askdirectory(title="Выберите папку с JSON файлами")
+        
+        if folder_path:
+            try:
+                imported_count = 0
+                error_count = 0
+                
+                for filename in os.listdir(folder_path):
+                    if filename.lower().endswith('.json'):
+                        file_path = os.path.join(folder_path, filename)
+                        try:
+                            with open(file_path, 'r', encoding='utf-8') as f:
+                                content = json.load(f)
+                            
+                            if isinstance(content, list):
+                                for inst in content:
+                                    if not any(existing_inst['id'] == inst.get('id') for existing_inst in self.instructions):
+                                        self.instructions.append(inst)
+                                        imported_count += 1
+                            elif isinstance(content, dict) and 'id' in content:
+                                if not any(existing_inst['id'] == content.get('id') for existing_inst in self.instructions):
+                                    self.instructions.append(content)
+                                    imported_count += 1
+                            else:
+                                error_count += 1
+                                
+                        except Exception as e:
+                            error_count += 1
+                
+                self.save_instructions_to_localstorage()
+                self.refresh_list()
+                
+                messagebox.showinfo("Импорт завершен", 
+                                  f"Успешно импортировано: {imported_count}\nОшибок: {error_count}")
+                
+            except Exception as e:
+                messagebox.showerror("Ошибка", f"Ошибка импорта папки: {str(e)}")
+    
+    def create_backup(self):
+        try:
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            backup_file = os.path.join(self.backup_dir, f"backup_{timestamp}.json")
+            
+            shutil.copy2(self.instructions_file, backup_file)
+            messagebox.showinfo("Успех", f"Резервная копия создана: {backup_file}")
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Ошибка создания бэкапа: {str(e)}")
+    
+    def clear_storage_with_backup(self):
+        if not self.instructions:
+            messagebox.showinfo("Информация", "LocalStorage уже пуст")
+            return
+        
+        if messagebox.askyesno("Подтверждение", 
+                             f"Очистить LocalStorage? Будет удалено {len(self.instructions)} инструкций. Создать бэкап?"):
+            self.create_backup()
+            self.instructions = []
+            self.save_instructions_to_localstorage()
+            self.refresh_list()
+            self.clear_editor()
+            messagebox.showinfo("Успех", "LocalStorage очищен")
+    
+    def restore_from_backup(self):
+        backup_files = [f for f in os.listdir(self.backup_dir) if f.startswith('backup_') and f.endswith('.json')]
+        
+        if not backup_files:
+            messagebox.showinfo("Информация", "Нет доступных бэкапов")
+            return
+        
+        backup_path = filedialog.askopenfilename(
+            initialdir=self.backup_dir,
+            filetypes=[("JSON files", "*.json")],
+            title="Выберите бэкап для восстановления"
+        )
+        
+        if backup_path:
+            try:
+                shutil.copy2(backup_path, self.instructions_file)
+                self.load_instructions_from_localstorage()
+                messagebox.showinfo("Успех", "LocalStorage восстановлен из бэкапа")
+            except Exception as e:
+                messagebox.showerror("Ошибка", f"Ошибка восстановления: {str(e)}")
+    
+    def update_storage_info(self):
+        size = 0
+        if os.path.exists(self.instructions_file):
+            size = os.path.getsize(self.instructions_file)
+        
+        info_text = (f"Инструкций: {len(self.instructions)}\n"
+                    f"Размер файла: {size} байт\n"
+                    f"Путь: {self.instructions_file}")
+        
+        self.storage_info.set(info_text)
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = InstructionManager(root)
+    root.mainloop()
+'@
+
+# Сохраняем код для сборки
+$exeReadyCode | Out-File -FilePath "instruction_manager.py" -Encoding UTF8
+
+Write-Host "✅ Код для сборки EXE создан!" -ForegroundColor Green

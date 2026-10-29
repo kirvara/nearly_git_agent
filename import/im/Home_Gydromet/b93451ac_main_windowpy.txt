@@ -1,0 +1,655 @@
+---
+id: "b93451ac"
+title: "main_window.py"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-04-07T03:12:48.180371"
+modified: "2026-06-04T07:43:57.677721"
+---
+
+"""
+Main window module for Home_Gydromet
+Main application window with weather display and controls
+"""
+
+import sys
+import json
+import os
+from datetime import datetime
+from typing import Optional, List, Dict
+
+from PyQt5.QtWidgets import (
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QPushButton, QLabel, QLineEdit, QComboBox, QTextEdit,
+    QFileDialog, QMessageBox, QGroupBox, QGridLayout, QStatusBar,
+    QTabWidget, QSplitter, QMenuBar, QMenu, QAction, QApplication
+)
+from PyQt5.QtCore import QTimer, Qt, pyqtSlot, QSize
+from PyQt5.QtGui import QFont, QIcon
+
+from gui.map_widget import MapWidget
+from gui.plot_widget import PressurePlot, WindPlot, CloudCoverPlot, save_plot_to_png
+from weather import (
+    get_coordinates_by_address, get_address_by_coordinates,
+    fetch_weather_data, fetch_hourly_history, get_weather_condition
+)
+from weather.analyzer import PressureAlert, get_complete_analysis
+from utils.logger import get_logger
+
+logger = get_logger()
+
+
+class MainWindow(QMainWindow):
+    """Main application window"""
+    
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Home_Gydromet - Weather Station")
+        self.setGeometry(100, 100, 1400, 900)
+        
+        # State variables
+        self.current_lat: Optional[float] = None
+        self.current_lon: Optional[float] = None
+        self.current_address: Optional[str] = None
+        self.update_timer = QTimer()
+        self.update_interval_minutes = 30
+        
+        # Weather data storage
+        self.current_weather: Optional[Dict] = None
+        self.hourly_timestamps: List[str] = []
+        self.hourly_data: Dict = {}
+        
+        # Pressure alert system
+        self.pressure_alert = PressureAlert()
+        
+        # Load saved coordinates
+        self.load_last_coords()
+        
+        # Setup UI
+        self.create_menu_bar()
+        self.init_ui()
+        self.setup_timer()
+        
+        # Initial weather load if coordinates exist
+        if self.current_lat and self.current_lon:
+            self.update_all_data()
+    
+    def create_menu_bar(self):
+        """Create application menu bar"""
+        menubar = self.menuBar()
+        
+        # File menu
+        file_menu = menubar.addMenu("File")
+        
+        export_action = QAction("Export Current Graph", self)
+        export_action.triggered.connect(self.export_current_graph)
+        file_menu.addAction(export_action)
+        
+        export_all_action = QAction("Export All Graphs", self)
+        export_all_action.triggered.connect(self.export_all_graphs)
+        file_menu.addAction(export_all_action)
+        
+        file_menu.addSeparator()
+        
+        exit_action = QAction("Exit", self)
+        exit_action.triggered.connect(self.close)
+        file_menu.addAction(exit_action)
+        
+        # Edit menu
+        edit_menu = menubar.addMenu("Edit")
+        
+        reset_coords_action = QAction("Reset Coordinates", self)
+        reset_coords_action.triggered.connect(self.reset_coordinates)
+        edit_menu.addAction(reset_coords_action)
+        
+        reset_alerts_action = QAction("Reset Pressure Alerts", self)
+        reset_alerts_action.triggered.connect(self.reset_pressure_alert)
+        edit_menu.addAction(reset_alerts_action)
+        
+        # View menu
+        view_menu = menubar.addMenu("View")
+        
+        refresh_action = QAction("Refresh Weather", self)
+        refresh_action.triggered.connect(self.update_all_data)
+        refresh_action.setShortcut("F5")
+        view_menu.addAction(refresh_action)
+        
+        # Help menu
+        help_menu = menubar.addMenu("Help")
+        
+        about_action = QAction("About", self)
+        about_action.triggered.connect(self.show_about)
+        help_menu.addAction(about_action)
+    
+    def init_ui(self):
+        """Initialize user interface"""
+        central_widget = QWidget()
+        self.setCentralWidget(central_widget)
+        main_layout = QVBoxLayout(central_widget)
+        
+        # Control panel
+        control_panel = self.create_control_panel()
+        main_layout.addWidget(control_panel)
+        
+        # Main splitter for map and tabs
+        main_splitter = QSplitter(Qt.Horizontal)
+        
+        # Map widget (left)
+        self.map_widget = MapWidget()
+        self.map_widget.coordinate_selected.connect(self.on_map_click)
+        main_splitter.addWidget(self.map_widget)
+        
+        # Tab widget (right)
+        self.tab_widget = QTabWidget()
+        
+        # Current weather tab
+        self.current_weather_text = QTextEdit()
+        self.current_weather_text.setReadOnly(True)
+        self.current_weather_text.setFont(QFont("Courier", 10))
+        self.tab_widget.addTab(self.current_weather_text, "Current Weather")
+        
+        # Pressure tab
+        self.pressure_plot = PressurePlot(self, width=6, height=4, dpi=100)
+        self.tab_widget.addTab(self.pressure_plot, "Pressure")
+        
+        # Wind tab
+        self.wind_plot = WindPlot(self, width=6, height=4, dpi=100)
+        self.tab_widget.addTab(self.wind_plot, "Wind")
+        
+        # Cloud/Precipitation tab
+        self.cloud_plot = CloudCoverPlot(self, width=6, height=4, dpi=100)
+        self.tab_widget.addTab(self.cloud_plot, "Clouds & Rain")
+        
+        # Analysis tab
+        self.analysis_text = QTextEdit()
+        self.analysis_text.setReadOnly(True)
+        self.analysis_text.setFont(QFont("Courier", 10))
+        self.tab_widget.addTab(self.analysis_text, "Analysis")
+        
+        main_splitter.addWidget(self.tab_widget)
+        main_splitter.setSizes([500, 900])
+        
+        main_layout.addWidget(main_splitter)
+        
+        # Status bar
+        self.statusBar = QStatusBar()
+        self.setStatusBar(self.statusBar)
+        self.statusBar.showMessage("Ready")
+    
+    def create_control_panel(self) -> QGroupBox:
+        """Create control panel with inputs and buttons"""
+        control_panel = QGroupBox("Control")
+        control_layout = QGridLayout()
+        
+        # Address input
+        control_layout.addWidget(QLabel("Address:"), 0, 0)
+        self.address_input = QLineEdit()
+        self.address_input.setPlaceholderText("Enter address or city")
+        control_layout.addWidget(self.address_input, 0, 1)
+        
+        self.search_btn = QPushButton("Search")
+        self.search_btn.clicked.connect(self.on_search_address)
+        control_layout.addWidget(self.search_btn, 0, 2)
+        
+        # Coordinate input
+        control_layout.addWidget(QLabel("Coordinates:"), 1, 0)
+        self.coord_input = QLineEdit()
+        self.coord_input.setPlaceholderText("latitude, longitude")
+        control_layout.addWidget(self.coord_input, 1, 1)
+        
+        self.set_coords_btn = QPushButton("Set")
+        self.set_coords_btn.clicked.connect(self.on_set_coordinates)
+        control_layout.addWidget(self.set_coords_btn, 1, 2)
+        
+        # Update interval
+        control_layout.addWidget(QLabel("Auto update:"), 2, 0)
+        self.interval_combo = QComboBox()
+        self.interval_combo.addItems(["5 min", "15 min", "30 min", "60 min"])
+        self.interval_combo.setCurrentIndex(2)
+        self.interval_combo.currentTextChanged.connect(self.on_interval_changed)
+        control_layout.addWidget(self.interval_combo, 2, 1)
+        
+        self.refresh_btn = QPushButton("Refresh")
+        self.refresh_btn.clicked.connect(self.update_all_data)
+        control_layout.addWidget(self.refresh_btn, 2, 2)
+        
+        control_panel.setLayout(control_layout)
+        return control_panel
+    
+    @pyqtSlot(float, float)
+    def on_map_click(self, lat: float, lon: float):
+        """Handle map click - set coordinates from map"""
+        self.current_lat = lat
+        self.current_lon = lon
+        
+        # Get address from coordinates
+        self.current_address = get_address_by_coordinates(lat, lon)
+        if self.current_address:
+            self.address_input.setText(self.current_address)
+        
+        self.coord_input.setText(f"{lat:.6f}, {lon:.6f}")
+        self.save_last_coords()
+        self.reset_pressure_alert()
+        self.update_all_data()
+    
+    def on_search_address(self):
+        """Search address and set coordinates"""
+        address = self.address_input.text().strip()
+        if not address:
+            QMessageBox.warning(self, "Error", "Enter address")
+            return
+        
+        self.statusBar.showMessage("Searching address...")
+        
+        coords = get_coordinates_by_address(address)
+        if coords:
+            lat, lon = coords
+            self.current_lat = lat
+            self.current_lon = lon
+            self.current_address = address
+            self.coord_input.setText(f"{lat:.6f}, {lon:.6f}")
+            self.save_last_coords()
+            self.reset_pressure_alert()
+            self.map_widget.set_marker(lat, lon)
+            self.update_all_data()
+        else:
+            QMessageBox.warning(self, "Error", f"Address not found: {address}")
+        
+        self.statusBar.showMessage("Ready")
+    
+    def on_set_coordinates(self):
+        """Set coordinates manually"""
+        coord_text = self.coord_input.text().strip()
+        try:
+            parts = coord_text.replace(",", " ").split()
+            if len(parts) >= 2:
+                lat = float(parts[0])
+                lon = float(parts[1])
+                self.current_lat = lat
+                self.current_lon = lon
+                self.current_address = get_address_by_coordinates(lat, lon)
+                if self.current_address:
+                    self.address_input.setText(self.current_address)
+                self.save_last_coords()
+                self.reset_pressure_alert()
+                self.map_widget.set_marker(lat, lon)
+                self.update_all_data()
+            else:
+                QMessageBox.warning(self, "Error", "Invalid format. Use: 55.751, 37.618")
+        except ValueError:
+            QMessageBox.warning(self, "Error", "Invalid number format")
+    
+    def setup_timer(self):
+        """Setup auto-update timer"""
+        self.update_timer.timeout.connect(self.update_all_data)
+        self.on_interval_changed(self.interval_combo.currentText())
+    
+    def on_interval_changed(self, text: str):
+        """Handle interval change"""
+        minutes = int(text.split()[0])
+        self.update_interval_minutes = minutes
+        self.update_timer.stop()
+        self.update_timer.start(minutes * 60 * 1000)
+        logger.info(f"Update interval changed to {minutes} minutes")
+        self.statusBar.showMessage(f"Auto update every {minutes} minutes")
+    
+    def update_all_data(self):
+        """Update all weather data and refresh UI"""
+        if not self.current_lat or not self.current_lon:
+            self.current_weather_text.setText(
+                "ERROR: No coordinates selected\n\n"
+                "Select a point on the map or enter address/coordinates"
+            )
+            return
+        
+        self.statusBar.showMessage("Loading weather data...")
+        logger.info(f"Updating weather data for ({self.current_lat}, {self.current_lon})")
+        
+        try:
+            # Fetch current weather
+            current = fetch_weather_data(self.current_lat, self.current_lon)
+            self.current_weather = current
+            
+            # Fetch hourly history (12 hours back)
+            timestamps, hourly = fetch_hourly_history(
+                self.current_lat, self.current_lon, hours_back=12
+            )
+            self.hourly_timestamps = timestamps
+            self.hourly_data = hourly
+            
+            # Update display
+            self.update_current_weather_display()
+            self.update_graphs()
+            self.update_analysis()
+            
+            # Check pressure alert
+            self.check_pressure_alert()
+            
+            self.statusBar.showMessage(f"Updated at {datetime.now().strftime('%H:%M:%S')}")
+            logger.info("Weather data updated successfully")
+            
+        except Exception as e:
+            error_msg = str(e)
+            self.current_weather_text.setText(f"ERROR: {error_msg}")
+            self.statusBar.showMessage("Error loading weather data")
+            logger.error(f"Weather API error: {error_msg}")
+    
+    def update_current_weather_display(self):
+        """Update current weather text display"""
+        if not self.current_weather:
+            return
+        
+        lines = []
+        
+        # Location
+        if self.current_address:
+            lines.append(f"Location: {self.current_address}")
+        else:
+            lines.append(f"Coordinates: {self.current_lat:.4f}, {self.current_lon:.4f}")
+        
+        lines.append(f"Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        lines.append("")
+        
+        # Weather data from Yandex API
+        if 'temp' in self.current_weather:
+            temp = self.current_weather['temp']
+            lines.append(f"Temperature: {temp:.1f} C")
+        
+        if 'feels_like' in self.current_weather:
+            feels = self.current_weather['feels_like']
+            lines.append(f"Feels like: {feels:.1f} C")
+        
+        if 'humidity' in self.current_weather:
+            humidity = self.current_weather['humidity']
+            lines.append(f"Humidity: {humidity:.0f} %")
+        
+        if 'pressure_mm' in self.current_weather:
+            pressure_mm = self.current_weather['pressure_mm']
+            pressure_hpa = pressure_mm / 0.75006
+            lines.append(f"Pressure: {pressure_hpa:.1f} hPa ({pressure_mm:.1f} mmHg)")
+        elif 'pressure_hpa' in self.current_weather:
+            pressure_hpa = self.current_weather['pressure_hpa']
+            pressure_mm = pressure_hpa * 0.75006
+            lines.append(f"Pressure: {pressure_hpa:.1f} hPa ({pressure_mm:.1f} mmHg)")
+        
+        if 'wind_speed' in self.current_weather:
+            wind = self.current_weather['wind_speed']
+            lines.append(f"Wind speed: {wind:.1f} m/s")
+            
+            if 'wind_dir' in self.current_weather:
+                wdir = self.current_weather['wind_dir']
+                lines[-1] += f", direction: {wdir}"
+        
+        if 'condition' in self.current_weather:
+            lines.append(f"Condition: {self.current_weather['condition']}")
+        
+        self.current_weather_text.setText("\n".join(lines))
+    
+    def update_graphs(self):
+        """Update all plots with hourly data"""
+        if not self.hourly_timestamps or not self.hourly_data:
+            return
+        
+        # Convert timestamps to datetime objects
+        datetimes = []
+        for ts in self.hourly_timestamps:
+            if isinstance(ts, str):
+                datetimes.append(datetime.fromisoformat(ts))
+            else:
+                datetimes.append(ts)
+        
+        # Update pressure plot
+        pressures = self.hourly_data.get('pressure_mm', [])
+        if not pressures:
+            pressures = self.hourly_data.get('pressure_hpa', [])
+            if pressures:
+                pressures = [p * 0.75006 for p in pressures]
+        
+        if pressures:
+            self.pressure_plot.update_plot(datetimes, pressures)
+        
+        # Update wind plot
+        wind_speeds = self.hourly_data.get('wind_speed', [])
+        wind_dirs = self.hourly_data.get('wind_dir', [])
+        
+        # Convert wind directions to compass names if needed
+        dir_names = []
+        if wind_dirs:
+            dir_map = {'N': 0, 'NE': 45, 'E': 90, 'SE': 135, 'S': 180, 'SW': 225, 'W': 270, 'NW': 315}
+            for d in wind_dirs:
+                if d in dir_map:
+                    dir_names.append(d)
+                elif isinstance(d, (int, float)):
+                    directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+                    idx = int((d + 22.5) % 360 / 45)
+                    dir_names.append(directions[idx])
+                else:
+                    dir_names.append(str(d))
+        
+        if wind_speeds:
+            self.wind_plot.update_plot(datetimes, wind_speeds, dir_names)
+        
+        # Update cloud/precipitation plot
+        cloudiness = self.hourly_data.get('cloudiness', [])
+        precipitation = self.hourly_data.get('precipitation', [])
+        
+        if cloudiness or precipitation:
+            self.cloud_plot.update_plot(datetimes, cloudiness, precipitation)
+    
+    def update_analysis(self):
+        """Update analysis tab with computed data"""
+        if not self.hourly_timestamps or not self.hourly_data:
+            self.analysis_text.setText("Insufficient data for analysis")
+            return
+        
+        # Get complete analysis
+        analysis = get_complete_analysis(self.hourly_data, self.hourly_timestamps)
+        
+        lines = []
+        lines.append("=" * 50)
+        lines.append("WEATHER ANALYSIS REPORT")
+        lines.append("=" * 50)
+        lines.append("")
+        
+        # Pressure trend
+        lines.append("PRESSURE TREND:")
+        lines.append(f"  Trend: {analysis['pressure_trend']['trend']}")
+        lines.append(f"  {analysis['pressure_trend']['message']}")
+        if analysis['pressure_trend']['start_pressure']:
+            start = analysis['pressure_trend']['start_pressure']
+            end = analysis['pressure_trend']['end_pressure']
+            lines.append(f"  Start: {start:.1f} mmHg")
+            lines.append(f"  End: {end:.1f} mmHg")
+        lines.append("")
+        
+        # Precipitation
+        lines.append("PRECIPITATION:")
+        precip = analysis['precipitation']
+        if precip['is_precipitating']:
+            lines.append(f"  Currently precipitating")
+            lines.append(f"  Cessation probability: {precip['probability']:.0f}%")
+            lines.append(f"  Trend: {precip['trend']}")
+        else:
+            lines.append(f"  No current precipitation")
+        lines.append(f"  {precip['message']}")
+        lines.append("")
+        
+        # Wind
+        lines.append("WIND ANALYSIS:")
+        wind = analysis['wind']
+        lines.append(f"  Average speed: {wind['avg_speed']:.1f} m/s")
+        lines.append(f"  Maximum speed: {wind['max_speed']:.1f} m/s")
+        if wind['dominant_direction'] is not None:
+            lines.append(f"  Dominant direction: {wind['dominant_direction']}")
+        lines.append(f"  {wind['message']}")
+        lines.append("")
+        
+        # Visibility
+        if 'visibility' in analysis:
+            lines.append("VISIBILITY:")
+            vis = analysis['visibility']
+            lines.append(f"  {vis['message']}")
+            lines.append("")
+        
+        lines.append("=" * 50)
+        
+        self.analysis_text.setText("\n".join(lines))
+    
+    def check_pressure_alert(self):
+        """Check pressure change and show alert if needed"""
+        if not self.current_weather:
+            return
+        
+        # Try to get pressure in hPa
+        current_pressure = None
+        if 'pressure_hpa' in self.current_weather:
+            current_pressure = self.current_weather['pressure_hpa']
+        elif 'pressure_mm' in self.current_weather:
+            current_pressure = self.current_weather['pressure_mm'] / 0.75006
+        
+        if current_pressure is None:
+            return
+        
+        current_time = datetime.now()
+        alert = self.pressure_alert.check_and_alert(current_pressure, current_time)
+        
+        if alert:
+            QMessageBox.warning(self, "Weather Alert", alert['message'])
+    
+    def export_current_graph(self):
+        """Export currently visible graph"""
+        current_index = self.tab_widget.currentIndex()
+        current_tab = self.tab_widget.tabText(current_index)
+        
+        if current_tab == "Pressure":
+            fig = self.pressure_plot.fig
+            name = "pressure"
+        elif current_tab == "Wind":
+            fig = self.wind_plot.fig
+            name = "wind"
+        elif current_tab == "Clouds & Rain":
+            fig = self.cloud_plot.fig
+            name = "cloud"
+        else:
+            QMessageBox.warning(self, "Error", "No graph on current tab")
+            return
+        
+        if fig:
+            self.export_graph(fig, name)
+    
+    def export_all_graphs(self):
+        """Export all graphs"""
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        
+        self.export_graph(self.pressure_plot.fig, f"pressure_{timestamp}", show_dialog=False)
+        self.export_graph(self.wind_plot.fig, f"wind_{timestamp}", show_dialog=False)
+        self.export_graph(self.cloud_plot.fig, f"cloud_{timestamp}", show_dialog=False)
+        
+        QMessageBox.information(self, "Success", "All graphs exported to current directory")
+    
+    def export_graph(self, figure, name: str, show_dialog: bool = True):
+        """Export graph to PNG file"""
+        if not figure:
+            if show_dialog:
+                QMessageBox.warning(self, "Error", "No graph data to export")
+            return
+        
+        if show_dialog:
+            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+            default_name = f"{name}_graph_{timestamp}.png"
+            
+            file_path, _ = QFileDialog.getSaveFileName(
+                self, "Save Graph", default_name, "PNG files (*.png)"
+            )
+            
+            if not file_path:
+                return
+        else:
+            file_path = f"{name}.png"
+        
+        try:
+            save_plot_to_png(figure, file_path, dpi=150)
+            if show_dialog:
+                QMessageBox.information(self, "Success", f"Graph saved to:\n{file_path}")
+            logger.info(f"Graph exported: {file_path}")
+        except Exception as e:
+            if show_dialog:
+                QMessageBox.critical(self, "Error", f"Cannot save graph:\n{str(e)}")
+            logger.error(f"Graph export error: {e}")
+    
+    def save_last_coords(self):
+        """Save last coordinates to file using byte operations"""
+        if self.current_lat and self.current_lon:
+            data = {
+                'lat': self.current_lat,
+                'lon': self.current_lon,
+                'address': self.current_address,
+                'timestamp': datetime.now().isoformat()
+            }
+            try:
+                with open('.last_coords.json', 'wb') as f:
+                    json_str = json.dumps(data, ensure_ascii=False, indent=2)
+                    f.write(json_str.encode('utf-8'))
+                logger.info("Coordinates saved")
+            except Exception as e:
+                logger.error(f"Save coordinates error: {e}")
+    
+    def load_last_coords(self):
+        """Load last coordinates from file using byte operations"""
+        try:
+            with open('.last_coords.json', 'rb') as f:
+                raw_data = f.read()
+                data = json.loads(raw_data.decode('utf-8'))
+                self.current_lat = data.get('lat')
+                self.current_lon = data.get('lon')
+                self.current_address = data.get('address')
+                if self.current_lat and self.current_lon:
+                    logger.info(f"Loaded coordinates: {self.current_lat}, {self.current_lon}")
+        except FileNotFoundError:
+            logger.info("No saved coordinates found")
+        except Exception as e:
+            logger.error(f"Load coordinates error: {e}")
+    
+    def reset_coordinates(self):
+        """Reset current coordinates"""
+        self.current_lat = None
+        self.current_lon = None
+        self.current_address = None
+        self.address_input.clear()
+        self.coord_input.clear()
+        self.current_weather_text.setText("Coordinates reset. Select new location.")
+        self.reset_pressure_alert()
+        logger.info("Coordinates reset")
+    
+    def reset_pressure_alert(self):
+        """Reset pressure alert state"""
+        self.pressure_alert.reset()
+        logger.info("Pressure alert state reset")
+    
+    def show_about(self):
+        """Show about dialog"""
+        about_text = (
+            "Home_Gydromet - Weather Station\n\n"
+            "Version 1.0\n\n"
+            "Features:\n"
+            "  • Real-time weather data from Yandex Weather API\n"
+            "  • 12-hour historical data with graphs\n"
+            "  • Pressure trend analysis\n"
+            "  • Pressure change alerts (delta > 5 hPa in 3 hours)\n"
+            "  • Precipitation probability calculation\n"
+            "  • Wind speed and direction analysis\n"
+            "  • Map integration for location selection\n\n"
+            "Powered by:\n"
+            "  • Yandex Weather API\n"
+            "  • Yandex Geocoder API\n"
+            "  • PyQt5\n"
+            "  • Matplotlib\n\n"
+            "License: MIT"
+        )
+        QMessageBox.about(self, "About Home_Gydromet", about_text)
+    
+    def closeEvent(self, event):
+        """Handle application close"""
+        self.update_timer.stop()
+        logger.info("Application closed")
+        event.accept()

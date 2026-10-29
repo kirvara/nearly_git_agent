@@ -115,11 +115,13 @@ class Agent:
             return self.cmd_run(argument)
         elif command == 'обнови-коммит':
             return self.cmd_amend(argument)
-        elif command == 'git-статус':
+        elif command == 'git':
+            return self.cmd_git(argument)
+        elif command == 'git-статус' or command == 'git-status':
             return self.cmd_git_status()
-        elif command == 'git-лог':
+        elif command == 'git-лог' or command == 'git-log':
             return self.cmd_git_log(argument)
-        elif command == 'git-диф':
+        elif command == 'git-диф' or command == 'git-diff':
             return self.cmd_git_diff()
         elif command == 'коммит':
             return self.cmd_commit(argument)
@@ -132,20 +134,26 @@ class Agent:
             return f'Неизвестная команда: {command}\nВведите "помощь" для списка команд.'
 
     def cmd_help(self):
-        """Список команд."""
+        """Список команд, сгруппированный по степени опасности."""
         return (
-            'Доступные команды:\n'
+            'Доступные команды:\n\n'
+            'Безопасные (только чтение, не меняют проект)\n'
             '  помощь                       — этот список\n'
-            '  покажи <файл>                — показать содержимое файла\n'
-            '  открой <файл>                — открыть файл в Блокноте\n'
-            '  измени <файл> <что>          — изменить файл (через Ollama)\n'
-            '  запусти <команда>            — запустить shell-команду\n'
-            '  обнови-коммит <текст>        — изменить сообщение последнего коммита\n'
-            '  git-статус                   — показать git status\n'
-            '  git-лог [N]                  — последние N коммитов (по умолчанию 10)\n'
-            '  git-диф                      — показать текущие изменения\n'
-            '  коммит <текст>               — создать коммит со всеми изменениями\n'
-            '  предложи-коммит              — сгенерировать CC-сообщение через Ollama\n'
+            '  покажи <файл>                — прочитать файл\n'
+            '  git-статус  (git-status)     — что изменено в рабочей копии\n'
+            '  git-диф     (git-diff)       — текущие изменения\n'
+            '  git-лог [N] (git-log)        — последние N коммитов (по умолчанию 10)\n'
+            '  git <подкоманда>             — проброс read-only git (status, log, diff, branch, show, blame, reflog, remote -v)\n'
+            '  предложи-коммит              — предложение CC-сообщения (Ollama)\n\n'
+            'Меняющие (с предупреждением, можно отменить)\n'
+            '  ⚠ открой <файл>              — открыть в Блокноте (создаст пустой, если нет)\n'
+            '                                 ВНИМАНИЕ: барьер синтаксиса не действует!\n\n'
+            'Необратимые (отменить нельзя)\n'
+            '  ⛔ измени <файл> <что>         — перезаписать файл через Ollama\n'
+            '  ⛔ запусти <команда>           — выполнить любую shell-команду\n'
+            '  ⛔ коммит <текст>              — создать коммит со всеми изменениями\n'
+            '  ⛔ обнови-коммит <текст>       — изменить сообщение последнего коммита\n\n'
+            'Прочее\n'
             '  выход                        — выйти из агента'
         )
 
@@ -220,6 +228,34 @@ class Agent:
         result = git_ops.amend_commit_message(argument, cwd=self.cwd)
         if result['success']:
             return 'Сообщение коммита обновлено'
+        return f"Ошибка: {result['stderr']}"
+
+    def cmd_git(self, argument):
+        """Проброс read-only git-подкоманд."""
+        if not argument:
+            return 'Использование: git <подкоманда> [аргументы]'
+        
+        parts = argument.split(maxsplit=1)
+        subcmd = parts[0].lower()
+        
+        allowed = {'status', 'log', 'diff', 'branch', 'show', 'blame', 'reflog', 'remote'}
+        if subcmd not in allowed:
+            return (f"Команда `git {subcmd}` пока не поддерживается в Консоли "
+                    f"(во избежание случайных изменений).\n"
+                    f"Доступны: {', '.join(sorted(allowed))}.")
+        
+        if subcmd == 'remote' and len(parts) > 1:
+            if parts[1].strip() not in ('-v', '--verbose'):
+                return "Разрешено только `git remote -v` (просмотр)."
+
+        git_args = [subcmd]
+        if len(parts) > 1:
+            git_args.extend(parts[1].split())
+
+        result = git_ops.run_git_args(git_args, cwd=self.cwd)
+        if result['success']:
+            output = result['stdout'].strip()
+            return output if output else '(пусто)'
         return f"Ошибка: {result['stderr']}"
 
     def cmd_git_status(self):

@@ -1,0 +1,408 @@
+---
+id: "c016c358"
+title: "plot_widget изменения в передаче"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-04-07T09:18:23.932663"
+modified: "2026-06-04T07:43:58.020719"
+---
+
+# plot_widget.py
+
+import matplotlib
+matplotlib.use('Qt5Agg')
+
+from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.figure import Figure
+from matplotlib.dates import DateFormatter, AutoDateLocator
+import matplotlib.pyplot as plt
+import numpy as np
+from datetime import datetime, timedelta
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QSizePolicy
+from PyQt5.QtCore import Qt, QTimer
+
+# Настройка русских шрифтов
+plt.rcParams['font.family'] = 'DejaVu Sans'
+plt.rcParams['axes.unicode_minus'] = False
+
+NORMAL_PRESSURE_HPA = 1013.25
+
+
+class PressurePlot(FigureCanvas):
+    """График давления за 12 часов в гПа относительно нормы с непрерывной анимацией"""
+    
+    # Целевые метки времени (часов до текущего момента)
+    TARGET_HOURS = [-12, -6, -3, -2, -1]
+    
+    def __init__(self, parent=None, width=4, height=4, dpi=100):
+        self.fig = Figure(figsize=(width, height), dpi=dpi)
+        super().__init__(self.fig)
+        self.setParent(parent)
+        
+        # Данные для 5 столбцов
+        self.bar_values = [None] * 5  # 5 значений давления (мм рт.ст.)
+        
+        # Анимация: текущий шаг (0-5)
+        self.animation_step = 0
+        self.animation_timer = QTimer()
+        self.animation_timer.timeout.connect(self._animation_cycle)
+        self.animation_timer.start(1000)  # 1 секунда
+        
+        self.ax = self.fig.add_subplot(111)
+        self.ax.set_title("Атмосферное давление (отклонение от нормы)", fontsize=10, fontweight='bold')
+        self.ax.set_xlabel("Время (часов до текущего момента)")
+        self.ax.set_ylabel("Отклонение от нормы (гПа)")
+        
+        # Ось Y на правом краю
+        self.ax.yaxis.tick_right()
+        self.ax.yaxis.set_label_position("right")
+        
+        self.ax.grid(True, alpha=0.3, axis='y')
+        
+        # Настройка оси Y: диапазон -6 до +6 с шагом 2
+        self.ax.set_ylim(-7, 7)
+        self.ax.set_yticks([-6, -4, -2, 0, 2, 4, 6])
+        self.ax.set_yticklabels(['-6', '-4', '-2', '0', '+2', '+4', '+6'])
+        
+        # Настройка оси X: метки -12, -6, -3, -2, -1
+        self.ax.set_xlim(-13, 0.5)
+        self.ax.set_xticks(self.TARGET_HOURS)
+        self.ax.set_xticklabels(['-12', '-6', '-3', '-2', '-1'])
+        
+        # Добавление крайних меток (на правом краю)
+        self.ax.text(0.98, 0.95, '< -6', transform=self.ax.transAxes, fontsize=8,
+                    verticalalignment='top', horizontalalignment='right',
+                    bbox=dict(boxstyle='round', facecolor='yellow', alpha=0.5))
+        self.ax.text(0.98, 0.05, '> +6', transform=self.ax.transAxes, fontsize=8,
+                    verticalalignment='bottom', horizontalalignment='right',
+                    bbox=dict(boxstyle='round', facecolor='yellow', alpha=0.5))
+        
+        # Отключаем наклон меток
+        for label in self.ax.get_xticklabels():
+            label.set_rotation(0)
+            label.set_horizontalalignment('center')
+        
+        self.fig.tight_layout()
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+    
+    def _animation_cycle(self):
+        """Цикл анимации: каждую секунду меняет количество отображаемых столбцов"""
+        self.animation_step = (self.animation_step + 1) % 6
+        self._redraw()
+    
+    def _pressure_to_deviation(self, pressure_mm):
+        """Перевод давления из мм рт.ст. в отклонение от нормы (гПа)"""
+        if pressure_mm is None:
+            return None
+        pressure_hpa = pressure_mm / 0.75006
+        return pressure_hpa - NORMAL_PRESSURE_HPA
+    
+    def _draw_discrete_bar(self, x_pos, deviation, bar_width=0.6):
+        """
+        Отрисовка дискретного столбца с шагом 2 гПа и просветами
+        """
+        if deviation is None or abs(deviation) < 0.1:
+            return
+        
+        display_deviation = max(-6, min(6, deviation))
+        
+        if abs(display_deviation) < 0.1:
+            return
+        
+        step = 2.0
+        num_blocks = int(abs(display_deviation) / step)
+        color = '#FF4444' if deviation > 0 else '#4444FF'
+        width = bar_width * 0.7
+        gap_ratio = 0.10
+        block_height_with_gap = step * (1 + gap_ratio)
+        
+        for i in range(num_blocks):
+            if deviation > 0:
+                bottom = i * block_height_with_gap
+                height = step
+            else:
+                bottom = - (i + 1) * block_height_with_gap
+                height = step
+            
+            if i == num_blocks - 1 and abs(display_deviation) % step != 0:
+                last_block_height = abs(display_deviation) - (num_blocks - 1) * step
+                if deviation < 0:
+                    last_block_height = -last_block_height
+                height = last_block_height
+                if deviation > 0:
+                    bottom = i * block_height_with_gap
+            
+            self.ax.bar(x_pos, height, width=width, bottom=bottom,
+                       color=color, alpha=0.85, edgecolor='black', linewidth=0.8)
+    
+    def _interpolate_value(self, target_hour, timestamps, values_mm):
+        """
+        Интерполяция значения для целевого часа
+        
+        Args:
+            target_hour: целевой час (отрицательный, -12..-1)
+            timestamps: список datetime объектов
+            values_mm: список значений давления в мм рт.ст.
+        
+        Returns:
+            интерполированное значение или None
+        """
+        if not timestamps or not values_mm:
+            return None
+        
+        now = timestamps[-1]
+        target_time = now + timedelta(hours=target_hour)
+        
+        # Поиск двух ближайших точек
+        before_idx = -1
+        after_idx = -1
+        
+        for i, ts in enumerate(timestamps):
+            if ts <= target_time:
+                before_idx = i
+            if ts >= target_time and after_idx == -1:
+                after_idx = i
+        
+        # Если есть точное совпадение
+        if before_idx == after_idx and before_idx != -1:
+            return values_mm[before_idx]
+        
+        # Интерполяция
+        if before_idx != -1 and after_idx != -1:
+            ts_before = timestamps[before_idx]
+            ts_after = timestamps[after_idx]
+            val_before = values_mm[before_idx]
+            val_after = values_mm[after_idx]
+            
+            if val_before is None or val_after is None:
+                return None
+            
+            # Линейная интерполяция
+            ratio = (target_time - ts_before).total_seconds() / (ts_after - ts_before).total_seconds()
+            return val_before + ratio * (val_after - val_before)
+        
+        # Если есть только одна точка
+        if before_idx != -1:
+            return values_mm[before_idx]
+        if after_idx != -1:
+            return values_mm[after_idx]
+        
+        return None
+    
+    def update_plot(self, timestamps, pressures_mm):
+        """
+        Обновление данных графика давления
+        
+        Args:
+            timestamps: список временных меток (datetime)
+            pressures_mm: список значений давления (мм рт.ст.)
+        """
+        if not timestamps or not pressures_mm:
+            self.bar_values = [None] * 5
+            self._redraw()
+            return
+        
+        # Вычисляем значения для 5 целевых меток
+        self.bar_values = []
+        for target_hour in self.TARGET_HOURS:
+            value = self._interpolate_value(target_hour, timestamps, pressures_mm)
+            self.bar_values.append(value)
+        
+        self._redraw()
+    
+    def _redraw(self):
+        """Перерисовка графика с текущим шагом анимации"""
+        self.ax.clear()
+        
+        # Настройка осей
+        self.ax.set_title("Атмосферное давление (отклонение от нормы)", fontsize=10, fontweight='bold')
+        self.ax.set_xlabel("Время (часов до текущего момента)")
+        self.ax.set_ylabel("Отклонение от нормы (гПа)")
+        
+        self.ax.yaxis.tick_right()
+        self.ax.yaxis.set_label_position("right")
+        
+        self.ax.set_ylim(-7, 7)
+        self.ax.set_yticks([-6, -4, -2, 0, 2, 4, 6])
+        self.ax.set_yticklabels(['-6', '-4', '-2', '0', '+2', '+4', '+6'])
+        
+        self.ax.set_xlim(-13, 0.5)
+        self.ax.set_xticks(self.TARGET_HOURS)
+        self.ax.set_xticklabels(['-12', '-6', '-3', '-2', '-1'])
+        self.ax.grid(True, alpha=0.3, axis='y')
+        
+        for label in self.ax.get_xticklabels():
+            label.set_rotation(0)
+            label.set_horizontalalignment('center')
+        
+        # Крайние метки
+        self.ax.text(0.98, 0.95, '< -6', transform=self.ax.transAxes, fontsize=8,
+                    verticalalignment='top', horizontalalignment='right',
+                    bbox=dict(boxstyle='round', facecolor='yellow', alpha=0.5))
+        self.ax.text(0.98, 0.05, '> +6', transform=self.ax.transAxes, fontsize=8,
+                    verticalalignment='bottom', horizontalalignment='right',
+                    bbox=dict(boxstyle='round', facecolor='yellow', alpha=0.5))
+        
+        # Отрисовка столбцов в зависимости от шага анимации
+        # Столбцы появляются слева направо? Нет: от правого края к левому
+        # Берём последние animation_step столбцов (самые правые)
+        if self.animation_step > 0:
+            for i in range(-self.animation_step, 0):
+                idx = len(self.TARGET_HOURS) + i
+                if idx >= 0 and idx < len(self.bar_values):
+                    value_mm = self.bar_values[idx]
+                    if value_mm is not None:
+                        deviation = self._pressure_to_deviation(value_mm)
+                        x_pos = self.TARGET_HOURS[idx]
+                        self._draw_discrete_bar(x_pos, deviation)
+        
+        self.fig.tight_layout()
+        self.draw()
+
+
+class WindPlot(FigureCanvas):
+    """График ветра: скорость + направление"""
+    
+    def __init__(self, parent=None, width=5, height=4, dpi=100):
+        self.fig = Figure(figsize=(width, height), dpi=dpi)
+        super().__init__(self.fig)
+        self.setParent(parent)
+        
+        self.ax_speed = self.fig.add_subplot(211)
+        self.ax_dir = self.fig.add_subplot(212)
+        
+        self.ax_speed.set_title("Скорость ветра", fontsize=10, fontweight='bold')
+        self.ax_speed.set_ylabel("Скорость (м/с)")
+        self.ax_speed.grid(True, alpha=0.3)
+        
+        self.ax_dir.set_title("Направление ветра", fontsize=10, fontweight='bold')
+        self.ax_dir.set_ylabel("Направление")
+        self.ax_dir.set_xlabel("Время")
+        self.ax_dir.grid(True, alpha=0.3)
+        
+        self.fig.tight_layout()
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        
+    def update_plot(self, timestamps, wind_speeds, wind_dirs):
+        if not timestamps or not wind_speeds:
+            self.ax_speed.clear()
+            self.ax_dir.clear()
+            self.ax_speed.set_title("Скорость ветра", fontsize=10, fontweight='bold')
+            self.ax_speed.set_ylabel("Скорость (м/с)")
+            self.ax_speed.text(0.5, 0.5, 'Нет данных', transform=self.ax_speed.transAxes,
+                              ha='center', va='center', fontsize=10, color='gray')
+            self.ax_dir.set_title("Направление ветра", fontsize=10, fontweight='bold')
+            self.ax_dir.text(0.5, 0.5, 'Нет данных', transform=self.ax_dir.transAxes,
+                            ha='center', va='center', fontsize=10, color='gray')
+            self.draw()
+            return
+        
+        if len(timestamps) > 12:
+            timestamps = timestamps[-12:]
+            wind_speeds = wind_speeds[-12:]
+            wind_dirs = wind_dirs[-12:]
+        
+        self.ax_speed.clear()
+        self.ax_dir.clear()
+        
+        self.ax_speed.plot(timestamps, wind_speeds, 'g-', linewidth=2, marker='s', markersize=4, label='Скорость')
+        self.ax_speed.fill_between(timestamps, wind_speeds, alpha=0.2, color='green')
+        self.ax_speed.set_title("Скорость ветра", fontsize=10, fontweight='bold')
+        self.ax_speed.set_ylabel("Скорость (м/с)")
+        self.ax_speed.grid(True, alpha=0.3)
+        self.ax_speed.legend(loc='upper right')
+        
+        locator = AutoDateLocator()
+        formatter = DateFormatter('%H:%M')
+        self.ax_speed.xaxis.set_major_locator(locator)
+        self.ax_speed.xaxis.set_major_formatter(formatter)
+        
+        if wind_dirs:
+            dir_map = {'С': 0, 'СВ': 45, 'В': 90, 'ЮВ': 135, 'Ю': 180, 'ЮЗ': 225, 'З': 270, 'СЗ': 315}
+            dir_numeric = [dir_map.get(d, 0) for d in wind_dirs]
+            colors = plt.cm.hsv(np.array(dir_numeric) / 360.0)
+            self.ax_dir.scatter(timestamps, dir_numeric, c=colors, s=50, alpha=0.7)
+            self.ax_dir.plot(timestamps, dir_numeric, '--', alpha=0.3, color='gray')
+            self.ax_dir.set_yticks([0, 45, 90, 135, 180, 225, 270, 315])
+            self.ax_dir.set_yticklabels(['С', 'СВ', 'В', 'ЮВ', 'Ю', 'ЮЗ', 'З', 'СЗ'])
+            self.ax_dir.set_ylim(-22.5, 337.5)
+        
+        self.ax_dir.set_title("Направление ветра", fontsize=10, fontweight='bold')
+        self.ax_dir.set_ylabel("Направление")
+        self.ax_dir.set_xlabel("Время")
+        self.ax_dir.grid(True, alpha=0.3)
+        
+        self.ax_dir.xaxis.set_major_locator(locator)
+        self.ax_dir.xaxis.set_major_formatter(formatter)
+        
+        self.fig.autofmt_xdate(rotation=45)
+        self.fig.tight_layout()
+        self.draw()
+
+
+class CloudCoverPlot(FigureCanvas):
+    """График облачности и осадков"""
+    
+    def __init__(self, parent=None, width=5, height=4, dpi=100):
+        self.fig = Figure(figsize=(width, height), dpi=dpi)
+        super().__init__(self.fig)
+        self.setParent(parent)
+        
+        self.ax = self.fig.add_subplot(111)
+        self.ax.set_title("Облачность и осадки", fontsize=12, fontweight='bold')
+        self.ax.set_xlabel("Время")
+        self.ax.set_ylabel("Облачность (%) / Осадки (мм)")
+        self.ax.grid(True, alpha=0.3)
+        
+        self.fig.tight_layout()
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        
+    def update_plot(self, timestamps, cloudiness, precipitation):
+        if not timestamps:
+            self.ax.clear()
+            self.ax.set_title("Облачность и осадки", fontsize=12, fontweight='bold')
+            self.ax.set_xlabel("Время")
+            self.ax.set_ylabel("Облачность (%) / Осадки (мм)")
+            self.ax.text(0.5, 0.5, 'Нет данных', transform=self.ax.transAxes,
+                        ha='center', va='center', fontsize=14, color='gray')
+            self.ax.grid(True, alpha=0.3)
+            self.draw()
+            return
+        
+        if len(timestamps) > 12:
+            timestamps = timestamps[-12:]
+            cloudiness = cloudiness[-12:] if cloudiness else []
+            precipitation = precipitation[-12:] if precipitation else []
+        
+        self.ax.clear()
+        
+        if cloudiness:
+            self.ax.plot(timestamps, cloudiness, 'b-', linewidth=2, marker='o', markersize=4, label='Облачность')
+            self.ax.fill_between(timestamps, cloudiness, alpha=0.2, color='blue')
+        
+        if precipitation:
+            width = 0.8 * (timestamps[1] - timestamps[0]).total_seconds() / 3600 / 24 if len(timestamps) > 1 else 0.05
+            self.ax.bar(timestamps, precipitation, width=0.05, alpha=0.7, color='cyan', label='Осадки')
+        
+        self.ax.set_title("Облачность и осадки", fontsize=12, fontweight='bold')
+        self.ax.set_xlabel("Время")
+        self.ax.set_ylabel("Облачность (%) / Осадки (мм)")
+        self.ax.grid(True, alpha=0.3)
+        self.ax.legend(loc='upper right')
+        
+        locator = AutoDateLocator()
+        formatter = DateFormatter('%H:%M')
+        self.ax.xaxis.set_major_locator(locator)
+        self.ax.xaxis.set_major_formatter(formatter)
+        
+        self.fig.autofmt_xdate(rotation=45)
+        
+        if precipitation and max(precipitation) > 0:
+            self.ax.legend(loc='upper left')
+        
+        self.draw()
+
+
+def save_plot_to_png(figure, filepath, dpi=150):
+    """Сохраняет график в PNG файл"""
+    figure.savefig(filepath, dpi=dpi, bbox_inches='tight', facecolor='white')

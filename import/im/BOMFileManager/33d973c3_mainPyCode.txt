@@ -1,0 +1,54 @@
+---
+id: "33d973c3"
+title: "mainPyCode"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-04-02T11:28:39.854649"
+modified: "2026-06-04T07:43:57.020544"
+---
+
+# Сохраняем основной код приложения
+$mainPyCode = @'
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, scrolledtext
+import os
+from datetime import datetime
+
+# Импортируем наш file_manager (пока заглушка)
+class FileManager:
+    def detect_encoding(self, file_path):
+        return {'success': True, 'encoding': 'utf-8', 'has_bom': False, 'file_size': 1000}
+    
+    def convert_file_to_utf8(self, file_path, options=None):
+        return {'success': True, 'converted': True, 'message': 'Файл успешно конвертирован'}
+    
+    def analyze_folder_encodings(self, folder_path):
+        return {'success': True, 'encoding_stats': {'utf-8': 5, 'windows-1251': 2}, 'total_files': 7}
+    
+    def convert_folder_to_utf8(self, folder_path, options=None):
+        return {'success': True, 'converted_files': 7, 'total_files': 7}
+
+class BOMFileManagerApp:
+    def __init__(self, root):
+        self.root = root
+        self.file_manager = FileManager()
+        self.current_folder = None
+        self.current_file = None
+        
+        self.setup_ui()
+        
+    def setup_ui(self):
+        """Настройка интерфейса BOM-менеджера"""
+        self.root.title("BOM File Manager - Python")
+        self.root.geometry("1200x800")
+        
+        # Главный контейнер
+        main_frame = ttk.Frame(self.root)
+        main_frame.pack(fill='both', expand=True, padx=10, pady=10)
+        
+        # Заголовок
+        title_frame = ttk.Frame(main_frame)
+        title_frame.pack(fill='x', pady=(

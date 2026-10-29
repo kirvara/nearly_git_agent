@@ -1,0 +1,358 @@
+---
+id: "58364ebf"
+title: "BOMFileManager основной интерфейс"
+content_type: "python"
+imported_from: ""
+imported_at: "2026-04-02T10:53:09.765299"
+modified: "2026-06-04T08:47:39.358354"
+---
+
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, scrolledtext
+import os
+import json
+from datetime import datetime
+
+class BOMFileManager:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("BOM File Manager - Python")
+        self.root.geometry("1400x900")
+        
+        self.current_folder = None
+        self.current_json_file = None
+        self.is_watching = False
+        
+        self.setup_ui()
+        
+    def setup_ui(self):
+        """Создание интерфейса с вкладками"""
+        # Стилизация
+        style = ttk.Style()
+        style.configure('TNotebook', tabposition='n')
+        style.configure('TButton', padding=6)
+        style.configure('Title.TLabel', font=('Arial', 14, 'bold'))
+        
+        # Основной контейнер
+        main_frame = ttk.Frame(self.root)
+        main_frame.pack(fill='both', expand=True, padx=10, pady=10)
+        
+        # Заголовок
+        title_frame = ttk.Frame(main_frame)
+        title_frame.pack(fill='x', pady=(0, 10))
+        
+        title_label = ttk.Label(title_frame, text="🛠️ BOM File Manager - Python", 
+                               style='Title.TLabel')
+        title_label.pack()
+        
+        sub_title = ttk.Label(title_frame, text="Улучшенный детектор BOM и исправление кодировок")
+        sub_title.pack()
+        
+        # Вкладки
+        notebook = ttk.Notebook(main_frame)
+        
+        # Вкладка операций
+        tab_operations = ttk.Frame(notebook)
+        self.setup_operations_tab(tab_operations)
+        
+        # Вкладка JSON анализатора
+        tab_json = ttk.Frame(notebook)
+        self.setup_json_tab(tab_json)
+        
+        # Вкладка наблюдения
+        tab_watch = ttk.Frame(notebook)
+        self.setup_watch_tab(tab_watch)
+        
+        # Вкладка анализа логов
+        tab_logs = ttk.Frame(notebook)
+        self.setup_logs_tab(tab_logs)
+        
+        notebook.add(tab_operations, text="📋 Операции")
+        notebook.add(tab_json, text="🔍 JSON Анализатор")
+        notebook.add(tab_watch, text="👁️ Наблюдение")
+        notebook.add(tab_logs, text="📊 Анализ логов")
+        
+        notebook.pack(fill='both', expand=True)
+        
+        # Лог
+        log_frame = ttk.LabelFrame(main_frame, text="Журнал событий")
+        log_frame.pack(fill='x', pady=(10, 0))
+        
+        self.log_text = scrolledtext.ScrolledText(log_frame, height=8, wrap=tk.WORD)
+        self.log_text.pack(fill='both', expand=True, padx=5, pady=5)
+        self.log_text.config(state='disabled')
+        
+        self.add_to_log("✅ Приложение готово к работе")
+    
+    def setup_operations_tab(self, parent):
+        """Вкладка основных операций с файлами"""
+        # Выбор папки
+        folder_frame = ttk.LabelFrame(parent, text="📁 Рабочая папка")
+        folder_frame.pack(fill='x', padx=10, pady=5)
+        
+        folder_subframe = ttk.Frame(folder_frame)
+        folder_subframe.pack(fill='x', padx=5, pady=5)
+        
+        self.folder_path_var = tk.StringVar(value="Папка не выбрана")
+        folder_label = ttk.Label(folder_subframe, textvariable=self.folder_path_var, 
+                                relief='sunken', padding=5)
+        folder_label.pack(side='left', fill='x', expand=True)
+        
+        ttk.Button(folder_subframe, text="Выбрать папку", 
+                  command=self.select_folder).pack(side='right', padx=5)
+        
+        # Операции с файлами
+        operations_frame = ttk.LabelFrame(parent, text="🛠️ Операции с файлами")
+        operations_frame.pack(fill='both', expand=True, padx=10, pady=5)
+        
+        # Сетка кнопок
+        buttons_grid = ttk.Frame(operations_frame)
+        buttons_grid.pack(fill='both', expand=True, padx=5, pady=5)
+        
+        operations = [
+            ("🔓 Очистка BOM + Разблокировка", self.remove_bom_unlock),
+            ("🧹 Очистка BOM + Блокировка", self.clean_bom_lock),
+            ("🔒 Только блокировка", self.lock_only),
+            ("🔓 Только разблокировка", self.unlock_only),
+            ("🔍 Сканировать на BOM", self.scan_bom),
+            ("🛠️ Конвертировать в UTF-8", self.convert_to_utf8)
+        ]
+        
+        for i, (text, command) in enumerate(operations):
+            btn = ttk.Button(buttons_grid, text=text, command=command)
+            btn.grid(row=i//2, column=i%2, sticky='ew', padx=5, pady=5)
+            buttons_grid.grid_columnconfigure(i%2, weight=1)
+        
+        for i in range((len(operations)+1)//2):
+            buttons_grid.grid_rowconfigure(i, weight=1)
+    
+    def setup_json_tab(self, parent):
+        """Вкладка JSON анализатора"""
+        # Выбор JSON файла
+        file_frame = ttk.LabelFrame(parent, text="📄 JSON файл")
+        file_frame.pack(fill='x', padx=10, pady=5)
+        
+        file_subframe = ttk.Frame(file_frame)
+        file_subframe.pack(fill='x', padx=5, pady=5)
+        
+        self.json_path_var = tk.StringVar(value="Файл не выбран")
+        file_label = ttk.Label(file_subframe, textvariable=self.json_path_var,
+                              relief='sunken', padding=5)
+        file_label.pack(side='left', fill='x', expand=True)
+        
+        ttk.Button(file_subframe, text="Выбрать JSON", 
+                  command=self.select_json_file).pack(side='right', padx=5)
+        
+        # Операции с JSON
+        json_ops_frame = ttk.Frame(parent)
+        json_ops_frame.pack(fill='x', padx=10, pady=5)
+        
+        ttk.Button(json_ops_frame, text="✅ Проверить JSON", 
+                  command=self.validate_json).pack(side='left', padx=5)
+        ttk.Button(json_ops_frame, text="🔧 Исправить JSON", 
+                  command=self.fix_json).pack(side='left', padx=5)
+        
+        # Результаты проверки JSON
+        result_frame = ttk.LabelFrame(parent, text="📋 Результаты проверки")
+        result_frame.pack(fill='both', expand=True, padx=10, pady=5)
+        
+        self.json_result_text = scrolledtext.ScrolledText(result_frame, wrap=tk.WORD)
+        self.json_result_text.pack(fill='both', expand=True, padx=5, pady=5)
+        self.json_result_text.config(state='disabled')
+    
+    def setup_watch_tab(self, parent):
+        """Вкладка наблюдения за папкой"""
+        watch_frame = ttk.LabelFrame(parent, text="👁️ Наблюдение за папкой")
+        watch_frame.pack(fill='both', expand=True, padx=10, pady=5)
+        
+        # Настройки наблюдения
+        settings_frame = ttk.Frame(watch_frame)
+        settings_frame.pack(fill='x', padx=5, pady=5)
+        
+        self.watch_bom_var = tk.BooleanVar(value=True)
+        self.watch_lock_var = tk.BooleanVar(value=True)
+        
+        ttk.Checkbutton(settings_frame, text="Авто-очистка BOM", 
+                       variable=self.watch_bom_var).pack(side='left', padx=10)
+        ttk.Checkbutton(settings_frame, text="Авто-блокировка", 
+                       variable=self.watch_lock_var).pack(side='left', padx=10)
+        
+        # Статус наблюдения
+        status_frame = ttk.Frame(watch_frame)
+        status_frame.pack(fill='x', padx=5, pady=5)
+        
+        self.watch_status_var = tk.StringVar(value="⏸️ Наблюдение не активно")
+        status_label = ttk.Label(status_frame, textvariable=self.watch_status_var,
+                                relief='sunken', padding=5)
+        status_label.pack(fill='x')
+        
+        # Кнопки управления
+        buttons_frame = ttk.Frame(watch_frame)
+        buttons_frame.pack(fill='x', padx=5, pady=5)
+        
+        self.start_watch_btn = ttk.Button(buttons_frame, text="▶️ Начать наблюдение",
+                                         command=self.start_watching)
+        self.start_watch_btn.pack(side='left', padx=5)
+        
+        self.stop_watch_btn = ttk.Button(buttons_frame, text="⏹️ Остановить",
+                                        command=self.stop_watching, state='disabled')
+        self.stop_watch_btn.pack(side='left', padx=5)
+    
+    def setup_logs_tab(self, parent):
+        """Вкладка анализа логов"""
+        # Загрузка лога
+        load_frame = ttk.LabelFrame(parent, text="📁 Загрузка лога")
+        load_frame.pack(fill='x', padx=10, pady=5)
+        
+        load_subframe = ttk.Frame(load_frame)
+        load_subframe.pack(fill='x', padx=5, pady=5)
+        
+        ttk.Button(load_subframe, text="Выбрать файл лога",
+                  command=self.select_log_file).pack(side='left', padx=5)
+        ttk.Button(load_subframe, text="Анализировать лог",
+                  command=self.analyze_log).pack(side='left', padx=5)
+        
+        # Поле для вставки лога
+        log_input_frame = ttk.LabelFrame(parent, text="📝 Вставьте лог для анализа")
+        log_input_frame.pack(fill='both', expand=True, padx=10, pady=5)
+        
+        self.log_input_text = scrolledtext.ScrolledText(log_input_frame, wrap=tk.WORD)
+        self.log_input_text.pack(fill='both', expand=True, padx=5, pady=5)
+    
+    def add_to_log(self, message):
+        """Добавление сообщения в лог"""
+        self.log_text.config(state='normal')
+        timestamp = datetime.now().strftime("[%H:%M:%S]")
+        self.log_text.insert(tk.END, f"{timestamp} {message}\n")
+        self.log_text.config(state='disabled')
+        self.log_text.see(tk.END)
+    
+    def select_folder(self):
+        """Выбор рабочей папки"""
+        folder_path = filedialog.askdirectory(title="Выберите рабочую папку")
+        if folder_path:
+            self.current_folder = folder_path
+            self.folder_path_var.set(folder_path)
+            self.add_to_log(f"✅ Выбрана папка: {folder_path}")
+    
+    def select_json_file(self):
+        """Выбор JSON файла"""
+        file_path = filedialog.askopenfilename(
+            title="Выберите JSON файл",
+            filetypes=[("JSON files", "*.json"), ("All files", "*.*")]
+        )
+        if file_path:
+            self.current_json_file = file_path
+            self.json_path_var.set(os.path.basename(file_path))
+            self.add_to_log(f"✅ Выбран JSON файл: {os.path.basename(file_path)}")
+    
+    def select_log_file(self):
+        """Выбор файла лога"""
+        file_path = filedialog.askopenfilename(
+            title="Выберите файл лога",
+            filetypes=[("Log files", "*.log"), ("Text files", "*.txt"), ("All files", "*.*")]
+        )
+        if file_path:
+            try:
+                with open(file_path, 'r', encoding='utf-8') as f:
+                    content = f.read()
+                self.log_input_text.delete(1.0, tk.END)
+                self.log_input_text.insert(1.0, content)
+                self.add_to_log(f"✅ Загружен лог: {os.path.basename(file_path)}")
+            except Exception as e:
+                messagebox.showerror("Ошибка", f"Не удалось загрузить файл: {e}")
+    
+    # Основные функции операций (заглушки - реализуем позже)
+    def remove_bom_unlock(self):
+        if not self.current_folder:
+            messagebox.showwarning("Предупреждение", "Сначала выберите папку")
+            return
+        self.add_to_log("🔓 Запуск очистки BOM и разблокировки...")
+        # TODO: Реализовать
+    
+    def clean_bom_lock(self):
+        if not self.current_folder:
+            messagebox.showwarning("Предупреждение", "Сначала выберите папку")
+            return
+        self.add_to_log("🧹 Запуск очистки BOM и блокировки...")
+        # TODO: Реализовать
+    
+    def lock_only(self):
+        if not self.current_folder:
+            messagebox.showwarning("Предупреждение", "Сначала выберите папку")
+            return
+        self.add_to_log("🔒 Запуск блокировки файлов...")
+        # TODO: Реализовать
+    
+    def unlock_only(self):
+        if not self.current_folder:
+            messagebox.showwarning("Предупреждение", "Сначала выберите папку")
+            return
+        self.add_to_log("🔓 Запуск разблокировки файлов...")
+        # TODO: Реализовать
+    
+    def scan_bom(self):
+        if not self.current_folder:
+            messagebox.showwarning("Предупреждение", "Сначала выберите папку")
+            return
+        self.add_to_log("🔍 Сканирование папки на наличие BOM...")
+        # TODO: Реализовать
+    
+    def convert_to_utf8(self):
+        if not self.current_folder:
+            messagebox.showwarning("Предупреждение", "Сначала выберите папку")
+            return
+        self.add_to_log("🛠️ Конвертация файлов в UTF-8...")
+        # TODO: Реализовать
+    
+    def validate_json(self):
+        if not self.current_json_file:
+            messagebox.showwarning("Предупреждение", "Сначала выберите JSON файл")
+            return
+        self.add_to_log("✅ Проверка JSON файла...")
+        # TODO: Реализовать
+    
+    def fix_json(self):
+        if not self.current_json_file:
+            messagebox.showwarning("Предупреждение", "Сначала выберите JSON файл")
+            return
+        self.add_to_log("🔧 Исправление JSON файла...")
+        # TODO: Реализовать
+    
+    def analyze_log(self):
+        log_content = self.log_input_text.get(1.0, tk.END).strip()
+        if not log_content:
+            messagebox.showwarning("Предупреждение", "Введите или загрузите лог для анализа")
+            return
+        self.add_to_log("📊 Анализ лога...")
+        # TODO: Реализовать
+    
+    def start_watching(self):
+        if not self.current_folder:
+            messagebox.showwarning("Предупреждение", "Сначала выберите папку для наблюдения")
+            return
+        self.is_watching = True
+        self.watch_status_var.set("✅ Наблюдение активно")
+        self.start_watch_btn.config(state='disabled')
+        self.stop_watch_btn.config(state='normal')
+        self.add_to_log("👁️ Наблюдение за папкой запущено")
+        # TODO: Реализовать
+    
+    def stop_watching(self):
+        self.is_watching = False
+        self.watch_status_var.set("⏸️ Наблюдение не активно")
+        self.start_watch_btn.config(state='normal')
+        self.stop_watch_btn.config(state='disabled')
+        self.add_to_log("⏹️ Наблюдение остановлено")
+        # TODO: Реализовать
+
+def main():
+    root = tk.Tk()
+    app = BOMFileManager(root)
+    root.mainloop()
+
+if __name__ == "__main__":
+    main()

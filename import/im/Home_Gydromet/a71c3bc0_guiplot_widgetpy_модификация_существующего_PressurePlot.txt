@@ -1,0 +1,165 @@
+---
+id: "a71c3bc0"
+title: "gui/plot_widget.py (модификация существующего PressurePlot"
+content_type: "python"
+imported_from: ""
+imported_at: "2026-04-07T19:09:34.362172"
+modified: "2026-06-04T08:34:28.894185"
+---
+
+# Добавить в gui/plot_widget.py (модификация существующего PressurePlot)
+
+class PressurePlot(FigureCanvas):
+    """Pressure bar chart with dual Y axes: mmHg (left) and hPa (right)."""
+    
+    BAR_LABELS = ['-12', '-6', '-3', '-2', '-1']
+    BAR_POSITIONS = [0, 1, 2, 3, 4]
+    
+    # Conversion: 1 mmHg = 1.33322 hPa
+    MMHG_TO_HPA = 1.33322
+    
+    def __init__(self, parent=None, width=5, height=4, dpi=100):
+        self.fig, self.ax_mmhg = plt.subplots(figsize=(width, height), dpi=dpi)
+        super().__init__(self.fig)
+        self.setParent(parent)
+        
+        # Create second Y axis (hPa)
+        self.ax_hpa = self.ax_mmhg.twinx()
+        
+        self.pressure_data_mmhg = [0] * 5
+        self.pressure_data_hpa = [0] * 5
+        self.animation_step = 0
+        self.animation_timer = QTimer()
+        self.animation_timer.timeout.connect(self._animate)
+        
+        self._setup_axes()
+        
+    def _setup_axes(self):
+        """Configure dual Y axes."""
+        # Left axis (mmHg)
+        self.ax_mmhg.set_ylabel("Pressure (mmHg)", color='blue')
+        self.ax_mmhg.tick_params(axis='y', colors='blue')
+        
+        # Right axis (hPa)
+        self.ax_hpa.yaxis.set_label_position("right")
+        self.ax_hpa.yaxis.tick_right()
+        self.ax_hpa.set_ylabel("Pressure (hPa)", color='red')
+        self.ax_hpa.tick_params(axis='y', colors='red')
+        
+        # X axis
+        self.ax_mmhg.set_xticks(self.BAR_POSITIONS)
+        self.ax_mmhg.set_xticklabels(self.BAR_LABELS)
+        self.ax_mmhg.set_xlabel("Hours before now")
+        
+        # Grid
+        self.ax_mmhg.grid(True, axis='y', linestyle='--', alpha=0.7)
+        
+        self.fig.tight_layout()
+        
+    def _mmhg_to_hpa(self, mmhg):
+        """Convert mmHg to hPa."""
+        if mmhg is None:
+            return None
+        return mmhg * self.MMHG_TO_HPA
+        
+    def update_data(self, hourly_data):
+        """Extract pressure at target hours."""
+        if not hourly_data:
+            return
+            
+        now = datetime.now()
+        target_hours = [-12, -6, -3, -2, -1]
+        
+        for i, hours_back in enumerate(target_hours):
+            target_time = now + timedelta(hours=hours_back)
+            
+            closest = None
+            min_diff = float('inf')
+            
+            for entry in hourly_data:
+                dt_str = entry.get('datetime', '')
+                if dt_str:
+                    try:
+                        dt = datetime.fromisoformat(dt_str.replace('Z', '+00:00'))
+                        diff = abs((dt - target_time).total_seconds())
+                        if diff < min_diff:
+                            min_diff = diff
+                            closest = entry
+                    except:
+                        pass
+            
+            if closest:
+                # Visual Crossing returns pressure in mmHg already
+                pressure_mmhg = closest.get('pressure', closest.get('pressure_mmhg', None))
+                if pressure_mmhg is not None:
+                    self.pressure_data_mmhg[i] = pressure_mmhg
+                    self.pressure_data_hpa[i] = self._mmhg_to_hpa(pressure_mmhg)
+                else:
+                    self.pressure_data_mmhg[i] = None
+                    self.pressure_data_hpa[i] = None
+            else:
+                self.pressure_data_mmhg[i] = None
+                self.pressure_data_hpa[i] = None
+                
+        self._plot()
+        
+    def _plot(self):
+        """Draw bars on mmHg axis, hPa axis auto-syncs."""
+        self.ax_mmhg.clear()
+        self.ax_hpa.clear()
+        self._setup_axes()
+        
+        valid_data_mmhg = []
+        valid_positions = []
+        
+        for i, pressure_mmhg in enumerate(self.pressure_data_mmhg[:self.animation_step + 1]):
+            if pressure_mmhg is not None:
+                valid_data_mmhg.append(pressure_mmhg)
+                valid_positions.append(self.BAR_POSITIONS[i])
+        
+        if valid_data_mmhg:
+            bars = self.ax_mmhg.bar(valid_positions, valid_data_mmhg, 
+                                    color='steelblue', alpha=0.8, width=0.6)
+            
+            # Add mmHg labels on top
+            for bar, val_mmhg in zip(bars, valid_data_mmhg):
+                y_pos = bar.get_height() + 1
+                self.ax_mmhg.text(bar.get_x() + bar.get_width()/2, y_pos,
+                                 f'{val_mmhg:.0f} mmHg', ha='center', va='bottom',
+                                 fontsize=8, color='blue')
+                
+                # Add hPa label below
+                val_hpa = self._mmhg_to_hpa(val_mmhg)
+                self.ax_mmhg.text(bar.get_x() + bar.get_width()/2, y_pos - 3,
+                                 f'{val_hpa:.0f} hPa', ha='center', va='top',
+                                 fontsize=8, color='red')
+        
+        # Sync hPa axis limits
+        if valid_data_mmhg:
+            min_mmhg = min(valid_data_mmhg)
+            max_mmhg = max(valid_data_mmhg)
+            padding = max(5, (max_mmhg - min_mmhg) * 0.2)
+            self.ax_mmhg.set_ylim(min_mmhg - padding, max_mmhg + padding)
+            
+            min_hpa = self._mmhg_to_hpa(min_mmhg - padding)
+            max_hpa = self._mmhg_to_hpa(max_mmhg + padding)
+            self.ax_hpa.set_ylim(min_hpa, max_hpa)
+        
+        self.draw()
+        
+    def _animate(self):
+        """Animation cycle."""
+        self.animation_step = (self.animation_step + 1) % 6
+        self._plot()
+        
+    def start_animation(self):
+        self.animation_step = 0
+        self.animation_timer.start(1000)
+        
+    def stop_animation(self):
+        self.animation_timer.stop()
+        
+    def show_all_bars(self):
+        self.animation_timer.stop()
+        self.animation_step = 5
+        self._plot()

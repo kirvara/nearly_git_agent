@@ -1,0 +1,11 @@
+---
+id: "b8c1084c"
+title: "Запуск проекта"
+content_type: "bash"
+imported_from: "pathfinding_project"
+imported_at: "2026-06-12T19:21:10.759617"
+modified: "2026-06-12T19:21:10.759617"
+---
+
+cd pathfinding_project
+python main.py

@@ -1,0 +1,79 @@
+---
+id: "7bd0cc6c"
+title: "Загрузка и управление фоновыми изображениями карт"
+content_type: "python"
+imported_from: "pathfinding_project"
+imported_at: "2026-06-12T19:00:36.129453"
+modified: "2026-06-12T19:00:36.129453"
+---
+
+"""Загрузка и управление фоновыми изображениями карт"""
+
+import os
+from PIL import Image
+from ..core.constants import GRID_WIDTH, MAP_SIZE, CELL_SIZE, MAP_OFFSETS, AVAILABLE_MAPS
+from .resources import MAPS_DIR, DEFAULT_IMAGE_PATH
+
+class MapManager:
+    """Управление фоновыми изображениями карт"""
+    
+    def __init__(self):
+        self.full_image = None
+        self._load_all_maps()
+    
+    def _load_map_for_region(self, map_name, target_height):
+        """Загружает карту для конкретного региона с сохранением пропорций"""
+        map_filename = map_name.lower().replace('+', '') + ".png"
+        map_path = os.path.join(MAPS_DIR, map_filename)
+        
+        try:
+            if os.path.exists(map_path):
+                img = Image.open(map_path)
+            else:
+                img = Image.open(DEFAULT_IMAGE_PATH)
+        except Exception:
+            # Цветные фоны для каждого региона
+            colors = {
+                "Лагри": (200, 220, 200),
+                "Акватория": (200, 200, 240),
+                "Одиллита": (240, 220, 180),
+                "Хакабон+": (220, 200, 220)
+            }
+            color = colors.get(map_name, (240, 240, 240))
+            img = Image.new('RGB', (GRID_WIDTH, target_height), color)
+        
+        # Сохраняем пропорции
+        orig_width, orig_height = img.size
+        target_width = GRID_WIDTH
+        
+        scale = min(target_width / orig_width, target_height / orig_height)
+        new_width = int(orig_width * scale)
+        new_height = int(orig_height * scale)
+        
+        resized = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
+        
+        # Центрируем на фоне
+        result = Image.new('RGB', (target_width, target_height), (240, 240, 240))
+        paste_x = (target_width - new_width) // 2
+        paste_y = (target_height - new_height) // 2
+        result.paste(resized, (paste_x, paste_y))
+        
+        return result
+    
+    def _load_all_maps(self):
+        """Собирает полную карту из отдельных изображений регионов"""
+        self.full_image = Image.new('RGB', (GRID_WIDTH, GRID_HEIGHT), (240, 240, 240))
+        
+        for map_name in AVAILABLE_MAPS:
+            offset = MAP_OFFSETS[map_name]
+            region_height = MAP_SIZE * CELL_SIZE
+            region_img = self._load_map_for_region(map_name, region_height)
+            self.full_image.paste(region_img, (0, offset * CELL_SIZE))
+    
+    def get_full_image(self):
+        """Возвращает полное изображение карты"""
+        return self.full_image
+    
+    def reload(self):
+        """Перезагружает все карты"""
+        self._load_all_maps()

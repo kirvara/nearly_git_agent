@@ -1,0 +1,381 @@
+---
+id: "4a6b6bc1"
+title: "ДЕТАЛЬНЫЙ ПЛАН РЕФАКТОРИНГА NEARLYGIT"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-10-13T07:57:44.746114"
+modified: "2026-10-13T07:57:44.743116"
+---
+
+ДЕТАЛЬНЫЙ ПЛАН РЕФАКТОРИНГА NEARLYGIT
+ЭТАП 1: ПОДГОТОВКА
+Шаг 1.1: Создание структуры папок
+Действие: Создать в D:\refactor_nearly_git следующие папки:
+
+core/
+
+ui/
+
+utils/
+
+resources/
+
+Ожидание: Подтверждение от пользователя о создании папок
+
+Шаг 1.2: Создание файла core/__init__.py
+Действие: Создать пустой файл D:\refactor_nearly_git\core\__init__.py
+
+Ожидание: Подтверждение от пользователя
+
+Шаг 1.3: Создание файла ui/__init__.py
+Действие: Создать пустой файл D:\refactor_nearly_git\ui\__init__.py
+
+Ожидание: Подтверждение от пользователя
+
+Шаг 1.4: Создание файла utils/__init__.py
+Действие: Создать пустой файл D:\refactor_nearly_git\utils\__init__.py
+
+Ожидание: Подтверждение от пользователя
+
+Шаг 1.5: Копирование исходного файла
+Действие: Скопировать nearly_git_desktop.py в D:\refactor_nearly_git\main.py
+
+Ожидание: Подтверждение от пользователя, что файл скопирован
+
+ЭТАП 2: СОЗДАНИЕ МОДУЛЯ ОБРАБОТКИ ОШИБОК
+Шаг 2.1: Создание файла utils/errors.py
+Действие: Создать файл D:\refactor_nearly_git\utils\errors.py с кодом:
+
+python
+# FILE: utils/errors.py
+# -*- coding: utf-8 -*-
+
+import sys
+import traceback
+from tkinter import messagebox
+
+def safe_execute(func, error_msg="Ошибка"):
+    """Декоратор для безопасного выполнения функций"""
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except Exception as e:
+            print(f"{error_msg}: {e}")
+            traceback.print_exc()
+            messagebox.showerror("Ошибка", f"{error_msg}\n\n{str(e)}")
+            return None
+    return wrapper
+
+def show_error_and_wait(exc_type, exc_value, exc_traceback):
+    """Глобальный перехват ошибок"""
+    print("\n" + "="*60)
+    print("❌ КРИТИЧЕСКАЯ ОШИБКА:")
+    print("="*60)
+    traceback.print_exception(exc_type, exc_value, exc_traceback)
+    print("="*60)
+    print("\n⚠️ Программа будет закрыта.")
+    print("Нажмите Enter для выхода...")
+    input()
+    sys.exit(1)
+Ожидание: Подтверждение от пользователя о создании файла и его тестировании
+
+ЭТАП 3: СОЗДАНИЕ МОДУЛЯ БАЗЫ ДАННЫХ
+Шаг 3.1: Создание файла core/database.py
+Действие: Создать файл D:\refactor_nearly_git\core\database.py с кодом (полный код модуля БД)
+
+Ожидание: Подтверждение от пользователя о создании файла
+
+Шаг 3.2: Тестирование модуля БД
+Действие: Пользователь запускает тест: создаёт экземпляр Database, проверяет создание таблиц
+
+Ожидание: Результат тестирования от пользователя
+
+ЭТАП 4: СОЗДАНИЕ МОДУЛЯ РАБОТЫ С ФАЙЛАМИ
+Шаг 4.1: Создание файла core/file_utils.py
+Действие: Создать файл D:\refactor_nearly_git\core\file_utils.py с кодом:
+
+python
+# FILE: core/file_utils.py
+# -*- coding: utf-8 -*-
+
+import os
+import hashlib
+
+def get_file_hash(file_path):
+    """Вычисляет MD5 хэш файла"""
+    try:
+        with open(file_path, 'rb') as f:
+            return hashlib.md5(f.read()).hexdigest()
+    except:
+        return None
+
+def format_size(size):
+    """Форматирует размер файла в читаемый вид"""
+    for unit in ['Б', 'КБ', 'МБ', 'ГБ']:
+        if size < 1024.0:
+            return f"{size:.1f} {unit}"
+        size /= 1024.0
+    return f"{size:.1f} ТБ"
+
+def is_binary_file(file_path):
+    """Проверяет, является ли файл бинарным"""
+    try:
+        with open(file_path, 'rb') as f:
+            chunk = f.read(1024)
+            if not chunk:
+                return False
+            # Если есть нулевые байты или непечатаемые символы
+            if b'\x00' in chunk:
+                return True
+            # Проверяем процент печатаемых символов
+            printable = sum(1 for b in chunk if 32 <= b <= 126 or b in (9, 10, 13))
+            return printable / len(chunk) < 0.7
+    except:
+        return True
+
+def read_file_content(file_path, encoding='utf-8'):
+    """Читает содержимое файла с указанной кодировкой"""
+    try:
+        with open(file_path, 'rb') as f:
+            data = f.read()
+        
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            return None
+    except:
+        return None
+Ожидание: Подтверждение от пользователя о создании файла и его тестировании
+
+ЭТАП 5: СОЗДАНИЕ МОДУЛЯ УПРАВЛЕНИЯ ИНДЕКСОМ
+Шаг 5.1: Создание файла core/index.py
+Действие: Создать файл D:\refactor_nearly_git\core\index.py с кодом (полный код модуля индекса)
+
+Ожидание: Подтверждение от пользователя о создании файла
+
+Шаг 5.2: Тестирование модуля индекса
+Действие: Пользователь создаёт репозиторий, добавляет файлы в индекс, проверяет сохранение
+
+Ожидание: Результат тестирования от пользователя
+
+ЭТАП 6: СОЗДАНИЕ МОДУЛЯ УПРАВЛЕНИЯ ВЕТКАМИ
+Шаг 6.1: Создание файла core/branch.py
+Действие: Создать файл D:\refactor_nearly_git\core\branch.py с кодом (полный код модуля веток)
+
+Ожидание: Подтверждение от пользователя о создании файла
+
+Шаг 6.2: Тестирование модуля веток
+Действие: Пользователь создаёт ветки, переключается между ними, проверяет изоляцию индексов
+
+Ожидание: Результат тестирования от пользователя
+
+ЭТАП 7: СОЗДАНИЕ МОДУЛЯ КОММИТОВ
+Шаг 7.1: Создание файла core/commit.py
+Действие: Создать файл D:\refactor_nearly_git\core\commit.py с кодом (полный код модуля коммитов)
+
+Ожидание: Подтверждение от пользователя о создании файла
+
+Шаг 7.2: Тестирование модуля коммитов
+Действие: Пользователь создаёт коммиты, проверяет историю, родительские связи
+
+Ожидание: Результат тестирования от пользователя
+
+ЭТАП 8: СОЗДАНИЕ МОДУЛЯ РЕПОЗИТОРИЯ (ФАСАД)
+Шаг 8.1: Создание файла core/repository.py
+Действие: Создать файл D:\refactor_nearly_git\core\repository.py с кодом (полный код модуля-фасада)
+
+Ожидание: Подтверждение от пользователя о создании файла
+
+Шаг 8.2: Тестирование модуля репозитория
+Действие: Пользователь тестирует все операции через фасад (открытие, создание, сканирование)
+
+Ожидание: Результат тестирования от пользователя
+
+ЭТАП 9: СОЗДАНИЕ МОДУЛЯ ГОРЯЧИХ КЛАВИШ
+Шаг 9.1: Создание файла utils/hotkeys.py
+Действие: Создать файл D:\refactor_nearly_git\utils\hotkeys.py с кодом:
+
+python
+# FILE: utils/hotkeys.py
+# -*- coding: utf-8 -*-
+
+def setup_hotkeys(root, callbacks):
+    """
+    Настраивает горячие клавиши
+    
+    callbacks: словарь { 'open': func, 'create': func, ... }
+    """
+    root.bind('<Control-o>', lambda e: callbacks.get('open', lambda: None)())
+    root.bind('<Control-n>', lambda e: callbacks.get('create', lambda: None)())
+    root.bind('<Control-s>', lambda e: callbacks.get('save', lambda: None)())
+    root.bind('<Control-q>', lambda e: callbacks.get('quit', lambda: None)())
+    root.bind('<Control-x>', lambda e: callbacks.get('cut', lambda: None)())
+    root.bind('<Control-c>', lambda e: callbacks.get('copy', lambda: None)())
+    root.bind('<Control-v>', lambda e: callbacks.get('paste', lambda: None)())
+    root.bind('<Control-a>', lambda e: callbacks.get('select_all', lambda: None)())
+    root.bind('<F5>', lambda e: callbacks.get('scan', lambda: None)())
+    root.bind('<Control-Shift-C>', lambda e: callbacks.get('commit', lambda: None)())
+    root.bind('<Control-h>', lambda e: callbacks.get('history', lambda: None)())
+    root.bind('<Control-1>', lambda e: callbacks.get('tab1', lambda: None)())
+    root.bind('<Control-2>', lambda e: callbacks.get('tab2', lambda: None)())
+    root.bind('<Control-3>', lambda e: callbacks.get('tab3', lambda: None)())
+    root.bind('<Control-4>', lambda e: callbacks.get('tab4', lambda: None)())
+    root.bind('<Control-b>', lambda e: callbacks.get('branch_create', lambda: None)())
+    root.bind('<Control-Shift-B>', lambda e: callbacks.get('branch_switch', lambda: None)())
+Ожидание: Подтверждение от пользователя о создании файла
+
+ЭТАП 10: СОЗДАНИЕ МОДУЛЯ ДИАЛОГОВ
+Шаг 10.1: Создание файла ui/dialogs.py
+Действие: Создать файл D:\refactor_nearly_git\ui\dialogs.py с кодом (все диалоги из исходной программы)
+
+Ожидание: Подтверждение от пользователя о создании файла
+
+Шаг 10.2: Тестирование диалогов
+Действие: Пользователь открывает каждый диалог, проверяет работу
+
+Ожидание: Результат тестирования от пользователя
+
+ЭТАП 11: СОЗДАНИЕ ГЛАВНОГО ОКНА
+Шаг 11.1: Создание файла ui/main_window.py
+Действие: Создать файл D:\refactor_nearly_git\ui\main_window.py с кодом (главный класс приложения)
+
+Ожидание: Подтверждение от пользователя о создании файла
+
+Шаг 11.2: Первый запуск рефакторинговой версии
+Действие: Пользователь запускает main.py (который импортирует ui.main_window)
+
+Ожидание: Результат тестирования от пользователя (работает/не работает)
+
+Шаг 11.3: Сравнение функциональности
+Действие: Пользователь сравнивает рефакторинговую версию с оригиналом
+
+Ожидание: Подтверждение, что все функции работают идентично
+
+ЭТАП 12: ДОБАВЛЕНИЕ НОВОЙ ФИЧИ - СЕМАНТИЧЕСКОЕ ВЕРСИОНИРОВАНИЕ
+Шаг 12.1: Создание файла core/version.py
+Действие: Создать файл D:\refactor_nearly_git\core\version.py с кодом:
+
+python
+# FILE: core/version.py
+# -*- coding: utf-8 -*-
+
+import re
+
+class VersionManager:
+    def __init__(self, db, repo_id):
+        self.db = db
+        self.repo_id = repo_id
+    
+    def get_current_version(self):
+        """Получает последнюю версию из истории коммитов"""
+        self.db.cursor.execute('''
+            SELECT subject FROM commits 
+            WHERE repo_id = ? 
+            ORDER BY timestamp DESC LIMIT 10
+        ''', (self.repo_id,))
+        commits = self.db.cursor.fetchall()
+        
+        version = [0, 0, 0]
+        for (subject,) in commits:
+            if subject.startswith('feat'):
+                version[0] += 1
+                version[1] = 0
+                version[2] = 0
+            elif subject.startswith('fix'):
+                version[1] += 1
+                version[2] = 0
+            elif subject.startswith(('docs', 'style', 'refactor', 'test', 'chore')):
+                version[2] += 1
+        
+        return f"{version[0]}.{version[1]}.{version[2]}"
+    
+    def suggest_next_version(self, commit_subject):
+        """Предлагает следующую версию на основе типа коммита"""
+        current = self.get_current_version()
+        major, minor, patch = map(int, current.split('.'))
+        
+        if commit_subject.startswith('feat'):
+            return f"{major + 1}.0.0"
+        elif commit_subject.startswith('fix'):
+            return f"{major}.{minor + 1}.0"
+        else:
+            return f"{major}.{minor}.{patch + 1}"
+Ожидание: Подтверждение от пользователя о создании файла
+
+Шаг 12.2: Интеграция версионирования в интерфейс
+Действие: Добавить в ui/main_window.py отображение текущей версии
+
+Ожидание: Подтверждение от пользователя о внесении изменений
+
+Шаг 12.3: Тестирование версионирования
+Действие: Пользователь создаёт коммиты разных типов, проверяет изменение версии
+
+Ожидание: Результат тестирования от пользователя
+
+ЭТАП 13: ДОБАВЛЕНИЕ НОВОЙ ФИЧИ - ТЕГИ
+Шаг 13.1: Расширение БД для тегов
+Действие: Добавить в core/database.py таблицу tags
+
+Ожидание: Подтверждение от пользователя о внесении изменений
+
+Шаг 13.2: Создание модуля тегов core/tag.py
+Действие: Создать файл с методами создания и получения тегов
+
+Ожидание: Подтверждение от пользователя о создании файла
+
+Шаг 13.3: Интеграция тегов в интерфейс
+Действие: Добавить кнопку "Создать тег" и отображение тегов в истории
+
+Ожидание: Подтверждение от пользователя о внесении изменений
+
+Шаг 13.4: Тестирование тегов
+Действие: Пользователь создаёт теги, проверяет их отображение
+
+Ожидание: Результат тестирования от пользователя
+
+ЭТАП 14: ЗАВЕРШЕНИЕ РЕФАКТОРИНГА
+Шаг 14.1: Создание файла main.py (точка входа)
+Действие: Создать D:\refactor_nearly_git\main.py:
+
+python
+# FILE: main.py
+# -*- coding: utf-8 -*-
+
+import sys
+from tkinter import Tk
+from ui.main_window import NearlyGitApp
+from utils.errors import show_error_and_wait
+
+if __name__ == "__main__":
+    try:
+        sys.excepthook = show_error_and_wait
+        root = Tk()
+        app = NearlyGitApp(root)
+        root.protocol("WM_DELETE_WINDOW", app.on_closing)
+        root.mainloop()
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        input("\nНажмите Enter для выхода...")
+Ожидание: Подтверждение от пользователя о создании файла
+
+Шаг 14.2: Финальное тестирование
+Действие: Пользователь полностью тестирует все функции рефакторинговой версии
+
+Ожидание: Результат тестирования от пользователя
+
+Шаг 14.3: Сравнение с оригиналом
+Действие: Пользователь проверяет, что все функции работают не хуже оригинала
+
+Ожидание: Подтверждение о завершении рефакторинга
+
+📌 ВАЖНЫЕ ПРИНЦИПЫ РАБОТЫ:
+Один модуль за раз - никогда не выводить больше одного полного файла
+
+Ждать подтверждения - после каждого шага ждать "ГОТОВО" или "ОК" от пользователя
+
+Тестирование - перед переходом к следующему модулю пользователь тестирует текущий
+
+Сохранение логики - все модули пишутся с нуля, но с полным сохранением исходной логики
+
+Новые фичи только после полного рефакторинга и тестирования

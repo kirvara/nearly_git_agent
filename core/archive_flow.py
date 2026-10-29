@@ -17,10 +17,11 @@
 - не обновляет last_archive_time в настройках (это вызывающий код).
 
 Поле stage в результате говорит GUI, где остановились:
-- 'empty' — нечего архивировать;
-- 'pc'    — упал шаг создания архива;
-- 'cloud' — упал шаг копирования в облако;
-- 'done'  — всё прошло успешно.
+- 'empty'  — нечего архивировать;
+- 'syntax' — барьер синтаксиса не пройден (issues заполнены);
+- 'pc'     — упал шаг создания архива;
+- 'cloud'  — упал шаг копирования в облако;
+- 'done'   — всё прошло успешно.
 """
 
 from __future__ import annotations
@@ -35,6 +36,8 @@ from core.archive import (
     Archiver,
     copy_to_cloud,
 )
+
+from core.archive_full import FullArchiver
 from core.files import ChangedFile
 from core.journal import JournalEntry, append_failure, mark_resolved
 
@@ -47,7 +50,7 @@ from core.journal import JournalEntry, append_failure, mark_resolved
 class ArchiveFlowResult:
     """Результат run_archive_flow()."""
     ok: bool
-    stage: str = 'done'      # 'empty' | 'pc' | 'cloud' | 'done'
+    stage: str = 'done'      # 'empty' | 'syntax' | 'pc' | 'cloud' | 'done'
     archive_path: Path | None = None
     cloud_path: Path | None = None
     pc_error: str | None = None
@@ -58,6 +61,7 @@ class ArchiveFlowResult:
     pruned: int = 0
     journaled: bool = False
     resolved_count: int = 0
+    issues: list | None = None   # list[SyntaxIssue] при stage='syntax'
 
 
 # ---------------------------------------------------------------------------
@@ -254,14 +258,16 @@ def do_archive_once(
 
     Внутри:
     1. get_changed_files(project_root)
-    2. run_archive_flow(...)
-    3. при ok=True — обновить last_archive_time в settings.json.
+    2. барьер синтаксиса по набору (vault/ и удалённые — skipped)
+    3. run_archive_flow(...)
+    4. при ok=True — обновить last_archive_time в settings.json.
 
     Возвращает ArchiveFlowResult. Исключений не бросает
     (все ошибки попадают в результат).
 
     Используется:
-    - ui/git_tab._do_archive (в потоке);
+    - ui/git/git_archive.run_archive (в потоке);
+    - ui/gui._archive_tick (таймер);
     - ui/gui.on_closing (синхронно, при закрытии окна).
 
     Не делает: не показывает диалогов, не пишет в панель GUI,
@@ -281,6 +287,24 @@ def do_archive_once(
             stage='pc',
             pc_error='git_error',
             pc_message=f'Не удалось получить список файлов: {e}',
+        )
+
+    # 1.1 Добавляем файлы из vault/ (они вне git)
+    from core.files import get_vault_files
+    vault_files = get_vault_files(project_root)
+    if files is not None:
+        files.extend(vault_files)
+    else:
+        files = vault_files
+
+    # 1.2 Барьер синтаксиса: «всё или ничего» по набору
+    from core.syntax.barrier import check_changed_files
+    barrier = check_changed_files(files, project_root)
+    if not barrier.ok:
+        return ArchiveFlowResult(
+            ok=False,
+            stage='syntax',
+            issues=barrier.issues,
         )
 
     # 2. Прогон архивации
@@ -305,3 +329,100 @@ def do_archive_once(
             pass
 
     return result
+
+# ---------------------------------------------------------------------------
+# Полный архив: отдельный путь, не связан с delta
+# ---------------------------------------------------------------------------
+
+def run_full_archive_flow(
+    project_root: str | os.PathLike,
+    reason: ArchiveReason,
+    settings: dict,
+    now: datetime | None = None,
+) -> ArchiveFlowResult:
+    """Полный архив проекта: диск → облако.
+
+    В отличие от run_archive_flow:
+    - не требует списка изменённых файлов (архивируется всё дерево);
+    - не ротирует архивы (full-*.zip не смываются автоматикой);
+    - не пишет в журнал неудач (full-архив ручной, ошибка видна в GUI).
+
+    Возвращает ArchiveFlowResult (stage: 'pc' | 'cloud' | 'done').
+    Исключений не бросает.
+    """
+    now = now or datetime.now()
+
+    # Шаг 1: создать полный архив на диск
+    archiver = FullArchiver(project_root)
+    archive_result = archiver.create_full_archive(reason, now=now)
+
+    if not archive_result.ok:
+        return ArchiveFlowResult(
+            ok=False,
+            stage='pc',
+            pc_error=archive_result.error,
+            pc_message=archive_result.message,
+        )
+
+    archive_path = archive_result.path
+
+    # Шаг 2: облако (если включено)
+    cloud_enabled = bool(settings.get('cloud_enabled', False))
+    cloud_path: Path | None = None
+    cloud_error: str | None = None
+    cloud_message: str | None = None
+
+    if cloud_enabled:
+        cloud_dir = settings.get('cloud_dir', '')
+        if not cloud_dir:
+            cloud_error = 'cloud_dir_missing'
+            cloud_message = 'Папка облака не задана в настройках'
+        else:
+            copy_result = copy_to_cloud(archive_path, cloud_dir)
+            if not copy_result.ok:
+                cloud_error = copy_result.error
+                cloud_message = copy_result.message
+
+        if cloud_error is not None:
+            return ArchiveFlowResult(
+                ok=False,
+                stage='cloud',
+                archive_path=archive_path,
+                cloud_attempted=True,
+                cloud_error=cloud_error,
+                cloud_message=cloud_message,
+            )
+
+        cloud_path = copy_result.path
+
+    return ArchiveFlowResult(
+        ok=True,
+        stage='done',
+        archive_path=archive_path,
+        cloud_path=cloud_path,
+        cloud_attempted=cloud_enabled,
+    )
+
+
+def do_full_archive_once(
+    project_root: str | os.PathLike,
+    settings: dict,
+    reason: ArchiveReason = ArchiveReason.MANUAL,
+    now: datetime | None = None,
+) -> ArchiveFlowResult:
+    """Синхронно выполнить полный архив один раз.
+
+    В отличие от do_archive_once:
+    - не вызывает get_changed_files (full-архив не зависит от изменений);
+    - не обновляет last_archive_time (это время delta-таймера).
+
+    Используется: ui/git/git_archive.py (в потоке).
+    """
+    now = now or datetime.now()
+
+    return run_full_archive_flow(
+        project_root,
+        reason,
+        settings,
+        now=now,
+    )

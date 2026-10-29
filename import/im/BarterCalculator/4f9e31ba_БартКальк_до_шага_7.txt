@@ -1,0 +1,3500 @@
+---
+id: "4f9e31ba"
+title: "БартКальк до шага 7"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-06-15T12:24:37.755152"
+modified: "2026-06-15T12:24:37.755152"
+---
+
+📋 Следующие шаги (по плану):
+Шаг	Модуль	Статус
+3	utils/helpers.py	✅ Создан
+4	utils/icons.py	⏳ Ожидает
+5	utils/widgets.py	⏳ Ожидает
+6	models/barter_item.py	⏳ Ожидает
+7-8	models/database.py	⏳ Ожидает
+9	views/calculator_tab.py	⏳ Ожидает
+10	views/editor_tab.py	⏳ Ожидает
+11	views/dialogs.py	⏳ Ожидает
+12	views/main_window.py	⏳ Ожидает
+13	main.py	⏳ Ожидает
+Когда будете готовы продолжить — напишите "Продолжаем" или "ШАГ 4". 🚀
+
+Проблема: ветка Modules не показывается в списке веток по кнопке Переключить
+Понял! Ветка Modules не отображается в списке для переключения, потому что она не сохранена в БД nearly_Git как ветка репозитория.
+
+Причина:
+В nearly_Git ветки хранятся в таблице branches и привязываются к конкретному репозиторию (по repo_id). Если вы создали ветку через Ctrl+B, но не сделали коммит — она могла не сохраниться.
+
+Решение:
+Способ 1: Создать ветку заново через интерфейс nearly_Git
+Откройте репозиторий D:\Projects\barter_calculator_v2 в nearly_Git Desktop
+
+Нажмите Ctrl+B (Создать ветку)
+
+Введите имя: Modules
+
+Нажмите "Создать"
+
+Теперь ветка должна появиться в списке (Ctrl+Shift+B)
+
+Способ 2: Создать ветку через прямое добавление в БД (если знаете ID репозитория)
+sql
+-- Узнать ID репозитория
+SELECT id, path, name FROM repositories;
+
+-- Добавить ветку Modules
+INSERT INTO branches (repo_id, name, commit_id) 
+VALUES (ID_репозитория, 'Modules', NULL);
+Способ 3: Сделать коммит в ветке Modules
+Если ветка была создана, но не активна — переключитесь на неё, сделайте коммит, и она сохранится.
+
+Проверка:
+После создания ветки, в nearly_Git Desktop:
+
+Нажмите Ctrl+Shift+B (Переключить ветку)
+
+В списке должна появиться Modules
+
+Какой способ выберем?
+
+Почему не работают горячие клавиши в тестовом поле создания ветки?
+Это известная особенность Tkinter: горячие клавиши не работают в диалоговых окнах (Toplevel) по умолчанию, потому что они привязаны к главному окну (self.root.bind()), а фокус находится в диалоге.
+
+Решение:
+Нужно привязать горячие клавиши непосредственно к диалоговому окну.
+
+Исправленный метод create_branch_dialog:
+python
+def create_branch_dialog(self):
+    """Диалог создания ветки"""
+    if not self.current_repo_id:
+        messagebox.showwarning("Ошибка", "Сначала откройте репозиторий")
+        return
+    
+    dialog = Toplevel(self.root)
+    dialog.title("Создание ветки")
+    dialog.geometry("400x200")
+    dialog.transient(self.root)
+    dialog.grab_set()
+    
+    Label(dialog, text="Название ветки:", font=("Segoe UI", 11)).pack(pady=10)
+    branch_name = Entry(dialog, font=("Segoe UI", 11), width=30)
+    branch_name.pack(pady=5)
+    branch_name.focus()
+    
+    # Привязываем Enter к созданию ветки
+    def on_enter(event):
+        create()
+    
+    branch_name.bind('<Return>', on_enter)
+    
+    # Привязываем Escape к закрытию
+    def on_escape(event):
+        dialog.destroy()
+    
+    dialog.bind('<Escape>', on_escape)
+    
+    def create():
+        name = branch_name.get().strip()
+        if not name:
+            return
+        if not re.match(r'^[a-zA-Z0-9_\-/]+$', name):
+            messagebox.showerror("Ошибка", "Название может содержать буквы, цифры, _, -, /")
+            return
+        
+        try:
+            # Получаем текущий коммит
+            current_commit = None
+            self.cursor.execute('''
+                SELECT id FROM commits 
+                WHERE repo_id = ? AND branch_name = ? 
+                ORDER BY timestamp DESC LIMIT 1
+            ''', (self.current_repo_id, self.current_branch))
+            result = self.cursor.fetchone()
+            if result:
+                current_commit = result[0]
+            
+            self.cursor.execute('''
+                INSERT INTO branches (repo_id, name, commit_id)
+                VALUES (?, ?, ?)
+            ''', (self.current_repo_id, name, current_commit))
+            self.conn.commit()
+            
+            self.status_bar.config(text=f"✅ Ветка '{name}' создана")
+            messagebox.showinfo("Успех", f"Ветка '{name}' создана")
+            dialog.destroy()
+            
+        except sqlite3.IntegrityError:
+            messagebox.showerror("Ошибка", f"Ветка '{name}' уже существует")
+        except Exception as e:
+            messagebox.showerror("Ошибка", str(e))
+    
+    Button(dialog, text="Создать", command=create, bg="#27ae60", fg="white").pack(pady=10)
+    
+    # Также привязываем Enter к кнопке
+    dialog.bind('<Return>', lambda e: create())
+Что добавлено:
+branch_name.bind('<Return>', on_enter) — Enter в поле ввода создаёт ветку
+
+dialog.bind('<Escape>', on_escape) — Escape закрывает диалог
+
+dialog.bind('<Return>', lambda e: create()) — Enter в любом месте диалога создаёт ветку
+
+Аналогично для switch_branch_dialog:
+python
+# Добавьте в диалог переключения ветки
+dialog.bind('<Escape>', lambda e: dialog.destroy())
+branch_listbox.bind('<Double-1>', lambda e: switch())  # двойной клик переключает
+Хотите, выведу полный исправленный код для обоих диалогов?
+
+Да, выведи полный исправленный код для обоих диалогов, надеюсь после этого в главном окне горячие клавиши останутся рабочими.
+python
+# ==================== МЕТОДЫ ДЛЯ РАБОТЫ С ВЕТКАМИ (ИСПРАВЛЕННЫЕ) ====================
+
+def create_branch_dialog(self):
+    """Диалог создания ветки с поддержкой горячих клавиш"""
+    if not self.current_repo_id:
+        messagebox.showwarning("Ошибка", "Сначала откройте репозиторий")
+        return
+    
+    dialog = Toplevel(self.root)
+    dialog.title("Создание ветки")
+    dialog.geometry("400x200")
+    dialog.transient(self.root)
+    dialog.grab_set()
+    
+    Label(dialog, text="Название ветки:", font=("Segoe UI", 11)).pack(pady=10)
+    branch_name = Entry(dialog, font=("Segoe UI", 11), width=30)
+    branch_name.pack(pady=5)
+    branch_name.focus()
+    
+    # Привязываем Enter к созданию ветки
+    def on_enter(event):
+        create()
+    
+    branch_name.bind('<Return>', on_enter)
+    
+    # Привязываем Escape к закрытию
+    def on_escape(event):
+        dialog.destroy()
+    
+    dialog.bind('<Escape>', on_escape)
+    
+    def create():
+        name = branch_name.get().strip()
+        if not name:
+            messagebox.showwarning("Ошибка", "Введите название ветки")
+            return
+        if not re.match(r'^[a-zA-Z0-9_\-/]+$', name):
+            messagebox.showerror("Ошибка", "Название может содержать буквы, цифры, _, -, /")
+            return
+        
+        try:
+            # Получаем текущий коммит
+            current_commit = None
+            self.cursor.execute('''
+                SELECT id FROM commits 
+                WHERE repo_id = ? AND branch_name = ? 
+                ORDER BY timestamp DESC LIMIT 1
+            ''', (self.current_repo_id, self.current_branch))
+            result = self.cursor.fetchone()
+            if result:
+                current_commit = result[0]
+            
+            self.cursor.execute('''
+                INSERT INTO branches (repo_id, name, commit_id)
+                VALUES (?, ?, ?)
+            ''', (self.current_repo_id, name, current_commit))
+            self.conn.commit()
+            
+            self.status_bar.config(text=f"✅ Ветка '{name}' создана")
+            messagebox.showinfo("Успех", f"Ветка '{name}' создана")
+            dialog.destroy()
+            
+        except sqlite3.IntegrityError:
+            messagebox.showerror("Ошибка", f"Ветка '{name}' уже существует")
+        except Exception as e:
+            messagebox.showerror("Ошибка", str(e))
+    
+    Button(dialog, text="Создать", command=create, bg="#27ae60", fg="white").pack(pady=10)
+    
+    # Enter в любом месте диалога создаёт ветку
+    dialog.bind('<Return>', lambda e: create())
+
+
+def switch_branch_dialog(self):
+    """Диалог переключения ветки с поддержкой горячих клавиш"""
+    if not self.current_repo_id:
+        messagebox.showwarning("Ошибка", "Сначала откройте репозиторий")
+        return
+    
+    branches = self.load_branches()
+    if not branches:
+        messagebox.showinfo("Информация", "Нет веток. Сначала создайте ветку (Ctrl+B)")
+        return
+    
+    dialog = Toplevel(self.root)
+    dialog.title("Переключение ветки")
+    dialog.geometry("400x350")
+    dialog.transient(self.root)
+    dialog.grab_set()
+    
+    Label(dialog, text="Выберите ветку:", font=("Segoe UI", 11)).pack(pady=10)
+    
+    branch_listbox = Listbox(dialog, font=("Segoe UI", 10), height=12)
+    branch_listbox.pack(fill=BOTH, expand=True, padx=10, pady=5)
+    
+    for branch in branches:
+        name, commit = branch
+        commit_display = f" ({commit[:8]})" if commit else " (нет коммитов)"
+        branch_listbox.insert(END, f"{name}{commit_display}")
+        if name == self.current_branch:
+            branch_listbox.itemconfig(END, bg='#d4edda')
+    
+    # Привязываем Escape к закрытию
+    def on_escape(event):
+        dialog.destroy()
+    
+    dialog.bind('<Escape>', on_escape)
+    
+    # Двойной клик для переключения
+    def on_double_click(event):
+        switch()
+    
+    branch_listbox.bind('<Double-1>', on_double_click)
+    
+    # Enter для переключения
+    def on_enter(event):
+        switch()
+    
+    dialog.bind('<Return>', on_enter)
+    
+    def switch():
+        selection = branch_listbox.curselection()
+        if not selection:
+            messagebox.showwarning("Ошибка", "Выберите ветку")
+            return
+        
+        selected = branch_listbox.get(selection[0])
+        branch_name = selected.split(' (')[0]
+        
+        if branch_name == self.current_branch:
+            messagebox.showinfo("Информация", f"Уже на ветке '{branch_name}'")
+            dialog.destroy()
+            return
+        
+        try:
+            self.current_branch = branch_name
+            self.cursor.execute('UPDATE repositories SET current_branch = ? WHERE id = ?',
+                               (self.current_branch, self.current_repo_id))
+            self.conn.commit()
+            
+            # Загружаем индекс для этой ветки
+            self.load_index()
+            
+            self.branch_label.config(text=self.current_branch)
+            self.status_bar.config(text=f"🔄 Переключено на ветку: {self.current_branch}")
+            
+            self.scan()
+            self.load_history()
+            self.build_file_tree()
+            
+            messagebox.showinfo("Успех", f"Переключено на ветку '{branch_name}'")
+            dialog.destroy()
+            
+        except Exception as e:
+            messagebox.showerror("Ошибка", str(e))
+    
+    Button(dialog, text="Переключиться", command=switch, bg="#3498db", fg="white").pack(pady=10)
+Краткое описание добавленных горячих клавиш:
+Для диалога создания ветки:
+Клавиша	Действие
+Enter (в поле ввода)	Создать ветку
+Enter (в любом месте)	Создать ветку
+Escape	Закрыть диалог
+Для диалога переключения ветки:
+Клавиша	Действие
+Enter	Переключиться на выбранную ветку
+Double Click (двойной клик)	Переключиться на выбранную ветку
+Escape	Закрыть диалог
+Горячие клавиши главного окна (Ctrl+B, Ctrl+Shift+B, F5 и т.д.) остаются рабочими, потому что они привязаны к self.root (главному окну) и не затрагиваются этими изменениями.
+
+Мне нужен полный исправленный код
+python
+# FILE: nearly_git_desktop.py - С ВЕТКАМИ, ОБРАБОТКОЙ ОШИБОК И СПИСКОМ РЕПОЗИТОРИЕВ
+# -*- coding: utf-8 -*-
+
+import os
+import sys
+import hashlib
+import sqlite3
+import re
+import threading
+from datetime import datetime
+from pathlib import Path
+from tkinter import *
+from tkinter import ttk, filedialog, messagebox
+
+# ==================== ОБРАБОТКА ОШИБОК ====================
+def safe_execute(func, error_msg="Ошибка"):
+    """Декоратор для безопасного выполнения функций"""
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except Exception as e:
+            print(f"{error_msg}: {e}")
+            import traceback
+            traceback.print_exc()
+            messagebox.showerror("Ошибка", f"{error_msg}\n\n{str(e)}")
+            return None
+    return wrapper
+
+def show_error_and_wait(exc_type, exc_value, exc_traceback):
+    """Глобальный перехват ошибок"""
+    import traceback
+    print("\n" + "="*60)
+    print("❌ КРИТИЧЕСКАЯ ОШИБКА:")
+    print("="*60)
+    traceback.print_exception(exc_type, exc_value, exc_traceback)
+    print("="*60)
+    print("\n⚠️ Программа будет закрыта.")
+    print("Нажмите Enter для выхода...")
+    input()
+    sys.exit(1)
+
+sys.excepthook = show_error_and_wait
+
+# Попытка импорта PIL
+try:
+    from PIL import Image, ImageTk
+    PIL_AVAILABLE = True
+except ImportError:
+    PIL_AVAILABLE = False
+
+USER_HOME = os.path.expanduser("~")
+DB_PATH = os.path.join(USER_HOME, ".nearly_git.db")
+
+class NearlyGit:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("nearly_Git Desktop - Система контроля версий")
+        self.root.geometry("1400x850")
+        
+        # Переменные
+        self.current_path = None
+        self.current_repo_id = None
+        self.current_files = {}
+        self.scanned_files = {}
+        self.folder_states = {}
+        self.current_branch = "main"
+        self.current_scan_status = {'new': [], 'modified': [], 'deleted': []}
+        self.current_encoding = 'utf-8'
+        self.scanning = False
+        self.icon_cache = {}
+        
+        # Подключаем БД
+        self.init_database()
+        
+        # Создаем интерфейс
+        self.create_menu()
+        self.create_notebook()
+        self.create_progress_bar()
+        self.create_branch_panel()
+        
+        # Статус бар
+        self.status_bar = Label(root, text="✅ Готов к работе", bd=1, relief=SUNKEN, anchor=W)
+        self.status_bar.pack(side=BOTTOM, fill=X)
+        
+        # Горячие клавиши
+        self.setup_hotkeys()
+        
+        # Загружаем последний репозиторий
+        self.load_last_repo()
+        
+        # Приветствие
+        self.status_text.insert(END, "╔════════════════════════════════════════════════════════════╗\n")
+        self.status_text.insert(END, "║     🚀 nearly_Git Desktop - Система контроля версий         ║\n")
+        self.status_text.insert(END, "║     🌿 Поддержка веток: ВКЛЮЧЕНА                            ║\n")
+        self.status_text.insert(END, "╚════════════════════════════════════════════════════════════╝\n\n")
+        self.status_text.insert(END, "💡 Совет: Нажмите Ctrl+O для открытия репозитория\n")
+        self.status_text.insert(END, "🌿 Для работы с ветками используйте меню 'Репозиторий'\n")
+    
+    def init_database(self):
+        """Инициализация БД с поддержкой веток"""
+        try:
+            self.conn = sqlite3.connect(DB_PATH)
+            self.cursor = self.conn.cursor()
+            
+            # Таблица репозиториев (с текущей веткой)
+            self.cursor.execute('''
+                CREATE TABLE IF NOT EXISTS repositories (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    path TEXT UNIQUE NOT NULL,
+                    name TEXT NOT NULL,
+                    current_branch TEXT DEFAULT 'main',
+                    last_used TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            ''')
+            
+            # Таблица веток
+            self.cursor.execute('''
+                CREATE TABLE IF NOT EXISTS branches (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    repo_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    commit_id TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (repo_id) REFERENCES repositories(id),
+                    UNIQUE(repo_id, name)
+                )
+            ''')
+            
+            # Таблица коммитов (с указанием ветки)
+            self.cursor.execute('''
+                CREATE TABLE IF NOT EXISTS commits (
+                    id TEXT PRIMARY KEY,
+                    repo_id INTEGER NOT NULL,
+                    branch_name TEXT DEFAULT 'main',
+                    subject TEXT NOT NULL,
+                    body TEXT,
+                    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    file_count INTEGER,
+                    parent_hash TEXT
+                )
+            ''')
+            
+            # Таблица индекса (с учётом ветки)
+            self.cursor.execute('''
+                CREATE TABLE IF NOT EXISTS index_state (
+                    repo_id INTEGER NOT NULL,
+                    branch_name TEXT NOT NULL,
+                    file_path TEXT NOT NULL,
+                    file_hash TEXT NOT NULL,
+                    PRIMARY KEY (repo_id, branch_name, file_path)
+                )
+            ''')
+            
+            self.conn.commit()
+        except Exception as e:
+            print(f"Ошибка БД: {e}")
+    
+    def create_branch_panel(self):
+        """Панель информации о ветках в верхней части"""
+        self.branch_frame = Frame(self.root, bg="#34495e", height=35)
+        self.branch_frame.pack(fill=X)
+        self.branch_frame.pack_propagate(False)
+        
+        Label(self.branch_frame, text="🌿 Текущая ветка:", 
+              font=("Segoe UI", 9), bg="#34495e", fg="white").pack(side=LEFT, padx=10)
+        
+        self.branch_label = Label(self.branch_frame, text="main", 
+                                   font=("Segoe UI", 9, "bold"), bg="#34495e", fg="#27ae60")
+        self.branch_label.pack(side=LEFT, padx=5)
+        
+        Button(self.branch_frame, text="➕ Создать ветку", command=self.create_branch_dialog,
+               bg="#27ae60", fg="white", font=("Segoe UI", 8), padx=10).pack(side=RIGHT, padx=5, pady=3)
+        
+        Button(self.branch_frame, text="🔄 Переключить", command=self.switch_branch_dialog,
+               bg="#3498db", fg="white", font=("Segoe UI", 8), padx=10).pack(side=RIGHT, padx=5, pady=3)
+    
+    def create_progress_bar(self):
+        self.progress_frame = Frame(self.root, bg="#f0f0f0", height=30)
+        self.progress_frame.pack(fill=X, padx=10, pady=(0, 5))
+        self.progress_frame.pack_propagate(False)
+        
+        self.progress_label = Label(self.progress_frame, text="", bg="#f0f0f0", font=("Segoe UI", 9))
+        self.progress_label.pack(side=LEFT, padx=5)
+        
+        self.progress_bar = ttk.Progressbar(self.progress_frame, mode='determinate', length=400)
+        self.progress_bar.pack(side=LEFT, padx=5, fill=X, expand=True)
+        
+        self.progress_percent = Label(self.progress_frame, text="0%", bg="#f0f0f0", font=("Segoe UI", 9))
+        self.progress_percent.pack(side=LEFT, padx=5)
+        
+        self.progress_frame.pack_forget()
+    
+    def show_progress(self, show=True):
+        try:
+            if show:
+                self.progress_frame.pack(fill=X, padx=10, pady=(0, 5))
+            else:
+                self.progress_frame.pack_forget()
+        except:
+            pass
+    
+    def update_progress(self, current, total, label=""):
+        try:
+            percent = int((current / total) * 100) if total > 0 else 0
+            self.progress_bar['value'] = percent
+            self.progress_percent.config(text=f"{percent}%")
+            if label:
+                self.progress_label.config(text=label)
+            self.root.update_idletasks()
+        except:
+            pass
+    
+    def create_menu(self):
+        menubar = Menu(self.root)
+        self.root.config(menu=menubar)
+        
+        # Файл
+        file_menu = Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Файл", menu=file_menu)
+        file_menu.add_command(label="Открыть репозиторий", command=self.open_repo, accelerator="Ctrl+O")
+        file_menu.add_command(label="Создать репозиторий", command=self.create_repo, accelerator="Ctrl+N")
+        file_menu.add_separator()
+        file_menu.add_command(label="Сохранить состояние", command=self.save_state, accelerator="Ctrl+S")
+        file_menu.add_separator()
+        file_menu.add_command(label="Выход", command=self.on_closing, accelerator="Ctrl+Q")
+        
+        # Правка
+        edit_menu = Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Правка", menu=edit_menu)
+        edit_menu.add_command(label="Вырезать", command=self.cut_text, accelerator="Ctrl+X")
+        edit_menu.add_command(label="Копировать", command=self.copy_text, accelerator="Ctrl+C")
+        edit_menu.add_command(label="Вставить", command=self.paste_text, accelerator="Ctrl+V")
+        edit_menu.add_separator()
+        edit_menu.add_command(label="Выделить всё", command=self.select_all_text, accelerator="Ctrl+A")
+        
+        # Репозиторий (с ветками)
+        repo_menu = Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Репозиторий", menu=repo_menu)
+        repo_menu.add_command(label="Сканировать изменения", command=self.scan, accelerator="F5")
+        repo_menu.add_command(label="Создать коммит", command=self.commit, accelerator="Ctrl+Shift+C")
+        repo_menu.add_separator()
+        repo_menu.add_command(label="🌿 Создать ветку", command=self.create_branch_dialog, accelerator="Ctrl+B")
+        repo_menu.add_command(label="🔄 Переключить ветку", command=self.switch_branch_dialog, accelerator="Ctrl+Shift+B")
+        repo_menu.add_separator()
+        repo_menu.add_command(label="📋 Список репозиториев", command=self.show_repositories_list)
+        repo_menu.add_separator()
+        repo_menu.add_command(label="Показать историю", command=self.show_history_tab, accelerator="Ctrl+H")
+        
+        # Вид
+        view_menu = Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Вид", menu=view_menu)
+        view_menu.add_command(label="Статус", command=lambda: self.switch_tab(0), accelerator="Ctrl+1")
+        view_menu.add_command(label="Коммит", command=lambda: self.switch_tab(1), accelerator="Ctrl+2")
+        view_menu.add_command(label="История", command=lambda: self.switch_tab(2), accelerator="Ctrl+3")
+        view_menu.add_command(label="Файлы", command=lambda: self.switch_tab(3), accelerator="Ctrl+4")
+        view_menu.add_separator()
+        view_menu.add_command(label="Развернуть всё", command=self.expand_all)
+        view_menu.add_command(label="Свернуть всё", command=self.collapse_all)
+        
+        # Справка
+        help_menu = Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Справка", menu=help_menu)
+        help_menu.add_command(label="О программе", command=self.show_about)
+        help_menu.add_command(label="Горячие клавиши", command=self.show_hotkeys)
+    
+    def setup_hotkeys(self):
+        try:
+            self.root.bind('<Control-o>', lambda e: self.open_repo())
+            self.root.bind('<Control-n>', lambda e: self.create_repo())
+            self.root.bind('<Control-s>', lambda e: self.save_state())
+            self.root.bind('<Control-q>', lambda e: self.on_closing())
+            self.root.bind('<Control-x>', lambda e: self.cut_text())
+            self.root.bind('<Control-c>', lambda e: self.copy_text())
+            self.root.bind('<Control-v>', lambda e: self.paste_text())
+            self.root.bind('<Control-a>', lambda e: self.select_all_text())
+            self.root.bind('<F5>', lambda e: self.scan())
+            self.root.bind('<Control-Shift-C>', lambda e: self.commit())
+            self.root.bind('<Control-h>', lambda e: self.show_history_tab())
+            self.root.bind('<Control-1>', lambda e: self.switch_tab(0))
+            self.root.bind('<Control-2>', lambda e: self.switch_tab(1))
+            self.root.bind('<Control-3>', lambda e: self.switch_tab(2))
+            self.root.bind('<Control-4>', lambda e: self.switch_tab(3))
+            self.root.bind('<Control-b>', lambda e: self.create_branch_dialog())
+            self.root.bind('<Control-Shift-B>', lambda e: self.switch_branch_dialog())
+        except Exception as e:
+            print(f"Ошибка настройки горячих клавиш: {e}")
+    
+    # ==================== МЕТОДЫ ДЛЯ РАБОТЫ С ВЕТКАМИ (С ГОРЯЧИМИ КЛАВИШАМИ) ====================
+    
+    def load_branches(self):
+        """Загружает список веток из БД"""
+        try:
+            if not self.current_repo_id:
+                return []
+            
+            self.cursor.execute('SELECT name, commit_id FROM branches WHERE repo_id = ? ORDER BY name', 
+                               (self.current_repo_id,))
+            return self.cursor.fetchall()
+        except Exception as e:
+            print(f"Ошибка загрузки веток: {e}")
+            return []
+    
+    def create_branch_dialog(self):
+        """Диалог создания ветки с поддержкой горячих клавиш"""
+        if not self.current_repo_id:
+            messagebox.showwarning("Ошибка", "Сначала откройте репозиторий")
+            return
+        
+        dialog = Toplevel(self.root)
+        dialog.title("Создание ветки")
+        dialog.geometry("400x200")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        
+        Label(dialog, text="Название ветки:", font=("Segoe UI", 11)).pack(pady=10)
+        branch_name = Entry(dialog, font=("Segoe UI", 11), width=30)
+        branch_name.pack(pady=5)
+        branch_name.focus()
+        
+        # Привязываем Enter к созданию ветки
+        def on_enter(event):
+            create()
+        
+        branch_name.bind('<Return>', on_enter)
+        
+        # Привязываем Escape к закрытию
+        def on_escape(event):
+            dialog.destroy()
+        
+        dialog.bind('<Escape>', on_escape)
+        
+        def create():
+            name = branch_name.get().strip()
+            if not name:
+                messagebox.showwarning("Ошибка", "Введите название ветки")
+                return
+            if not re.match(r'^[a-zA-Z0-9_\-/]+$', name):
+                messagebox.showerror("Ошибка", "Название может содержать буквы, цифры, _, -, /")
+                return
+            
+            try:
+                # Получаем текущий коммит
+                current_commit = None
+                self.cursor.execute('''
+                    SELECT id FROM commits 
+                    WHERE repo_id = ? AND branch_name = ? 
+                    ORDER BY timestamp DESC LIMIT 1
+                ''', (self.current_repo_id, self.current_branch))
+                result = self.cursor.fetchone()
+                if result:
+                    current_commit = result[0]
+                
+                self.cursor.execute('''
+                    INSERT INTO branches (repo_id, name, commit_id)
+                    VALUES (?, ?, ?)
+                ''', (self.current_repo_id, name, current_commit))
+                self.conn.commit()
+                
+                self.status_bar.config(text=f"✅ Ветка '{name}' создана")
+                messagebox.showinfo("Успех", f"Ветка '{name}' создана")
+                dialog.destroy()
+                
+            except sqlite3.IntegrityError:
+                messagebox.showerror("Ошибка", f"Ветка '{name}' уже существует")
+            except Exception as e:
+                messagebox.showerror("Ошибка", str(e))
+        
+        Button(dialog, text="Создать", command=create, bg="#27ae60", fg="white").pack(pady=10)
+        
+        # Enter в любом месте диалога создаёт ветку
+        dialog.bind('<Return>', lambda e: create())
+    
+    def switch_branch_dialog(self):
+        """Диалог переключения ветки с поддержкой горячих клавиш"""
+        if not self.current_repo_id:
+            messagebox.showwarning("Ошибка", "Сначала откройте репозиторий")
+            return
+        
+        branches = self.load_branches()
+        if not branches:
+            messagebox.showinfo("Информация", "Нет веток. Сначала создайте ветку (Ctrl+B)")
+            return
+        
+        dialog = Toplevel(self.root)
+        dialog.title("Переключение ветки")
+        dialog.geometry("400x350")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        
+        Label(dialog, text="Выберите ветку:", font=("Segoe UI", 11)).pack(pady=10)
+        
+        branch_listbox = Listbox(dialog, font=("Segoe UI", 10), height=12)
+        branch_listbox.pack(fill=BOTH, expand=True, padx=10, pady=5)
+        
+        for branch in branches:
+            name, commit = branch
+            commit_display = f" ({commit[:8]})" if commit else " (нет коммитов)"
+            branch_listbox.insert(END, f"{name}{commit_display}")
+            if name == self.current_branch:
+                branch_listbox.itemconfig(END, bg='#d4edda')
+        
+        # Привязываем Escape к закрытию
+        def on_escape(event):
+            dialog.destroy()
+        
+        dialog.bind('<Escape>', on_escape)
+        
+        # Двойной клик для переключения
+        def on_double_click(event):
+            switch()
+        
+        branch_listbox.bind('<Double-1>', on_double_click)
+        
+        # Enter для переключения
+        def on_enter(event):
+            switch()
+        
+        dialog.bind('<Return>', on_enter)
+        
+        def switch():
+            selection = branch_listbox.curselection()
+            if not selection:
+                messagebox.showwarning("Ошибка", "Выберите ветку")
+                return
+            
+            selected = branch_listbox.get(selection[0])
+            branch_name = selected.split(' (')[0]
+            
+            if branch_name == self.current_branch:
+                messagebox.showinfo("Информация", f"Уже на ветке '{branch_name}'")
+                dialog.destroy()
+                return
+            
+            try:
+                self.current_branch = branch_name
+                self.cursor.execute('UPDATE repositories SET current_branch = ? WHERE id = ?',
+                                   (self.current_branch, self.current_repo_id))
+                self.conn.commit()
+                
+                # Загружаем индекс для этой ветки
+                self.load_index()
+                
+                self.branch_label.config(text=self.current_branch)
+                self.status_bar.config(text=f"🔄 Переключено на ветку: {self.current_branch}")
+                
+                self.scan()
+                self.load_history()
+                self.build_file_tree()
+                
+                messagebox.showinfo("Успех", f"Переключено на ветку '{branch_name}'")
+                dialog.destroy()
+                
+            except Exception as e:
+                messagebox.showerror("Ошибка", str(e))
+        
+        Button(dialog, text="Переключиться", command=switch, bg="#3498db", fg="white").pack(pady=10)
+    
+    # ==================== МЕТОДЫ ДЛЯ РАБОТЫ СО СПИСКОМ РЕПОЗИТОРИЕВ ====================
+    
+    def show_repositories_list(self):
+        """Показывает список всех репозиториев в БД"""
+        try:
+            self.cursor.execute('''
+                SELECT id, path, name, current_branch, last_used 
+                FROM repositories 
+                ORDER BY last_used DESC
+            ''')
+            repos = self.cursor.fetchall()
+            
+            if not repos:
+                messagebox.showinfo("Репозитории", "Нет сохранённых репозиториев")
+                return
+            
+            # Формируем текст для отображения
+            text = "📁 СПИСОК РЕПОЗИТОРИЕВ\n"
+            text += "=" * 50 + "\n\n"
+            
+            for repo in repos:
+                repo_id, path, name, branch, last_used = repo
+                text += f"ID: {repo_id}\n"
+                text += f"📂 Имя: {name}\n"
+                text += f"📍 Путь: {path}\n"
+                text += f"🌿 Ветка: {branch}\n"
+                text += f"🕐 Последнее использование: {last_used}\n"
+                text += "-" * 40 + "\n\n"
+            
+            # Показываем в диалоге
+            dialog = Toplevel(self.root)
+            dialog.title("Список репозиториев")
+            dialog.geometry("700x500")
+            dialog.transient(self.root)
+            
+            text_widget = Text(dialog, font=("Consolas", 9), wrap=WORD)
+            text_widget.pack(fill=BOTH, expand=True, padx=10, pady=10)
+            text_widget.insert(END, text)
+            text_widget.config(state=DISABLED)
+            
+            scrollbar = Scrollbar(dialog, orient=VERTICAL, command=text_widget.yview)
+            scrollbar.pack(side=RIGHT, fill=Y)
+            text_widget.configure(yscrollcommand=scrollbar.set)
+            
+            Button(dialog, text="Закрыть", command=dialog.destroy).pack(pady=10)
+            
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось загрузить список репозиториев:\n{e}")
+    
+    # ==================== ОСТАЛЬНЫЕ МЕТОДЫ ====================
+    
+    def copy_text(self):
+        try:
+            focused = self.root.focus_get()
+            if isinstance(focused, (Text, Entry)):
+                try:
+                    text = focused.get(SEL_FIRST, SEL_LAST)
+                    self.root.clipboard_clear()
+                    self.root.clipboard_append(text)
+                    self.status_bar.config(text=f"Скопировано: {text[:50]}...")
+                except TclError:
+                    pass
+        except:
+            pass
+    
+    def cut_text(self):
+        try:
+            focused = self.root.focus_get()
+            if isinstance(focused, (Text, Entry)):
+                try:
+                    text = focused.get(SEL_FIRST, SEL_LAST)
+                    self.root.clipboard_clear()
+                    self.root.clipboard_append(text)
+                    focused.delete(SEL_FIRST, SEL_LAST)
+                except TclError:
+                    pass
+        except:
+            pass
+    
+    def paste_text(self):
+        try:
+            text = self.root.clipboard_get()
+            focused = self.root.focus_get()
+            if isinstance(focused, (Text, Entry)):
+                focused.insert(INSERT, text)
+        except:
+            pass
+    
+    def select_all_text(self):
+        try:
+            focused = self.root.focus_get()
+            if isinstance(focused, Text):
+                focused.tag_add(SEL, "1.0", END)
+            elif isinstance(focused, Entry):
+                focused.select_range(0, END)
+        except:
+            pass
+    
+    def save_state(self):
+        try:
+            if self.current_repo_id:
+                self.conn.commit()
+                self.status_bar.config(text="Состояние сохранено")
+                messagebox.showinfo("Успех", "Состояние сохранено")
+        except Exception as e:
+            messagebox.showerror("Ошибка", str(e))
+    
+    def switch_tab(self, index):
+        try:
+            self.notebook.select(index)
+        except:
+            pass
+    
+    def show_history_tab(self):
+        self.switch_tab(2)
+        self.load_history()
+    
+    def create_notebook(self):
+        self.notebook = ttk.Notebook(self.root)
+        self.notebook.pack(fill=BOTH, expand=True, padx=10, pady=10)
+        
+        # Вкладка Статус
+        self.status_frame = Frame(self.notebook)
+        self.notebook.add(self.status_frame, text="Статус")
+        self.status_text = Text(self.status_frame, font=("Consolas", 10), wrap=WORD)
+        self.status_text.pack(fill=BOTH, expand=True, padx=10, pady=10)
+        
+        # Вкладка Коммит
+        self.commit_frame = Frame(self.notebook)
+        self.notebook.add(self.commit_frame, text="Коммит")
+        
+        subject_frame = LabelFrame(self.commit_frame, text="ЗАГОЛОВОК (обязательно, до 72 символов)", font=("Segoe UI", 10, "bold"))
+        subject_frame.pack(fill=X, padx=20, pady=10)
+        
+        Label(subject_frame, text="Формат: тип(область): краткое описание", font=("Segoe UI", 9), fg="gray").pack(anchor=W, padx=10)
+        
+        self.commit_subject = Text(subject_frame, height=3, font=("Segoe UI", 11), wrap=WORD)
+        self.commit_subject.pack(fill=X, padx=10, pady=5)
+        
+        self.subject_counter = Label(subject_frame, text="0/72", font=("Segoe UI", 9))
+        self.subject_counter.pack(anchor=W, padx=10)
+        self.commit_subject.bind('<KeyRelease>', self.update_subject_counter)
+        
+        body_frame = LabelFrame(self.commit_frame, text="РАСШИРЕННОЕ ОПИСАНИЕ (необязательно)", font=("Segoe UI", 10, "bold"))
+        body_frame.pack(fill=BOTH, expand=True, padx=20, pady=10)
+        
+        self.commit_body = Text(body_frame, height=8, font=("Segoe UI", 10), wrap=WORD)
+        self.commit_body.pack(fill=BOTH, expand=True, padx=10, pady=5)
+        
+        Button(self.commit_frame, text="Создать коммит (Ctrl+Shift+C)", command=self.commit,
+               bg="#27ae60", fg="white", font=("Segoe UI", 11), height=2).pack(pady=15)
+        
+        self.commit_result = Label(self.commit_frame, text="", font=("Segoe UI", 10))
+        self.commit_result.pack()
+        
+        # Вкладка История
+        self.history_frame = Frame(self.notebook)
+        self.notebook.add(self.history_frame, text="История")
+        self.history_text = Text(self.history_frame, font=("Consolas", 10), wrap=WORD)
+        self.history_text.pack(fill=BOTH, expand=True, padx=10, pady=10)
+        Button(self.history_frame, text="Обновить", command=self.load_history).pack(pady=5)
+        
+        # Вкладка Файлы
+        self.files_frame = Frame(self.notebook)
+        self.notebook.add(self.files_frame, text="Файлы")
+        
+        paned = PanedWindow(self.files_frame, orient=HORIZONTAL)
+        paned.pack(fill=BOTH, expand=True)
+        
+        left_frame = Frame(paned)
+        paned.add(left_frame, width=500)
+        
+        Label(left_frame, text="ДЕРЕВО ФАЙЛОВ", font=("Segoe UI", 9, "bold")).pack(anchor=W, pady=5)
+        
+        tree_frame = Frame(left_frame)
+        tree_frame.pack(fill=BOTH, expand=True)
+        
+        self.file_tree = ttk.Treeview(tree_frame, selectmode="browse", show="tree")
+        self.file_tree.pack(side=LEFT, fill=BOTH, expand=True)
+        
+        v_scroll = ttk.Scrollbar(tree_frame, orient=VERTICAL, command=self.file_tree.yview)
+        v_scroll.pack(side=RIGHT, fill=Y)
+        self.file_tree.configure(yscrollcommand=v_scroll.set)
+        
+        self.file_tree.bind('<<TreeviewSelect>>', self.on_file_select)
+        self.file_tree.bind('<Double-1>', self.on_folder_click)
+        
+        right_frame = Frame(paned)
+        paned.add(right_frame, width=550)
+        
+        encoding_frame = Frame(right_frame)
+        encoding_frame.pack(fill=X, pady=5)
+        
+        Label(encoding_frame, text="Кодировка:").pack(side=LEFT, padx=5)
+        self.encoding_var = StringVar(value="utf-8")
+        encoding_combo = ttk.Combobox(encoding_frame, textvariable=self.encoding_var, 
+                                       values=['utf-8', 'windows-1251', 'iso-8859-1', 'cp866'], width=15)
+        encoding_combo.pack(side=LEFT, padx=5)
+        encoding_combo.bind('<<ComboboxSelected>>', self.change_encoding)
+        
+        self.file_info = Label(right_frame, text="", font=("Segoe UI", 8), fg="#7f8c8d")
+        self.file_info.pack(anchor=W, padx=5)
+        
+        self.file_content = Text(right_frame, font=("Consolas", 10), wrap=WORD)
+        self.file_content.pack(fill=BOTH, expand=True, padx=5, pady=5)
+    
+    def update_subject_counter(self, event=None):
+        try:
+            text = self.commit_subject.get(1.0, END).strip()
+            length = len(text)
+            self.subject_counter.config(text=f"{length}/72")
+            if length > 72:
+                self.subject_counter.config(fg="red")
+            elif length > 50:
+                self.subject_counter.config(fg="orange")
+            else:
+                self.subject_counter.config(fg="green")
+        except:
+            pass
+    
+    def change_encoding(self, event=None):
+        self.current_encoding = self.encoding_var.get()
+        selection = self.file_tree.selection()
+        if selection:
+            self.on_file_select(None)
+    
+    def build_file_tree(self):
+        """Построение дерева файлов"""
+        try:
+            for item in self.file_tree.get_children():
+                self.file_tree.delete(item)
+            
+            if not self.current_path or not os.path.exists(self.current_path):
+                self.file_tree.insert('', 'end', text="📁 Репозиторий не выбран")
+                return
+            
+            def add_items(parent, path):
+                try:
+                    items = []
+                    for item in os.listdir(path):
+                        if item == '.nearly_git':
+                            continue
+                        items.append((item, os.path.join(path, item)))
+                    
+                    folders = []
+                    files = []
+                    for name, full_path in items:
+                        if os.path.isdir(full_path):
+                            folders.append((name, full_path))
+                        else:
+                            files.append((name, full_path))
+                    
+                    for name, full_path in sorted(folders):
+                        is_open = self.folder_states.get(full_path, False)
+                        folder_icon = "📂" if is_open else "📁"
+                        folder_id = self.file_tree.insert(parent, 'end', text=f"{folder_icon} {name}", 
+                                                           values=(full_path, "folder"), open=is_open)
+                        add_items(folder_id, full_path)
+                    
+                    for name, full_path in sorted(files):
+                        ext = os.path.splitext(name)[1].lower()
+                        rel_path = os.path.relpath(full_path, self.current_path)
+                        
+                        suffix = ""
+                        if rel_path in self.current_scan_status.get('new', []):
+                            suffix = " ✨"
+                        elif rel_path in self.current_scan_status.get('modified', []):
+                            suffix = " 📝"
+                        
+                        display_text = f"{name}{suffix}"
+                        self.file_tree.insert(parent, 'end', text=display_text, 
+                                               values=(full_path, "file"))
+                except PermissionError:
+                    pass
+            
+            add_items('', self.current_path)
+        except Exception as e:
+            print(f"Ошибка построения дерева: {e}")
+    
+    def on_folder_click(self, event):
+        try:
+            selection = self.file_tree.selection()
+            if not selection:
+                return
+            item = self.file_tree.item(selection[0])
+            values = item.get('values', [])
+            if len(values) >= 2 and values[1] == "folder":
+                current = self.file_tree.item(selection[0], 'open')
+                self.file_tree.item(selection[0], open=not current)
+                
+                text = self.file_tree.item(selection[0], 'text')
+                if current:
+                    new_text = text.replace("📂", "📁")
+                else:
+                    new_text = text.replace("📁", "📂")
+                self.file_tree.item(selection[0], text=new_text)
+                
+                self.folder_states[values[0]] = not current
+        except Exception as e:
+            print(f"Ошибка: {e}")
+    
+    def on_file_select(self, event):
+        try:
+            selection = self.file_tree.selection()
+            if not selection:
+                return
+            item = self.file_tree.item(selection[0])
+            values = item.get('values', [])
+            if len(values) >= 2 and values[1] == "file":
+                file_path = values[0]
+                if os.path.exists(file_path):
+                    size = os.path.getsize(file_path)
+                    size_str = self.format_size(size)
+                    self.file_info.config(text=f"{os.path.basename(file_path)} | {size_str}")
+                    
+                    if size < 5 * 1024 * 1024:
+                        with open(file_path, 'rb') as f:
+                            data = f.read()
+                        
+                        try:
+                            content = data.decode(self.current_encoding)
+                            self.file_content.delete(1.0, END)
+                            self.file_content.insert(1.0, content)
+                        except UnicodeDecodeError:
+                            hex_preview = ' '.join(f'{b:02x}' for b in data[:256])
+                            self.file_content.delete(1.0, END)
+                            self.file_content.insert(1.0, f"Бинарный файл\nРазмер: {size_str}\n\nHEX (первые 256 байт):\n{hex_preview}")
+                    else:
+                        self.file_content.delete(1.0, END)
+                        self.file_content.insert(1.0, f"Файл слишком большой ({size_str})")
+        except Exception as e:
+            self.file_content.delete(1.0, END)
+            self.file_content.insert(1.0, f"Ошибка: {e}")
+    
+    def format_size(self, size):
+        for unit in ['Б', 'КБ', 'МБ', 'ГБ']:
+            if size < 1024.0:
+                return f"{size:.1f} {unit}"
+            size /= 1024.0
+        return f"{size:.1f} ТБ"
+    
+    def expand_all(self):
+        try:
+            def expand(parent):
+                children = self.file_tree.get_children(parent)
+                for child in children:
+                    self.file_tree.item(child, open=True)
+                    expand(child)
+            expand('')
+        except:
+            pass
+    
+    def collapse_all(self):
+        try:
+            def collapse(parent):
+                children = self.file_tree.get_children(parent)
+                for child in children:
+                    self.file_tree.item(child, open=False)
+                    collapse(child)
+            collapse('')
+        except:
+            pass
+    
+    def get_file_hash(self, file_path):
+        try:
+            with open(file_path, 'rb') as f:
+                return hashlib.md5(f.read()).hexdigest()
+        except:
+            return None
+    
+    def load_index(self):
+        """Загрузка индекса для текущей ветки"""
+        try:
+            if not self.current_repo_id:
+                return
+            
+            self.cursor.execute('''
+                SELECT file_path, file_hash FROM index_state 
+                WHERE repo_id = ? AND branch_name = ?
+            ''', (self.current_repo_id, self.current_branch))
+            
+            self.current_files = {row[0]: row[1] for row in self.cursor.fetchall()}
+            print(f"Загружен индекс для ветки {self.current_branch}: {len(self.current_files)} файлов")
+        except Exception as e:
+            print(f"Ошибка загрузки индекса: {e}")
+            self.current_files = {}
+    
+    def save_index(self):
+        """Сохранение индекса для текущей ветки"""
+        try:
+            if not self.current_repo_id:
+                return
+            
+            self.cursor.execute('''
+                DELETE FROM index_state WHERE repo_id = ? AND branch_name = ?
+            ''', (self.current_repo_id, self.current_branch))
+            
+            for path, hash_val in self.current_files.items():
+                self.cursor.execute('''
+                    INSERT INTO index_state (repo_id, branch_name, file_path, file_hash)
+                    VALUES (?, ?, ?, ?)
+                ''', (self.current_repo_id, self.current_branch, path, hash_val))
+            
+            self.conn.commit()
+            print(f"Сохранён индекс для ветки {self.current_branch}: {len(self.current_files)} файлов")
+        except Exception as e:
+            print(f"Ошибка сохранения индекса: {e}")
+    
+    def load_last_repo(self):
+        try:
+            self.cursor.execute('''
+                SELECT id, path, name, current_branch 
+                FROM repositories ORDER BY last_used DESC LIMIT 1
+            ''')
+            result = self.cursor.fetchone()
+            if result and os.path.exists(result[1]):
+                self.current_repo_id = result[0]
+                self.current_path = result[1]
+                self.current_branch = result[3] or "main"
+                self.branch_label.config(text=self.current_branch)
+                self.load_index()
+                self.load_history()
+                self.build_file_tree()
+                self.status_text.insert(END, f"✅ Загружен: {result[1]}\n")
+                self.status_text.insert(END, f"🌿 Текущая ветка: {self.current_branch}\n")
+        except Exception as e:
+            print(f"Ошибка: {e}")
+    
+    def open_repo(self):
+        try:
+            path = filedialog.askdirectory()
+            if not path:
+                return
+            
+            self.current_path = path
+            repo_name = os.path.basename(path)
+            
+            # Проверяем существование
+            self.cursor.execute('SELECT id, current_branch FROM repositories WHERE path = ?', (path,))
+            existing = self.cursor.fetchone()
+            
+            if existing:
+                self.current_repo_id = existing[0]
+                self.current_branch = existing[1] or "main"
+                self.cursor.execute('UPDATE repositories SET last_used = CURRENT_TIMESTAMP WHERE id = ?', 
+                                   (self.current_repo_id,))
+            else:
+                self.current_branch = "main"
+                self.cursor.execute('''
+                    INSERT INTO repositories (path, name, current_branch, last_used) 
+                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                ''', (path, repo_name, self.current_branch))
+                self.current_repo_id = self.cursor.lastrowid
+                
+                # Создаём ветку main
+                self.cursor.execute('''
+                    INSERT INTO branches (repo_id, name, commit_id)
+                    VALUES (?, ?, ?)
+                ''', (self.current_repo_id, "main", None))
+            
+            self.conn.commit()
+            self.branch_label.config(text=self.current_branch)
+            self.load_index()
+            self.load_history()
+            self.build_file_tree()
+            
+            self.status_text.delete(1.0, END)
+            self.status_text.insert(END, f"✅ Открыт: {path}\n")
+            self.status_text.insert(END, f"🌿 Ветка: {self.current_branch}\n")
+            self.status_text.insert(END, f"📊 Файлов в индексе: {len(self.current_files)}\n")
+            self.status_bar.config(text=f"Открыт: {path}")
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось открыть репозиторий:\n{e}")
+    
+    def create_repo(self):
+        try:
+            path = filedialog.askdirectory()
+            if not path:
+                return
+            
+            git_dir = os.path.join(path, ".nearly_git")
+            os.makedirs(git_dir, exist_ok=True)
+            
+            self.current_path = path
+            repo_name = os.path.basename(path)
+            self.current_branch = "main"
+            
+            self.cursor.execute('''
+                INSERT INTO repositories (path, name, current_branch, last_used) 
+                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+            ''', (path, repo_name, self.current_branch))
+            self.current_repo_id = self.cursor.lastrowid
+            
+            # Создаём ветку main
+            self.cursor.execute('''
+                INSERT INTO branches (repo_id, name, commit_id)
+                VALUES (?, ?, ?)
+            ''', (self.current_repo_id, "main", None))
+            
+            self.conn.commit()
+            
+            self.branch_label.config(text=self.current_branch)
+            self.current_files = {}
+            self.build_file_tree()
+            
+            self.status_text.delete(1.0, END)
+            self.status_text.insert(END, f"✅ Репозиторий создан: {path}\n")
+            self.status_text.insert(END, f"🌿 Ветка: {self.current_branch}\n")
+            self.status_bar.config(text=f"Создан: {path}")
+            messagebox.showinfo("Успех", f"Репозиторий создан в {path}")
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось создать репозиторий:\n{e}")
+    
+    def scan(self):
+        if not self.current_path:
+            messagebox.showwarning("Ошибка", "Сначала откройте репозиторий")
+            return
+        
+        if self.scanning:
+            return
+        
+        self.scanning = True
+        self.show_progress(True)
+        self.status_bar.config(text="Сканирование...")
+        
+        def scan_thread():
+            try:
+                files = {}
+                total = 0
+                processed = 0
+                
+                for root, dirs, files_list in os.walk(self.current_path):
+                    if '.nearly_git' in dirs:
+                        dirs.remove('.nearly_git')
+                    total += len(files_list)
+                
+                for root, dirs, files_list in os.walk(self.current_path):
+                    if '.nearly_git' in dirs:
+                        dirs.remove('.nearly_git')
+                    
+                    for file in files_list:
+                        full_path = os.path.join(root, file)
+                        rel_path = os.path.relpath(full_path, self.current_path)
+                        h = self.get_file_hash(full_path)
+                        if h:
+                            files[rel_path] = h
+                        
+                        processed += 1
+                        self.root.after(0, self.update_progress, processed, total, f"Сканирование: {os.path.basename(file)}")
+                
+                new_files = []
+                modified_files = []
+                
+                for path in files:
+                    if path not in self.current_files:
+                        new_files.append(path)
+                    elif self.current_files[path] != files[path]:
+                        modified_files.append(path)
+                
+                self.scanned_files = files
+                self.current_scan_status = {'new': new_files, 'modified': modified_files, 'deleted': []}
+                
+                self.root.after(0, self.update_scan_display, files, new_files, modified_files)
+                
+            except Exception as e:
+                self.root.after(0, lambda: messagebox.showerror("Ошибка", str(e)))
+            finally:
+                self.scanning = False
+                self.root.after(0, lambda: self.show_progress(False))
+                self.root.after(0, lambda: self.status_bar.config(text="Сканирование завершено"))
+        
+        threading.Thread(target=scan_thread, daemon=True).start()
+    
+    def update_scan_display(self, files, new_files, modified_files):
+        try:
+            self.status_text.delete(1.0, END)
+            self.status_text.insert(END, f"РЕЗУЛЬТАТ СКАНИРОВАНИЯ\n{'='*40}\n\n")
+            self.status_text.insert(END, f"🌿 Текущая ветка: {self.current_branch}\n")
+            self.status_text.insert(END, f"📁 Всего файлов: {len(files)}\n\n")
+            
+            if new_files:
+                self.status_text.insert(END, f"🆕 НОВЫЕ ФАЙЛЫ ({len(new_files)}):\n")
+                for f in new_files[:30]:
+                    self.status_text.insert(END, f"  + {f}\n")
+            if modified_files:
+                self.status_text.insert(END, f"\n✏️ ИЗМЕНЕННЫЕ ФАЙЛЫ ({len(modified_files)}):\n")
+                for f in modified_files[:30]:
+                    self.status_text.insert(END, f"  ~ {f}\n")
+            if not new_files and not modified_files:
+                self.status_text.insert(END, "✅ Нет изменений\n")
+            
+            self.build_file_tree()
+        except Exception as e:
+            print(f"Ошибка: {e}")
+    
+    def commit(self):
+        try:
+            if not hasattr(self, 'scanned_files') or not self.scanned_files:
+                messagebox.showwarning("Ошибка", "Сначала выполните сканирование (F5)")
+                return
+            
+            subject = self.commit_subject.get(1.0, END).strip()
+            if not subject:
+                messagebox.showwarning("Ошибка", "Введите заголовок коммита")
+                return
+            
+            if len(subject) > 72:
+                messagebox.showwarning("Ошибка", "Заголовок не должен превышать 72 символа")
+                return
+            
+            body = self.commit_body.get(1.0, END).strip()
+            
+            # Проверка формата
+            if not re.match(r'^(feat|fix|docs|style|refactor|test|chore)(\([a-z\-]+\))?:\s+.+', subject):
+                response = messagebox.askyesno("Формат коммита", 
+                    "Сообщение не соответствует формату Conventional Commits.\n\n"
+                    "Формат: тип(область): описание\n"
+                    "Продолжить?")
+                if not response:
+                    return
+            
+            commit_id = hashlib.md5(f"{datetime.now()}{self.current_branch}".encode()).hexdigest()[:8]
+            
+            # Получаем родительский коммит
+            parent_hash = None
+            self.cursor.execute('''
+                SELECT id FROM commits 
+                WHERE repo_id = ? AND branch_name = ? 
+                ORDER BY timestamp DESC LIMIT 1
+            ''', (self.current_repo_id, self.current_branch))
+            result = self.cursor.fetchone()
+            if result:
+                parent_hash = result[0]
+            
+            self.cursor.execute('''
+                INSERT INTO commits (id, repo_id, branch_name, subject, body, file_count, timestamp, parent_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (commit_id, self.current_repo_id, self.current_branch, subject, body, 
+                  len(self.scanned_files), datetime.now(), parent_hash))
+            
+            # Обновляем индекс
+            self.current_files = self.scanned_files.copy()
+            self.save_index()
+            
+            # Обновляем коммит в ветке
+            self.cursor.execute('''
+                UPDATE branches SET commit_id = ? 
+                WHERE repo_id = ? AND name = ?
+            ''', (commit_id, self.current_repo_id, self.current_branch))
+            
+            self.conn.commit()
+            
+            self.commit_subject.delete(1.0, END)
+            self.commit_body.delete(1.0, END)
+            self.update_subject_counter()
+            
+            self.commit_result.config(text=f"✅ Коммит {commit_id} создан!", fg="green")
+            self.status_bar.config(text=f"💾 Коммит: {subject[:50]}")
+            self.root.after(3000, lambda: self.commit_result.config(text=""))
+            
+            self.load_history()
+            
+            messagebox.showinfo("Успех", f"Коммит создан!\nID: {commit_id}\nВетка: {self.current_branch}\nФайлов: {len(self.scanned_files)}")
+        except Exception as e:
+            self.conn.rollback()
+            messagebox.showerror("Ошибка", str(e))
+    
+    def load_history(self):
+        try:
+            if not self.current_repo_id:
+                return
+            
+            self.cursor.execute('''
+                SELECT id, subject, body, timestamp, file_count 
+                FROM commits 
+                WHERE repo_id = ? AND branch_name = ?
+                ORDER BY timestamp DESC LIMIT 50
+            ''', (self.current_repo_id, self.current_branch))
+            commits = self.cursor.fetchall()
+            
+            self.history_text.delete(1.0, END)
+            if not commits:
+                self.history_text.insert(END, f"📜 Нет коммитов в ветке '{self.current_branch}'\n")
+                return
+            
+            for c in commits:
+                self.history_text.insert(END, f"📌 {c[0]}\n")
+                self.history_text.insert(END, f"   {c[1]}\n")
+                if c[2]:
+                    self.history_text.insert(END, f"   {c[2][:200]}\n")
+                self.history_text.insert(END, f"   📅 {c[3]}\n")
+                self.history_text.insert(END, f"   📁 {c[4]} файлов\n")
+                self.history_text.insert(END, "-"*40 + "\n\n")
+        except Exception as e:
+            print(f"Ошибка: {e}")
+    
+    def show_about(self):
+        msg = "nearly_Git Desktop v2.6\n\n"
+        msg += "Функции:\n"
+        msg += "✅ Отслеживание изменений файлов\n"
+        msg += "✅ Создание коммитов (заголовок + тело)\n"
+        msg += "✅ 🌿 Ветки (создание, переключение)\n"
+        msg += "✅ История коммитов\n"
+        msg += "✅ Дерево файлов\n"
+        msg += "✅ Просмотр файлов с выбором кодировки\n"
+        msg += "✅ Горячие клавиши\n"
+        msg += "✅ 📋 Список репозиториев\n\n"
+        msg += f"База данных: {DB_PATH}"
+        messagebox.showinfo("О программе", msg)
+    
+    def show_hotkeys(self):
+        hotkeys = """ГОРЯЧИЕ КЛАВИШИ
+
+Файл:
+  Ctrl+O - Открыть
+  Ctrl+N - Создать
+  Ctrl+S - Сохранить
+  Ctrl+Q - Выход
+
+Правка:
+  Ctrl+X - Вырезать
+  Ctrl+C - Копировать
+  Ctrl+V - Вставить
+  Ctrl+A - Выделить всё
+
+Репозиторий:
+  F5 - Сканировать
+  Ctrl+Shift+C - Коммит
+  Ctrl+H - История
+  Ctrl+B - Создать ветку
+  Ctrl+Shift+B - Переключить ветку
+
+Вид:
+  Ctrl+1-4 - Переключение вкладок"""
+        messagebox.showinfo("Горячие клавиши", hotkeys)
+    
+    def on_closing(self):
+        try:
+            if hasattr(self, 'conn'):
+                self.conn.commit()
+                self.conn.close()
+            self.root.destroy()
+        except:
+            self.root.destroy()
+
+
+def main():
+    root = Tk()
+    app = NearlyGit(root)
+    root.protocol("WM_DELETE_WINDOW", app.on_closing)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        input("\nНажмите Enter для выхода...")
+Загружен индекс для ветки main: 0 файлов
+Загружен индекс для ветки main: 0 файлов
+Сохранён индекс для ветки main: 7 файлов
+Загружен индекс для ветки Modules: 0 файлов
+Сохранён индекс для ветки Modules: 7 файлов
+Отлично! Всё работает правильно!
+
+Анализ логов:
+text
+Загружен индекс для ветки main: 0 файлов      # При открытии репозитория
+Загружен индекс для ветки main: 0 файлов      # При сканировании
+Сохранён индекс для ветки main: 7 файлов      # После коммита
+Загружен индекс для ветки Modules: 0 файлов   # При переключении на ветку Modules
+Сохранён индекс для ветки Modules: 7 файлов   # После коммита в ветке Modules
+Что произошло:
+Ветка main — изначально не было отслеживаемых файлов (0)
+
+Создан коммит — сохранилось 7 файлов
+
+Ветка Modules — создана на основе main
+
+Переключение на Modules — загрузился пустой индекс (0), так как в ветке ещё нет коммитов
+
+Коммит в Modules — сохранилось 7 файлов
+
+Текущее состояние:
+text
+🌿 main     → 7 файлов (коммит есть)
+🌿 Modules  → 7 файлов (коммит есть, независимая ветка)
+✅ Всё работает корректно. Ветки создаются, индексы сохраняются отдельно для каждой ветки.
+
+Готовы продолжить работу над модульной структурой barter_calculator_v2?
+
+Да, следующий шаг. Разбить на МАКСИМАЛЬНОЕ количество МИНИМАЛЬНО ВОЗМОЖНЫХ этапов
+Один шаг - на экране один код одного файла
+Отлично! Разбиваю на максимально мелкие шаги — каждый шаг = один файл.
+
+ПЛАН МИНИ-ШАГОВ (всего 12 шагов)
+Шаг	Файл	Описание
+4	utils/icons.py	Функция get_item_emoji()
+5	utils/widgets.py	Класс SortableTreeview
+6	models/barter_item.py	Датаклассы BarterExchange, BarterItem, ShipCargo
+7	models/database.py (часть 1)	Каркас класса BarterDatabase + __init__, load, save
+8	models/database.py (часть 2)	Методы add_new_item, update_item, get_item_by_name
+9	models/database.py (часть 3)	Методы add_exchange, auto_match_icons, get_icons_stats
+10	models/database.py (часть 4)	Методы is_protected_item, get_protected_count, load_icon
+11	views/calculator_tab.py	Класс CalculatorTab (вкладка калькулятора)
+12	views/editor_tab.py	Класс EditorTab (вкладка редактора БД)
+13	views/dialogs.py	Диалоги: AddItemDialog, CreateItemDialog, RestoreItemDialog
+14	views/main_window.py	Класс BarterUI (главное окно)
+15	main.py	Точка входа
+ШАГ 4: Создание utils/icons.py
+Файл: D:\Projects\barter_calculator_v2\utils\icons.py
+
+python
+# utils/icons.py
+# Emoji icons for barter items
+
+def get_item_emoji(level: int, name: str = "") -> str:
+    """Return emoji for item based on level and name keywords"""
+    name_lower = name.lower()
+    
+    # Pirates
+    if "pirate" in name_lower or "пират" in name_lower:
+        return "🏴‍☠️"
+    # Gold
+    elif "gold" in name_lower or "золот" in name_lower:
+        return "🪙"
+    # Stones
+    elif "stone" in name_lower or "камен" in name_lower:
+        return "🪨"
+    # Seeds/flowers
+    elif "seed" in name_lower or "семен" in name_lower or "flower" in name_lower:
+        return "🌱"
+    # Fish/scales
+    elif "fish" in name_lower or "рыб" in name_lower or "scale" in name_lower:
+        return "🐟"
+    # Keys
+    elif "key" in name_lower or "ключ" in name_lower:
+        return "🔑"
+    # Chests/boxes
+    elif "chest" in name_lower or "сундук" in name_lower or "box" in name_lower:
+        return "📦"
+    # Coins
+    elif "coin" in name_lower or "монет" in name_lower:
+        return "💰"
+    # Herbs
+    elif "herb" in name_lower or "трав" in name_lower:
+        return "🌿"
+    # Potions/elixirs
+    elif "elixir" in name_lower or "зель" in name_lower or "potion" in name_lower:
+        return "🧪"
+    # Weapons
+    elif "weapon" in name_lower or "оруж" in name_lower or "dagger" in name_lower:
+        return "⚔️"
+    # Armor
+    elif "armor" in name_lower or "брон" in name_lower or "helm" in name_lower:
+        return "🛡️"
+    # Maps
+    elif "map" in name_lower or "карт" in name_lower:
+        return "🗺️"
+    # By level
+    if level >= 5:
+        return "💎"
+    elif level >= 3:
+        return "📦"
+    else:
+        return "📄"
+✅ ШАГ 4 выполнен. Жду подтверждения для перехода к ШАГУ 5.
+
+да
+ШАГ 5: Создание utils/widgets.py
+Файл: D:\Projects\barter_calculator_v2\utils\widgets.py
+
+python
+# utils/widgets.py
+# Sortable Treeview widget
+
+from tkinter import ttk
+
+
+class SortableTreeview(ttk.Treeview):
+    """Treeview with column sorting support"""
+    
+    def __init__(self, parent, columns, **kwargs):
+        super().__init__(parent, columns=columns, show='headings', **kwargs)
+        self.sort_column = None
+        self.sort_reverse = False
+        
+        for col in columns:
+            self.heading(col, text=col, command=lambda c=col: self.sort_by_column(c))
+    
+    def sort_by_column(self, col):
+        """Sort treeview by column"""
+        items = [(self.set(child, col), child) for child in self.get_children('')]
+        
+        # Numeric columns
+        if col in ['ID', 'Ур.', 'Вес', 'Кол-во']:
+            items.sort(key=lambda x: int(float(x[0])) if x[0].replace('.', '').isdigit() else 0, 
+                      reverse=self.sort_reverse if self.sort_column == col else False)
+        else:
+            items.sort(key=lambda x: x[0].lower(), 
+                      reverse=self.sort_reverse if self.sort_column == col else False)
+        
+        for index, (_, child) in enumerate(items):
+            self.move(child, '', index)
+        
+        if self.sort_column == col:
+            self.sort_reverse = not self.sort_reverse
+        else:
+            self.sort_column = col
+            self.sort_reverse = False
+        
+        # Update column heading with arrow
+        for c in self['columns']:
+            if c == col:
+                arrow = ' ↓' if self.sort_reverse else ' ↑'
+                self.heading(c, text=f"{col}{arrow}")
+            else:
+                self.heading(c, text=c)
+✅ ШАГ 5 выполнен. Жду подтверждения для перехода к ШАГУ 6.
+
+да
+ШАГ 6: Создание models/barter_item.py
+Файл: D:\Projects\barter_calculator_v2\models\barter_item.py
+
+python
+# models/barter_item.py
+# Data models for barter system
+
+from dataclasses import dataclass
+from typing import Dict, List
+
+
+@dataclass
+class BarterExchange:
+    """Exchange model: from item -> target item with amount"""
+    target_id: int
+    amount: int
+
+
+@dataclass
+class BarterItem:
+    """Barter item model"""
+    id: int
+    name_en: str
+    name_ru: str
+    level: int
+    weight: float
+    market_price: int
+    amount_per_trade: int
+    exchanges: List[BarterExchange]
+    exchanges_from: List[BarterExchange]
+    is_active: bool = True
+    needs_review: bool = True
+    notes: str = ""
+    icon_path: str = ""
+    icon_name: str = ""
+
+
+@dataclass
+class ShipCargo:
+    """Ship cargo model"""
+    items: Dict[int, int]
+    
+    def calculate_weight(self, db: 'BarterDatabase'):
+        """Calculate total weight of cargo"""
+        from models.database import BarterDatabase
+        return sum(db.items[item_id].weight * count 
+                  for item_id, count in self.items.items() 
+                  if item_id in db.items and db.items[item_id].is_active)
+✅ ШАГ 6 выполнен. Жду подтверждения для перехода к ШАГУ 7.
+
+📋 Следующие шаги (по плану):
+Шаг	Модуль	Статус
+3	utils/helpers.py	✅ Создан
+4	utils/icons.py	⏳ Ожидает
+5	utils/widgets.py	⏳ Ожидает
+6	models/barter_item.py	⏳ Ожидает
+7-8	models/database.py	⏳ Ожидает
+9	views/calculator_tab.py	⏳ Ожидает
+10	views/editor_tab.py	⏳ Ожидает
+11	views/dialogs.py	⏳ Ожидает
+12	views/main_window.py	⏳ Ожидает
+13	main.py	⏳ Ожидает
+Когда будете готовы продолжить — напишите "Продолжаем" или "ШАГ 4". 🚀
+
+Проблема: ветка Modules не показывается в списке веток по кнопке Переключить
+Понял! Ветка Modules не отображается в списке для переключения, потому что она не сохранена в БД nearly_Git как ветка репозитория.
+
+Причина:
+В nearly_Git ветки хранятся в таблице branches и привязываются к конкретному репозиторию (по repo_id). Если вы создали ветку через Ctrl+B, но не сделали коммит — она могла не сохраниться.
+
+Решение:
+Способ 1: Создать ветку заново через интерфейс nearly_Git
+Откройте репозиторий D:\Projects\barter_calculator_v2 в nearly_Git Desktop
+
+Нажмите Ctrl+B (Создать ветку)
+
+Введите имя: Modules
+
+Нажмите "Создать"
+
+Теперь ветка должна появиться в списке (Ctrl+Shift+B)
+
+Способ 2: Создать ветку через прямое добавление в БД (если знаете ID репозитория)
+sql
+-- Узнать ID репозитория
+SELECT id, path, name FROM repositories;
+
+-- Добавить ветку Modules
+INSERT INTO branches (repo_id, name, commit_id) 
+VALUES (ID_репозитория, 'Modules', NULL);
+Способ 3: Сделать коммит в ветке Modules
+Если ветка была создана, но не активна — переключитесь на неё, сделайте коммит, и она сохранится.
+
+Проверка:
+После создания ветки, в nearly_Git Desktop:
+
+Нажмите Ctrl+Shift+B (Переключить ветку)
+
+В списке должна появиться Modules
+
+Какой способ выберем?
+
+Почему не работают горячие клавиши в тестовом поле создания ветки?
+Это известная особенность Tkinter: горячие клавиши не работают в диалоговых окнах (Toplevel) по умолчанию, потому что они привязаны к главному окну (self.root.bind()), а фокус находится в диалоге.
+
+Решение:
+Нужно привязать горячие клавиши непосредственно к диалоговому окну.
+
+Исправленный метод create_branch_dialog:
+python
+def create_branch_dialog(self):
+    """Диалог создания ветки"""
+    if not self.current_repo_id:
+        messagebox.showwarning("Ошибка", "Сначала откройте репозиторий")
+        return
+    
+    dialog = Toplevel(self.root)
+    dialog.title("Создание ветки")
+    dialog.geometry("400x200")
+    dialog.transient(self.root)
+    dialog.grab_set()
+    
+    Label(dialog, text="Название ветки:", font=("Segoe UI", 11)).pack(pady=10)
+    branch_name = Entry(dialog, font=("Segoe UI", 11), width=30)
+    branch_name.pack(pady=5)
+    branch_name.focus()
+    
+    # Привязываем Enter к созданию ветки
+    def on_enter(event):
+        create()
+    
+    branch_name.bind('<Return>', on_enter)
+    
+    # Привязываем Escape к закрытию
+    def on_escape(event):
+        dialog.destroy()
+    
+    dialog.bind('<Escape>', on_escape)
+    
+    def create():
+        name = branch_name.get().strip()
+        if not name:
+            return
+        if not re.match(r'^[a-zA-Z0-9_\-/]+$', name):
+            messagebox.showerror("Ошибка", "Название может содержать буквы, цифры, _, -, /")
+            return
+        
+        try:
+            # Получаем текущий коммит
+            current_commit = None
+            self.cursor.execute('''
+                SELECT id FROM commits 
+                WHERE repo_id = ? AND branch_name = ? 
+                ORDER BY timestamp DESC LIMIT 1
+            ''', (self.current_repo_id, self.current_branch))
+            result = self.cursor.fetchone()
+            if result:
+                current_commit = result[0]
+            
+            self.cursor.execute('''
+                INSERT INTO branches (repo_id, name, commit_id)
+                VALUES (?, ?, ?)
+            ''', (self.current_repo_id, name, current_commit))
+            self.conn.commit()
+            
+            self.status_bar.config(text=f"✅ Ветка '{name}' создана")
+            messagebox.showinfo("Успех", f"Ветка '{name}' создана")
+            dialog.destroy()
+            
+        except sqlite3.IntegrityError:
+            messagebox.showerror("Ошибка", f"Ветка '{name}' уже существует")
+        except Exception as e:
+            messagebox.showerror("Ошибка", str(e))
+    
+    Button(dialog, text="Создать", command=create, bg="#27ae60", fg="white").pack(pady=10)
+    
+    # Также привязываем Enter к кнопке
+    dialog.bind('<Return>', lambda e: create())
+Что добавлено:
+branch_name.bind('<Return>', on_enter) — Enter в поле ввода создаёт ветку
+
+dialog.bind('<Escape>', on_escape) — Escape закрывает диалог
+
+dialog.bind('<Return>', lambda e: create()) — Enter в любом месте диалога создаёт ветку
+
+Аналогично для switch_branch_dialog:
+python
+# Добавьте в диалог переключения ветки
+dialog.bind('<Escape>', lambda e: dialog.destroy())
+branch_listbox.bind('<Double-1>', lambda e: switch())  # двойной клик переключает
+Хотите, выведу полный исправленный код для обоих диалогов?
+
+Да, выведи полный исправленный код для обоих диалогов, надеюсь после этого в главном окне горячие клавиши останутся рабочими.
+python
+# ==================== МЕТОДЫ ДЛЯ РАБОТЫ С ВЕТКАМИ (ИСПРАВЛЕННЫЕ) ====================
+
+def create_branch_dialog(self):
+    """Диалог создания ветки с поддержкой горячих клавиш"""
+    if not self.current_repo_id:
+        messagebox.showwarning("Ошибка", "Сначала откройте репозиторий")
+        return
+    
+    dialog = Toplevel(self.root)
+    dialog.title("Создание ветки")
+    dialog.geometry("400x200")
+    dialog.transient(self.root)
+    dialog.grab_set()
+    
+    Label(dialog, text="Название ветки:", font=("Segoe UI", 11)).pack(pady=10)
+    branch_name = Entry(dialog, font=("Segoe UI", 11), width=30)
+    branch_name.pack(pady=5)
+    branch_name.focus()
+    
+    # Привязываем Enter к созданию ветки
+    def on_enter(event):
+        create()
+    
+    branch_name.bind('<Return>', on_enter)
+    
+    # Привязываем Escape к закрытию
+    def on_escape(event):
+        dialog.destroy()
+    
+    dialog.bind('<Escape>', on_escape)
+    
+    def create():
+        name = branch_name.get().strip()
+        if not name:
+            messagebox.showwarning("Ошибка", "Введите название ветки")
+            return
+        if not re.match(r'^[a-zA-Z0-9_\-/]+$', name):
+            messagebox.showerror("Ошибка", "Название может содержать буквы, цифры, _, -, /")
+            return
+        
+        try:
+            # Получаем текущий коммит
+            current_commit = None
+            self.cursor.execute('''
+                SELECT id FROM commits 
+                WHERE repo_id = ? AND branch_name = ? 
+                ORDER BY timestamp DESC LIMIT 1
+            ''', (self.current_repo_id, self.current_branch))
+            result = self.cursor.fetchone()
+            if result:
+                current_commit = result[0]
+            
+            self.cursor.execute('''
+                INSERT INTO branches (repo_id, name, commit_id)
+                VALUES (?, ?, ?)
+            ''', (self.current_repo_id, name, current_commit))
+            self.conn.commit()
+            
+            self.status_bar.config(text=f"✅ Ветка '{name}' создана")
+            messagebox.showinfo("Успех", f"Ветка '{name}' создана")
+            dialog.destroy()
+            
+        except sqlite3.IntegrityError:
+            messagebox.showerror("Ошибка", f"Ветка '{name}' уже существует")
+        except Exception as e:
+            messagebox.showerror("Ошибка", str(e))
+    
+    Button(dialog, text="Создать", command=create, bg="#27ae60", fg="white").pack(pady=10)
+    
+    # Enter в любом месте диалога создаёт ветку
+    dialog.bind('<Return>', lambda e: create())
+
+
+def switch_branch_dialog(self):
+    """Диалог переключения ветки с поддержкой горячих клавиш"""
+    if not self.current_repo_id:
+        messagebox.showwarning("Ошибка", "Сначала откройте репозиторий")
+        return
+    
+    branches = self.load_branches()
+    if not branches:
+        messagebox.showinfo("Информация", "Нет веток. Сначала создайте ветку (Ctrl+B)")
+        return
+    
+    dialog = Toplevel(self.root)
+    dialog.title("Переключение ветки")
+    dialog.geometry("400x350")
+    dialog.transient(self.root)
+    dialog.grab_set()
+    
+    Label(dialog, text="Выберите ветку:", font=("Segoe UI", 11)).pack(pady=10)
+    
+    branch_listbox = Listbox(dialog, font=("Segoe UI", 10), height=12)
+    branch_listbox.pack(fill=BOTH, expand=True, padx=10, pady=5)
+    
+    for branch in branches:
+        name, commit = branch
+        commit_display = f" ({commit[:8]})" if commit else " (нет коммитов)"
+        branch_listbox.insert(END, f"{name}{commit_display}")
+        if name == self.current_branch:
+            branch_listbox.itemconfig(END, bg='#d4edda')
+    
+    # Привязываем Escape к закрытию
+    def on_escape(event):
+        dialog.destroy()
+    
+    dialog.bind('<Escape>', on_escape)
+    
+    # Двойной клик для переключения
+    def on_double_click(event):
+        switch()
+    
+    branch_listbox.bind('<Double-1>', on_double_click)
+    
+    # Enter для переключения
+    def on_enter(event):
+        switch()
+    
+    dialog.bind('<Return>', on_enter)
+    
+    def switch():
+        selection = branch_listbox.curselection()
+        if not selection:
+            messagebox.showwarning("Ошибка", "Выберите ветку")
+            return
+        
+        selected = branch_listbox.get(selection[0])
+        branch_name = selected.split(' (')[0]
+        
+        if branch_name == self.current_branch:
+            messagebox.showinfo("Информация", f"Уже на ветке '{branch_name}'")
+            dialog.destroy()
+            return
+        
+        try:
+            self.current_branch = branch_name
+            self.cursor.execute('UPDATE repositories SET current_branch = ? WHERE id = ?',
+                               (self.current_branch, self.current_repo_id))
+            self.conn.commit()
+            
+            # Загружаем индекс для этой ветки
+            self.load_index()
+            
+            self.branch_label.config(text=self.current_branch)
+            self.status_bar.config(text=f"🔄 Переключено на ветку: {self.current_branch}")
+            
+            self.scan()
+            self.load_history()
+            self.build_file_tree()
+            
+            messagebox.showinfo("Успех", f"Переключено на ветку '{branch_name}'")
+            dialog.destroy()
+            
+        except Exception as e:
+            messagebox.showerror("Ошибка", str(e))
+    
+    Button(dialog, text="Переключиться", command=switch, bg="#3498db", fg="white").pack(pady=10)
+Краткое описание добавленных горячих клавиш:
+Для диалога создания ветки:
+Клавиша	Действие
+Enter (в поле ввода)	Создать ветку
+Enter (в любом месте)	Создать ветку
+Escape	Закрыть диалог
+Для диалога переключения ветки:
+Клавиша	Действие
+Enter	Переключиться на выбранную ветку
+Double Click (двойной клик)	Переключиться на выбранную ветку
+Escape	Закрыть диалог
+Горячие клавиши главного окна (Ctrl+B, Ctrl+Shift+B, F5 и т.д.) остаются рабочими, потому что они привязаны к self.root (главному окну) и не затрагиваются этими изменениями.
+
+Мне нужен полный исправленный код
+python
+# FILE: nearly_git_desktop.py - С ВЕТКАМИ, ОБРАБОТКОЙ ОШИБОК И СПИСКОМ РЕПОЗИТОРИЕВ
+# -*- coding: utf-8 -*-
+
+import os
+import sys
+import hashlib
+import sqlite3
+import re
+import threading
+from datetime import datetime
+from pathlib import Path
+from tkinter import *
+from tkinter import ttk, filedialog, messagebox
+
+# ==================== ОБРАБОТКА ОШИБОК ====================
+def safe_execute(func, error_msg="Ошибка"):
+    """Декоратор для безопасного выполнения функций"""
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except Exception as e:
+            print(f"{error_msg}: {e}")
+            import traceback
+            traceback.print_exc()
+            messagebox.showerror("Ошибка", f"{error_msg}\n\n{str(e)}")
+            return None
+    return wrapper
+
+def show_error_and_wait(exc_type, exc_value, exc_traceback):
+    """Глобальный перехват ошибок"""
+    import traceback
+    print("\n" + "="*60)
+    print("❌ КРИТИЧЕСКАЯ ОШИБКА:")
+    print("="*60)
+    traceback.print_exception(exc_type, exc_value, exc_traceback)
+    print("="*60)
+    print("\n⚠️ Программа будет закрыта.")
+    print("Нажмите Enter для выхода...")
+    input()
+    sys.exit(1)
+
+sys.excepthook = show_error_and_wait
+
+# Попытка импорта PIL
+try:
+    from PIL import Image, ImageTk
+    PIL_AVAILABLE = True
+except ImportError:
+    PIL_AVAILABLE = False
+
+USER_HOME = os.path.expanduser("~")
+DB_PATH = os.path.join(USER_HOME, ".nearly_git.db")
+
+class NearlyGit:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("nearly_Git Desktop - Система контроля версий")
+        self.root.geometry("1400x850")
+        
+        # Переменные
+        self.current_path = None
+        self.current_repo_id = None
+        self.current_files = {}
+        self.scanned_files = {}
+        self.folder_states = {}
+        self.current_branch = "main"
+        self.current_scan_status = {'new': [], 'modified': [], 'deleted': []}
+        self.current_encoding = 'utf-8'
+        self.scanning = False
+        self.icon_cache = {}
+        
+        # Подключаем БД
+        self.init_database()
+        
+        # Создаем интерфейс
+        self.create_menu()
+        self.create_notebook()
+        self.create_progress_bar()
+        self.create_branch_panel()
+        
+        # Статус бар
+        self.status_bar = Label(root, text="✅ Готов к работе", bd=1, relief=SUNKEN, anchor=W)
+        self.status_bar.pack(side=BOTTOM, fill=X)
+        
+        # Горячие клавиши
+        self.setup_hotkeys()
+        
+        # Загружаем последний репозиторий
+        self.load_last_repo()
+        
+        # Приветствие
+        self.status_text.insert(END, "╔════════════════════════════════════════════════════════════╗\n")
+        self.status_text.insert(END, "║     🚀 nearly_Git Desktop - Система контроля версий         ║\n")
+        self.status_text.insert(END, "║     🌿 Поддержка веток: ВКЛЮЧЕНА                            ║\n")
+        self.status_text.insert(END, "╚════════════════════════════════════════════════════════════╝\n\n")
+        self.status_text.insert(END, "💡 Совет: Нажмите Ctrl+O для открытия репозитория\n")
+        self.status_text.insert(END, "🌿 Для работы с ветками используйте меню 'Репозиторий'\n")
+    
+    def init_database(self):
+        """Инициализация БД с поддержкой веток"""
+        try:
+            self.conn = sqlite3.connect(DB_PATH)
+            self.cursor = self.conn.cursor()
+            
+            # Таблица репозиториев (с текущей веткой)
+            self.cursor.execute('''
+                CREATE TABLE IF NOT EXISTS repositories (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    path TEXT UNIQUE NOT NULL,
+                    name TEXT NOT NULL,
+                    current_branch TEXT DEFAULT 'main',
+                    last_used TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            ''')
+            
+            # Таблица веток
+            self.cursor.execute('''
+                CREATE TABLE IF NOT EXISTS branches (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    repo_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    commit_id TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (repo_id) REFERENCES repositories(id),
+                    UNIQUE(repo_id, name)
+                )
+            ''')
+            
+            # Таблица коммитов (с указанием ветки)
+            self.cursor.execute('''
+                CREATE TABLE IF NOT EXISTS commits (
+                    id TEXT PRIMARY KEY,
+                    repo_id INTEGER NOT NULL,
+                    branch_name TEXT DEFAULT 'main',
+                    subject TEXT NOT NULL,
+                    body TEXT,
+                    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    file_count INTEGER,
+                    parent_hash TEXT
+                )
+            ''')
+            
+            # Таблица индекса (с учётом ветки)
+            self.cursor.execute('''
+                CREATE TABLE IF NOT EXISTS index_state (
+                    repo_id INTEGER NOT NULL,
+                    branch_name TEXT NOT NULL,
+                    file_path TEXT NOT NULL,
+                    file_hash TEXT NOT NULL,
+                    PRIMARY KEY (repo_id, branch_name, file_path)
+                )
+            ''')
+            
+            self.conn.commit()
+        except Exception as e:
+            print(f"Ошибка БД: {e}")
+    
+    def create_branch_panel(self):
+        """Панель информации о ветках в верхней части"""
+        self.branch_frame = Frame(self.root, bg="#34495e", height=35)
+        self.branch_frame.pack(fill=X)
+        self.branch_frame.pack_propagate(False)
+        
+        Label(self.branch_frame, text="🌿 Текущая ветка:", 
+              font=("Segoe UI", 9), bg="#34495e", fg="white").pack(side=LEFT, padx=10)
+        
+        self.branch_label = Label(self.branch_frame, text="main", 
+                                   font=("Segoe UI", 9, "bold"), bg="#34495e", fg="#27ae60")
+        self.branch_label.pack(side=LEFT, padx=5)
+        
+        Button(self.branch_frame, text="➕ Создать ветку", command=self.create_branch_dialog,
+               bg="#27ae60", fg="white", font=("Segoe UI", 8), padx=10).pack(side=RIGHT, padx=5, pady=3)
+        
+        Button(self.branch_frame, text="🔄 Переключить", command=self.switch_branch_dialog,
+               bg="#3498db", fg="white", font=("Segoe UI", 8), padx=10).pack(side=RIGHT, padx=5, pady=3)
+    
+    def create_progress_bar(self):
+        self.progress_frame = Frame(self.root, bg="#f0f0f0", height=30)
+        self.progress_frame.pack(fill=X, padx=10, pady=(0, 5))
+        self.progress_frame.pack_propagate(False)
+        
+        self.progress_label = Label(self.progress_frame, text="", bg="#f0f0f0", font=("Segoe UI", 9))
+        self.progress_label.pack(side=LEFT, padx=5)
+        
+        self.progress_bar = ttk.Progressbar(self.progress_frame, mode='determinate', length=400)
+        self.progress_bar.pack(side=LEFT, padx=5, fill=X, expand=True)
+        
+        self.progress_percent = Label(self.progress_frame, text="0%", bg="#f0f0f0", font=("Segoe UI", 9))
+        self.progress_percent.pack(side=LEFT, padx=5)
+        
+        self.progress_frame.pack_forget()
+    
+    def show_progress(self, show=True):
+        try:
+            if show:
+                self.progress_frame.pack(fill=X, padx=10, pady=(0, 5))
+            else:
+                self.progress_frame.pack_forget()
+        except:
+            pass
+    
+    def update_progress(self, current, total, label=""):
+        try:
+            percent = int((current / total) * 100) if total > 0 else 0
+            self.progress_bar['value'] = percent
+            self.progress_percent.config(text=f"{percent}%")
+            if label:
+                self.progress_label.config(text=label)
+            self.root.update_idletasks()
+        except:
+            pass
+    
+    def create_menu(self):
+        menubar = Menu(self.root)
+        self.root.config(menu=menubar)
+        
+        # Файл
+        file_menu = Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Файл", menu=file_menu)
+        file_menu.add_command(label="Открыть репозиторий", command=self.open_repo, accelerator="Ctrl+O")
+        file_menu.add_command(label="Создать репозиторий", command=self.create_repo, accelerator="Ctrl+N")
+        file_menu.add_separator()
+        file_menu.add_command(label="Сохранить состояние", command=self.save_state, accelerator="Ctrl+S")
+        file_menu.add_separator()
+        file_menu.add_command(label="Выход", command=self.on_closing, accelerator="Ctrl+Q")
+        
+        # Правка
+        edit_menu = Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Правка", menu=edit_menu)
+        edit_menu.add_command(label="Вырезать", command=self.cut_text, accelerator="Ctrl+X")
+        edit_menu.add_command(label="Копировать", command=self.copy_text, accelerator="Ctrl+C")
+        edit_menu.add_command(label="Вставить", command=self.paste_text, accelerator="Ctrl+V")
+        edit_menu.add_separator()
+        edit_menu.add_command(label="Выделить всё", command=self.select_all_text, accelerator="Ctrl+A")
+        
+        # Репозиторий (с ветками)
+        repo_menu = Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Репозиторий", menu=repo_menu)
+        repo_menu.add_command(label="Сканировать изменения", command=self.scan, accelerator="F5")
+        repo_menu.add_command(label="Создать коммит", command=self.commit, accelerator="Ctrl+Shift+C")
+        repo_menu.add_separator()
+        repo_menu.add_command(label="🌿 Создать ветку", command=self.create_branch_dialog, accelerator="Ctrl+B")
+        repo_menu.add_command(label="🔄 Переключить ветку", command=self.switch_branch_dialog, accelerator="Ctrl+Shift+B")
+        repo_menu.add_separator()
+        repo_menu.add_command(label="📋 Список репозиториев", command=self.show_repositories_list)
+        repo_menu.add_separator()
+        repo_menu.add_command(label="Показать историю", command=self.show_history_tab, accelerator="Ctrl+H")
+        
+        # Вид
+        view_menu = Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Вид", menu=view_menu)
+        view_menu.add_command(label="Статус", command=lambda: self.switch_tab(0), accelerator="Ctrl+1")
+        view_menu.add_command(label="Коммит", command=lambda: self.switch_tab(1), accelerator="Ctrl+2")
+        view_menu.add_command(label="История", command=lambda: self.switch_tab(2), accelerator="Ctrl+3")
+        view_menu.add_command(label="Файлы", command=lambda: self.switch_tab(3), accelerator="Ctrl+4")
+        view_menu.add_separator()
+        view_menu.add_command(label="Развернуть всё", command=self.expand_all)
+        view_menu.add_command(label="Свернуть всё", command=self.collapse_all)
+        
+        # Справка
+        help_menu = Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Справка", menu=help_menu)
+        help_menu.add_command(label="О программе", command=self.show_about)
+        help_menu.add_command(label="Горячие клавиши", command=self.show_hotkeys)
+    
+    def setup_hotkeys(self):
+        try:
+            self.root.bind('<Control-o>', lambda e: self.open_repo())
+            self.root.bind('<Control-n>', lambda e: self.create_repo())
+            self.root.bind('<Control-s>', lambda e: self.save_state())
+            self.root.bind('<Control-q>', lambda e: self.on_closing())
+            self.root.bind('<Control-x>', lambda e: self.cut_text())
+            self.root.bind('<Control-c>', lambda e: self.copy_text())
+            self.root.bind('<Control-v>', lambda e: self.paste_text())
+            self.root.bind('<Control-a>', lambda e: self.select_all_text())
+            self.root.bind('<F5>', lambda e: self.scan())
+            self.root.bind('<Control-Shift-C>', lambda e: self.commit())
+            self.root.bind('<Control-h>', lambda e: self.show_history_tab())
+            self.root.bind('<Control-1>', lambda e: self.switch_tab(0))
+            self.root.bind('<Control-2>', lambda e: self.switch_tab(1))
+            self.root.bind('<Control-3>', lambda e: self.switch_tab(2))
+            self.root.bind('<Control-4>', lambda e: self.switch_tab(3))
+            self.root.bind('<Control-b>', lambda e: self.create_branch_dialog())
+            self.root.bind('<Control-Shift-B>', lambda e: self.switch_branch_dialog())
+        except Exception as e:
+            print(f"Ошибка настройки горячих клавиш: {e}")
+    
+    # ==================== МЕТОДЫ ДЛЯ РАБОТЫ С ВЕТКАМИ (С ГОРЯЧИМИ КЛАВИШАМИ) ====================
+    
+    def load_branches(self):
+        """Загружает список веток из БД"""
+        try:
+            if not self.current_repo_id:
+                return []
+            
+            self.cursor.execute('SELECT name, commit_id FROM branches WHERE repo_id = ? ORDER BY name', 
+                               (self.current_repo_id,))
+            return self.cursor.fetchall()
+        except Exception as e:
+            print(f"Ошибка загрузки веток: {e}")
+            return []
+    
+    def create_branch_dialog(self):
+        """Диалог создания ветки с поддержкой горячих клавиш"""
+        if not self.current_repo_id:
+            messagebox.showwarning("Ошибка", "Сначала откройте репозиторий")
+            return
+        
+        dialog = Toplevel(self.root)
+        dialog.title("Создание ветки")
+        dialog.geometry("400x200")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        
+        Label(dialog, text="Название ветки:", font=("Segoe UI", 11)).pack(pady=10)
+        branch_name = Entry(dialog, font=("Segoe UI", 11), width=30)
+        branch_name.pack(pady=5)
+        branch_name.focus()
+        
+        # Привязываем Enter к созданию ветки
+        def on_enter(event):
+            create()
+        
+        branch_name.bind('<Return>', on_enter)
+        
+        # Привязываем Escape к закрытию
+        def on_escape(event):
+            dialog.destroy()
+        
+        dialog.bind('<Escape>', on_escape)
+        
+        def create():
+            name = branch_name.get().strip()
+            if not name:
+                messagebox.showwarning("Ошибка", "Введите название ветки")
+                return
+            if not re.match(r'^[a-zA-Z0-9_\-/]+$', name):
+                messagebox.showerror("Ошибка", "Название может содержать буквы, цифры, _, -, /")
+                return
+            
+            try:
+                # Получаем текущий коммит
+                current_commit = None
+                self.cursor.execute('''
+                    SELECT id FROM commits 
+                    WHERE repo_id = ? AND branch_name = ? 
+                    ORDER BY timestamp DESC LIMIT 1
+                ''', (self.current_repo_id, self.current_branch))
+                result = self.cursor.fetchone()
+                if result:
+                    current_commit = result[0]
+                
+                self.cursor.execute('''
+                    INSERT INTO branches (repo_id, name, commit_id)
+                    VALUES (?, ?, ?)
+                ''', (self.current_repo_id, name, current_commit))
+                self.conn.commit()
+                
+                self.status_bar.config(text=f"✅ Ветка '{name}' создана")
+                messagebox.showinfo("Успех", f"Ветка '{name}' создана")
+                dialog.destroy()
+                
+            except sqlite3.IntegrityError:
+                messagebox.showerror("Ошибка", f"Ветка '{name}' уже существует")
+            except Exception as e:
+                messagebox.showerror("Ошибка", str(e))
+        
+        Button(dialog, text="Создать", command=create, bg="#27ae60", fg="white").pack(pady=10)
+        
+        # Enter в любом месте диалога создаёт ветку
+        dialog.bind('<Return>', lambda e: create())
+    
+    def switch_branch_dialog(self):
+        """Диалог переключения ветки с поддержкой горячих клавиш"""
+        if not self.current_repo_id:
+            messagebox.showwarning("Ошибка", "Сначала откройте репозиторий")
+            return
+        
+        branches = self.load_branches()
+        if not branches:
+            messagebox.showinfo("Информация", "Нет веток. Сначала создайте ветку (Ctrl+B)")
+            return
+        
+        dialog = Toplevel(self.root)
+        dialog.title("Переключение ветки")
+        dialog.geometry("400x350")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        
+        Label(dialog, text="Выберите ветку:", font=("Segoe UI", 11)).pack(pady=10)
+        
+        branch_listbox = Listbox(dialog, font=("Segoe UI", 10), height=12)
+        branch_listbox.pack(fill=BOTH, expand=True, padx=10, pady=5)
+        
+        for branch in branches:
+            name, commit = branch
+            commit_display = f" ({commit[:8]})" if commit else " (нет коммитов)"
+            branch_listbox.insert(END, f"{name}{commit_display}")
+            if name == self.current_branch:
+                branch_listbox.itemconfig(END, bg='#d4edda')
+        
+        # Привязываем Escape к закрытию
+        def on_escape(event):
+            dialog.destroy()
+        
+        dialog.bind('<Escape>', on_escape)
+        
+        # Двойной клик для переключения
+        def on_double_click(event):
+            switch()
+        
+        branch_listbox.bind('<Double-1>', on_double_click)
+        
+        # Enter для переключения
+        def on_enter(event):
+            switch()
+        
+        dialog.bind('<Return>', on_enter)
+        
+        def switch():
+            selection = branch_listbox.curselection()
+            if not selection:
+                messagebox.showwarning("Ошибка", "Выберите ветку")
+                return
+            
+            selected = branch_listbox.get(selection[0])
+            branch_name = selected.split(' (')[0]
+            
+            if branch_name == self.current_branch:
+                messagebox.showinfo("Информация", f"Уже на ветке '{branch_name}'")
+                dialog.destroy()
+                return
+            
+            try:
+                self.current_branch = branch_name
+                self.cursor.execute('UPDATE repositories SET current_branch = ? WHERE id = ?',
+                                   (self.current_branch, self.current_repo_id))
+                self.conn.commit()
+                
+                # Загружаем индекс для этой ветки
+                self.load_index()
+                
+                self.branch_label.config(text=self.current_branch)
+                self.status_bar.config(text=f"🔄 Переключено на ветку: {self.current_branch}")
+                
+                self.scan()
+                self.load_history()
+                self.build_file_tree()
+                
+                messagebox.showinfo("Успех", f"Переключено на ветку '{branch_name}'")
+                dialog.destroy()
+                
+            except Exception as e:
+                messagebox.showerror("Ошибка", str(e))
+        
+        Button(dialog, text="Переключиться", command=switch, bg="#3498db", fg="white").pack(pady=10)
+    
+    # ==================== МЕТОДЫ ДЛЯ РАБОТЫ СО СПИСКОМ РЕПОЗИТОРИЕВ ====================
+    
+    def show_repositories_list(self):
+        """Показывает список всех репозиториев в БД"""
+        try:
+            self.cursor.execute('''
+                SELECT id, path, name, current_branch, last_used 
+                FROM repositories 
+                ORDER BY last_used DESC
+            ''')
+            repos = self.cursor.fetchall()
+            
+            if not repos:
+                messagebox.showinfo("Репозитории", "Нет сохранённых репозиториев")
+                return
+            
+            # Формируем текст для отображения
+            text = "📁 СПИСОК РЕПОЗИТОРИЕВ\n"
+            text += "=" * 50 + "\n\n"
+            
+            for repo in repos:
+                repo_id, path, name, branch, last_used = repo
+                text += f"ID: {repo_id}\n"
+                text += f"📂 Имя: {name}\n"
+                text += f"📍 Путь: {path}\n"
+                text += f"🌿 Ветка: {branch}\n"
+                text += f"🕐 Последнее использование: {last_used}\n"
+                text += "-" * 40 + "\n\n"
+            
+            # Показываем в диалоге
+            dialog = Toplevel(self.root)
+            dialog.title("Список репозиториев")
+            dialog.geometry("700x500")
+            dialog.transient(self.root)
+            
+            text_widget = Text(dialog, font=("Consolas", 9), wrap=WORD)
+            text_widget.pack(fill=BOTH, expand=True, padx=10, pady=10)
+            text_widget.insert(END, text)
+            text_widget.config(state=DISABLED)
+            
+            scrollbar = Scrollbar(dialog, orient=VERTICAL, command=text_widget.yview)
+            scrollbar.pack(side=RIGHT, fill=Y)
+            text_widget.configure(yscrollcommand=scrollbar.set)
+            
+            Button(dialog, text="Закрыть", command=dialog.destroy).pack(pady=10)
+            
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось загрузить список репозиториев:\n{e}")
+    
+    # ==================== ОСТАЛЬНЫЕ МЕТОДЫ ====================
+    
+    def copy_text(self):
+        try:
+            focused = self.root.focus_get()
+            if isinstance(focused, (Text, Entry)):
+                try:
+                    text = focused.get(SEL_FIRST, SEL_LAST)
+                    self.root.clipboard_clear()
+                    self.root.clipboard_append(text)
+                    self.status_bar.config(text=f"Скопировано: {text[:50]}...")
+                except TclError:
+                    pass
+        except:
+            pass
+    
+    def cut_text(self):
+        try:
+            focused = self.root.focus_get()
+            if isinstance(focused, (Text, Entry)):
+                try:
+                    text = focused.get(SEL_FIRST, SEL_LAST)
+                    self.root.clipboard_clear()
+                    self.root.clipboard_append(text)
+                    focused.delete(SEL_FIRST, SEL_LAST)
+                except TclError:
+                    pass
+        except:
+            pass
+    
+    def paste_text(self):
+        try:
+            text = self.root.clipboard_get()
+            focused = self.root.focus_get()
+            if isinstance(focused, (Text, Entry)):
+                focused.insert(INSERT, text)
+        except:
+            pass
+    
+    def select_all_text(self):
+        try:
+            focused = self.root.focus_get()
+            if isinstance(focused, Text):
+                focused.tag_add(SEL, "1.0", END)
+            elif isinstance(focused, Entry):
+                focused.select_range(0, END)
+        except:
+            pass
+    
+    def save_state(self):
+        try:
+            if self.current_repo_id:
+                self.conn.commit()
+                self.status_bar.config(text="Состояние сохранено")
+                messagebox.showinfo("Успех", "Состояние сохранено")
+        except Exception as e:
+            messagebox.showerror("Ошибка", str(e))
+    
+    def switch_tab(self, index):
+        try:
+            self.notebook.select(index)
+        except:
+            pass
+    
+    def show_history_tab(self):
+        self.switch_tab(2)
+        self.load_history()
+    
+    def create_notebook(self):
+        self.notebook = ttk.Notebook(self.root)
+        self.notebook.pack(fill=BOTH, expand=True, padx=10, pady=10)
+        
+        # Вкладка Статус
+        self.status_frame = Frame(self.notebook)
+        self.notebook.add(self.status_frame, text="Статус")
+        self.status_text = Text(self.status_frame, font=("Consolas", 10), wrap=WORD)
+        self.status_text.pack(fill=BOTH, expand=True, padx=10, pady=10)
+        
+        # Вкладка Коммит
+        self.commit_frame = Frame(self.notebook)
+        self.notebook.add(self.commit_frame, text="Коммит")
+        
+        subject_frame = LabelFrame(self.commit_frame, text="ЗАГОЛОВОК (обязательно, до 72 символов)", font=("Segoe UI", 10, "bold"))
+        subject_frame.pack(fill=X, padx=20, pady=10)
+        
+        Label(subject_frame, text="Формат: тип(область): краткое описание", font=("Segoe UI", 9), fg="gray").pack(anchor=W, padx=10)
+        
+        self.commit_subject = Text(subject_frame, height=3, font=("Segoe UI", 11), wrap=WORD)
+        self.commit_subject.pack(fill=X, padx=10, pady=5)
+        
+        self.subject_counter = Label(subject_frame, text="0/72", font=("Segoe UI", 9))
+        self.subject_counter.pack(anchor=W, padx=10)
+        self.commit_subject.bind('<KeyRelease>', self.update_subject_counter)
+        
+        body_frame = LabelFrame(self.commit_frame, text="РАСШИРЕННОЕ ОПИСАНИЕ (необязательно)", font=("Segoe UI", 10, "bold"))
+        body_frame.pack(fill=BOTH, expand=True, padx=20, pady=10)
+        
+        self.commit_body = Text(body_frame, height=8, font=("Segoe UI", 10), wrap=WORD)
+        self.commit_body.pack(fill=BOTH, expand=True, padx=10, pady=5)
+        
+        Button(self.commit_frame, text="Создать коммит (Ctrl+Shift+C)", command=self.commit,
+               bg="#27ae60", fg="white", font=("Segoe UI", 11), height=2).pack(pady=15)
+        
+        self.commit_result = Label(self.commit_frame, text="", font=("Segoe UI", 10))
+        self.commit_result.pack()
+        
+        # Вкладка История
+        self.history_frame = Frame(self.notebook)
+        self.notebook.add(self.history_frame, text="История")
+        self.history_text = Text(self.history_frame, font=("Consolas", 10), wrap=WORD)
+        self.history_text.pack(fill=BOTH, expand=True, padx=10, pady=10)
+        Button(self.history_frame, text="Обновить", command=self.load_history).pack(pady=5)
+        
+        # Вкладка Файлы
+        self.files_frame = Frame(self.notebook)
+        self.notebook.add(self.files_frame, text="Файлы")
+        
+        paned = PanedWindow(self.files_frame, orient=HORIZONTAL)
+        paned.pack(fill=BOTH, expand=True)
+        
+        left_frame = Frame(paned)
+        paned.add(left_frame, width=500)
+        
+        Label(left_frame, text="ДЕРЕВО ФАЙЛОВ", font=("Segoe UI", 9, "bold")).pack(anchor=W, pady=5)
+        
+        tree_frame = Frame(left_frame)
+        tree_frame.pack(fill=BOTH, expand=True)
+        
+        self.file_tree = ttk.Treeview(tree_frame, selectmode="browse", show="tree")
+        self.file_tree.pack(side=LEFT, fill=BOTH, expand=True)
+        
+        v_scroll = ttk.Scrollbar(tree_frame, orient=VERTICAL, command=self.file_tree.yview)
+        v_scroll.pack(side=RIGHT, fill=Y)
+        self.file_tree.configure(yscrollcommand=v_scroll.set)
+        
+        self.file_tree.bind('<<TreeviewSelect>>', self.on_file_select)
+        self.file_tree.bind('<Double-1>', self.on_folder_click)
+        
+        right_frame = Frame(paned)
+        paned.add(right_frame, width=550)
+        
+        encoding_frame = Frame(right_frame)
+        encoding_frame.pack(fill=X, pady=5)
+        
+        Label(encoding_frame, text="Кодировка:").pack(side=LEFT, padx=5)
+        self.encoding_var = StringVar(value="utf-8")
+        encoding_combo = ttk.Combobox(encoding_frame, textvariable=self.encoding_var, 
+                                       values=['utf-8', 'windows-1251', 'iso-8859-1', 'cp866'], width=15)
+        encoding_combo.pack(side=LEFT, padx=5)
+        encoding_combo.bind('<<ComboboxSelected>>', self.change_encoding)
+        
+        self.file_info = Label(right_frame, text="", font=("Segoe UI", 8), fg="#7f8c8d")
+        self.file_info.pack(anchor=W, padx=5)
+        
+        self.file_content = Text(right_frame, font=("Consolas", 10), wrap=WORD)
+        self.file_content.pack(fill=BOTH, expand=True, padx=5, pady=5)
+    
+    def update_subject_counter(self, event=None):
+        try:
+            text = self.commit_subject.get(1.0, END).strip()
+            length = len(text)
+            self.subject_counter.config(text=f"{length}/72")
+            if length > 72:
+                self.subject_counter.config(fg="red")
+            elif length > 50:
+                self.subject_counter.config(fg="orange")
+            else:
+                self.subject_counter.config(fg="green")
+        except:
+            pass
+    
+    def change_encoding(self, event=None):
+        self.current_encoding = self.encoding_var.get()
+        selection = self.file_tree.selection()
+        if selection:
+            self.on_file_select(None)
+    
+    def build_file_tree(self):
+        """Построение дерева файлов"""
+        try:
+            for item in self.file_tree.get_children():
+                self.file_tree.delete(item)
+            
+            if not self.current_path or not os.path.exists(self.current_path):
+                self.file_tree.insert('', 'end', text="📁 Репозиторий не выбран")
+                return
+            
+            def add_items(parent, path):
+                try:
+                    items = []
+                    for item in os.listdir(path):
+                        if item == '.nearly_git':
+                            continue
+                        items.append((item, os.path.join(path, item)))
+                    
+                    folders = []
+                    files = []
+                    for name, full_path in items:
+                        if os.path.isdir(full_path):
+                            folders.append((name, full_path))
+                        else:
+                            files.append((name, full_path))
+                    
+                    for name, full_path in sorted(folders):
+                        is_open = self.folder_states.get(full_path, False)
+                        folder_icon = "📂" if is_open else "📁"
+                        folder_id = self.file_tree.insert(parent, 'end', text=f"{folder_icon} {name}", 
+                                                           values=(full_path, "folder"), open=is_open)
+                        add_items(folder_id, full_path)
+                    
+                    for name, full_path in sorted(files):
+                        ext = os.path.splitext(name)[1].lower()
+                        rel_path = os.path.relpath(full_path, self.current_path)
+                        
+                        suffix = ""
+                        if rel_path in self.current_scan_status.get('new', []):
+                            suffix = " ✨"
+                        elif rel_path in self.current_scan_status.get('modified', []):
+                            suffix = " 📝"
+                        
+                        display_text = f"{name}{suffix}"
+                        self.file_tree.insert(parent, 'end', text=display_text, 
+                                               values=(full_path, "file"))
+                except PermissionError:
+                    pass
+            
+            add_items('', self.current_path)
+        except Exception as e:
+            print(f"Ошибка построения дерева: {e}")
+    
+    def on_folder_click(self, event):
+        try:
+            selection = self.file_tree.selection()
+            if not selection:
+                return
+            item = self.file_tree.item(selection[0])
+            values = item.get('values', [])
+            if len(values) >= 2 and values[1] == "folder":
+                current = self.file_tree.item(selection[0], 'open')
+                self.file_tree.item(selection[0], open=not current)
+                
+                text = self.file_tree.item(selection[0], 'text')
+                if current:
+                    new_text = text.replace("📂", "📁")
+                else:
+                    new_text = text.replace("📁", "📂")
+                self.file_tree.item(selection[0], text=new_text)
+                
+                self.folder_states[values[0]] = not current
+        except Exception as e:
+            print(f"Ошибка: {e}")
+    
+    def on_file_select(self, event):
+        try:
+            selection = self.file_tree.selection()
+            if not selection:
+                return
+            item = self.file_tree.item(selection[0])
+            values = item.get('values', [])
+            if len(values) >= 2 and values[1] == "file":
+                file_path = values[0]
+                if os.path.exists(file_path):
+                    size = os.path.getsize(file_path)
+                    size_str = self.format_size(size)
+                    self.file_info.config(text=f"{os.path.basename(file_path)} | {size_str}")
+                    
+                    if size < 5 * 1024 * 1024:
+                        with open(file_path, 'rb') as f:
+                            data = f.read()
+                        
+                        try:
+                            content = data.decode(self.current_encoding)
+                            self.file_content.delete(1.0, END)
+                            self.file_content.insert(1.0, content)
+                        except UnicodeDecodeError:
+                            hex_preview = ' '.join(f'{b:02x}' for b in data[:256])
+                            self.file_content.delete(1.0, END)
+                            self.file_content.insert(1.0, f"Бинарный файл\nРазмер: {size_str}\n\nHEX (первые 256 байт):\n{hex_preview}")
+                    else:
+                        self.file_content.delete(1.0, END)
+                        self.file_content.insert(1.0, f"Файл слишком большой ({size_str})")
+        except Exception as e:
+            self.file_content.delete(1.0, END)
+            self.file_content.insert(1.0, f"Ошибка: {e}")
+    
+    def format_size(self, size):
+        for unit in ['Б', 'КБ', 'МБ', 'ГБ']:
+            if size < 1024.0:
+                return f"{size:.1f} {unit}"
+            size /= 1024.0
+        return f"{size:.1f} ТБ"
+    
+    def expand_all(self):
+        try:
+            def expand(parent):
+                children = self.file_tree.get_children(parent)
+                for child in children:
+                    self.file_tree.item(child, open=True)
+                    expand(child)
+            expand('')
+        except:
+            pass
+    
+    def collapse_all(self):
+        try:
+            def collapse(parent):
+                children = self.file_tree.get_children(parent)
+                for child in children:
+                    self.file_tree.item(child, open=False)
+                    collapse(child)
+            collapse('')
+        except:
+            pass
+    
+    def get_file_hash(self, file_path):
+        try:
+            with open(file_path, 'rb') as f:
+                return hashlib.md5(f.read()).hexdigest()
+        except:
+            return None
+    
+    def load_index(self):
+        """Загрузка индекса для текущей ветки"""
+        try:
+            if not self.current_repo_id:
+                return
+            
+            self.cursor.execute('''
+                SELECT file_path, file_hash FROM index_state 
+                WHERE repo_id = ? AND branch_name = ?
+            ''', (self.current_repo_id, self.current_branch))
+            
+            self.current_files = {row[0]: row[1] for row in self.cursor.fetchall()}
+            print(f"Загружен индекс для ветки {self.current_branch}: {len(self.current_files)} файлов")
+        except Exception as e:
+            print(f"Ошибка загрузки индекса: {e}")
+            self.current_files = {}
+    
+    def save_index(self):
+        """Сохранение индекса для текущей ветки"""
+        try:
+            if not self.current_repo_id:
+                return
+            
+            self.cursor.execute('''
+                DELETE FROM index_state WHERE repo_id = ? AND branch_name = ?
+            ''', (self.current_repo_id, self.current_branch))
+            
+            for path, hash_val in self.current_files.items():
+                self.cursor.execute('''
+                    INSERT INTO index_state (repo_id, branch_name, file_path, file_hash)
+                    VALUES (?, ?, ?, ?)
+                ''', (self.current_repo_id, self.current_branch, path, hash_val))
+            
+            self.conn.commit()
+            print(f"Сохранён индекс для ветки {self.current_branch}: {len(self.current_files)} файлов")
+        except Exception as e:
+            print(f"Ошибка сохранения индекса: {e}")
+    
+    def load_last_repo(self):
+        try:
+            self.cursor.execute('''
+                SELECT id, path, name, current_branch 
+                FROM repositories ORDER BY last_used DESC LIMIT 1
+            ''')
+            result = self.cursor.fetchone()
+            if result and os.path.exists(result[1]):
+                self.current_repo_id = result[0]
+                self.current_path = result[1]
+                self.current_branch = result[3] or "main"
+                self.branch_label.config(text=self.current_branch)
+                self.load_index()
+                self.load_history()
+                self.build_file_tree()
+                self.status_text.insert(END, f"✅ Загружен: {result[1]}\n")
+                self.status_text.insert(END, f"🌿 Текущая ветка: {self.current_branch}\n")
+        except Exception as e:
+            print(f"Ошибка: {e}")
+    
+    def open_repo(self):
+        try:
+            path = filedialog.askdirectory()
+            if not path:
+                return
+            
+            self.current_path = path
+            repo_name = os.path.basename(path)
+            
+            # Проверяем существование
+            self.cursor.execute('SELECT id, current_branch FROM repositories WHERE path = ?', (path,))
+            existing = self.cursor.fetchone()
+            
+            if existing:
+                self.current_repo_id = existing[0]
+                self.current_branch = existing[1] or "main"
+                self.cursor.execute('UPDATE repositories SET last_used = CURRENT_TIMESTAMP WHERE id = ?', 
+                                   (self.current_repo_id,))
+            else:
+                self.current_branch = "main"
+                self.cursor.execute('''
+                    INSERT INTO repositories (path, name, current_branch, last_used) 
+                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                ''', (path, repo_name, self.current_branch))
+                self.current_repo_id = self.cursor.lastrowid
+                
+                # Создаём ветку main
+                self.cursor.execute('''
+                    INSERT INTO branches (repo_id, name, commit_id)
+                    VALUES (?, ?, ?)
+                ''', (self.current_repo_id, "main", None))
+            
+            self.conn.commit()
+            self.branch_label.config(text=self.current_branch)
+            self.load_index()
+            self.load_history()
+            self.build_file_tree()
+            
+            self.status_text.delete(1.0, END)
+            self.status_text.insert(END, f"✅ Открыт: {path}\n")
+            self.status_text.insert(END, f"🌿 Ветка: {self.current_branch}\n")
+            self.status_text.insert(END, f"📊 Файлов в индексе: {len(self.current_files)}\n")
+            self.status_bar.config(text=f"Открыт: {path}")
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось открыть репозиторий:\n{e}")
+    
+    def create_repo(self):
+        try:
+            path = filedialog.askdirectory()
+            if not path:
+                return
+            
+            git_dir = os.path.join(path, ".nearly_git")
+            os.makedirs(git_dir, exist_ok=True)
+            
+            self.current_path = path
+            repo_name = os.path.basename(path)
+            self.current_branch = "main"
+            
+            self.cursor.execute('''
+                INSERT INTO repositories (path, name, current_branch, last_used) 
+                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+            ''', (path, repo_name, self.current_branch))
+            self.current_repo_id = self.cursor.lastrowid
+            
+            # Создаём ветку main
+            self.cursor.execute('''
+                INSERT INTO branches (repo_id, name, commit_id)
+                VALUES (?, ?, ?)
+            ''', (self.current_repo_id, "main", None))
+            
+            self.conn.commit()
+            
+            self.branch_label.config(text=self.current_branch)
+            self.current_files = {}
+            self.build_file_tree()
+            
+            self.status_text.delete(1.0, END)
+            self.status_text.insert(END, f"✅ Репозиторий создан: {path}\n")
+            self.status_text.insert(END, f"🌿 Ветка: {self.current_branch}\n")
+            self.status_bar.config(text=f"Создан: {path}")
+            messagebox.showinfo("Успех", f"Репозиторий создан в {path}")
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось создать репозиторий:\n{e}")
+    
+    def scan(self):
+        if not self.current_path:
+            messagebox.showwarning("Ошибка", "Сначала откройте репозиторий")
+            return
+        
+        if self.scanning:
+            return
+        
+        self.scanning = True
+        self.show_progress(True)
+        self.status_bar.config(text="Сканирование...")
+        
+        def scan_thread():
+            try:
+                files = {}
+                total = 0
+                processed = 0
+                
+                for root, dirs, files_list in os.walk(self.current_path):
+                    if '.nearly_git' in dirs:
+                        dirs.remove('.nearly_git')
+                    total += len(files_list)
+                
+                for root, dirs, files_list in os.walk(self.current_path):
+                    if '.nearly_git' in dirs:
+                        dirs.remove('.nearly_git')
+                    
+                    for file in files_list:
+                        full_path = os.path.join(root, file)
+                        rel_path = os.path.relpath(full_path, self.current_path)
+                        h = self.get_file_hash(full_path)
+                        if h:
+                            files[rel_path] = h
+                        
+                        processed += 1
+                        self.root.after(0, self.update_progress, processed, total, f"Сканирование: {os.path.basename(file)}")
+                
+                new_files = []
+                modified_files = []
+                
+                for path in files:
+                    if path not in self.current_files:
+                        new_files.append(path)
+                    elif self.current_files[path] != files[path]:
+                        modified_files.append(path)
+                
+                self.scanned_files = files
+                self.current_scan_status = {'new': new_files, 'modified': modified_files, 'deleted': []}
+                
+                self.root.after(0, self.update_scan_display, files, new_files, modified_files)
+                
+            except Exception as e:
+                self.root.after(0, lambda: messagebox.showerror("Ошибка", str(e)))
+            finally:
+                self.scanning = False
+                self.root.after(0, lambda: self.show_progress(False))
+                self.root.after(0, lambda: self.status_bar.config(text="Сканирование завершено"))
+        
+        threading.Thread(target=scan_thread, daemon=True).start()
+    
+    def update_scan_display(self, files, new_files, modified_files):
+        try:
+            self.status_text.delete(1.0, END)
+            self.status_text.insert(END, f"РЕЗУЛЬТАТ СКАНИРОВАНИЯ\n{'='*40}\n\n")
+            self.status_text.insert(END, f"🌿 Текущая ветка: {self.current_branch}\n")
+            self.status_text.insert(END, f"📁 Всего файлов: {len(files)}\n\n")
+            
+            if new_files:
+                self.status_text.insert(END, f"🆕 НОВЫЕ ФАЙЛЫ ({len(new_files)}):\n")
+                for f in new_files[:30]:
+                    self.status_text.insert(END, f"  + {f}\n")
+            if modified_files:
+                self.status_text.insert(END, f"\n✏️ ИЗМЕНЕННЫЕ ФАЙЛЫ ({len(modified_files)}):\n")
+                for f in modified_files[:30]:
+                    self.status_text.insert(END, f"  ~ {f}\n")
+            if not new_files and not modified_files:
+                self.status_text.insert(END, "✅ Нет изменений\n")
+            
+            self.build_file_tree()
+        except Exception as e:
+            print(f"Ошибка: {e}")
+    
+    def commit(self):
+        try:
+            if not hasattr(self, 'scanned_files') or not self.scanned_files:
+                messagebox.showwarning("Ошибка", "Сначала выполните сканирование (F5)")
+                return
+            
+            subject = self.commit_subject.get(1.0, END).strip()
+            if not subject:
+                messagebox.showwarning("Ошибка", "Введите заголовок коммита")
+                return
+            
+            if len(subject) > 72:
+                messagebox.showwarning("Ошибка", "Заголовок не должен превышать 72 символа")
+                return
+            
+            body = self.commit_body.get(1.0, END).strip()
+            
+            # Проверка формата
+            if not re.match(r'^(feat|fix|docs|style|refactor|test|chore)(\([a-z\-]+\))?:\s+.+', subject):
+                response = messagebox.askyesno("Формат коммита", 
+                    "Сообщение не соответствует формату Conventional Commits.\n\n"
+                    "Формат: тип(область): описание\n"
+                    "Продолжить?")
+                if not response:
+                    return
+            
+            commit_id = hashlib.md5(f"{datetime.now()}{self.current_branch}".encode()).hexdigest()[:8]
+            
+            # Получаем родительский коммит
+            parent_hash = None
+            self.cursor.execute('''
+                SELECT id FROM commits 
+                WHERE repo_id = ? AND branch_name = ? 
+                ORDER BY timestamp DESC LIMIT 1
+            ''', (self.current_repo_id, self.current_branch))
+            result = self.cursor.fetchone()
+            if result:
+                parent_hash = result[0]
+            
+            self.cursor.execute('''
+                INSERT INTO commits (id, repo_id, branch_name, subject, body, file_count, timestamp, parent_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (commit_id, self.current_repo_id, self.current_branch, subject, body, 
+                  len(self.scanned_files), datetime.now(), parent_hash))
+            
+            # Обновляем индекс
+            self.current_files = self.scanned_files.copy()
+            self.save_index()
+            
+            # Обновляем коммит в ветке
+            self.cursor.execute('''
+                UPDATE branches SET commit_id = ? 
+                WHERE repo_id = ? AND name = ?
+            ''', (commit_id, self.current_repo_id, self.current_branch))
+            
+            self.conn.commit()
+            
+            self.commit_subject.delete(1.0, END)
+            self.commit_body.delete(1.0, END)
+            self.update_subject_counter()
+            
+            self.commit_result.config(text=f"✅ Коммит {commit_id} создан!", fg="green")
+            self.status_bar.config(text=f"💾 Коммит: {subject[:50]}")
+            self.root.after(3000, lambda: self.commit_result.config(text=""))
+            
+            self.load_history()
+            
+            messagebox.showinfo("Успех", f"Коммит создан!\nID: {commit_id}\nВетка: {self.current_branch}\nФайлов: {len(self.scanned_files)}")
+        except Exception as e:
+            self.conn.rollback()
+            messagebox.showerror("Ошибка", str(e))
+    
+    def load_history(self):
+        try:
+            if not self.current_repo_id:
+                return
+            
+            self.cursor.execute('''
+                SELECT id, subject, body, timestamp, file_count 
+                FROM commits 
+                WHERE repo_id = ? AND branch_name = ?
+                ORDER BY timestamp DESC LIMIT 50
+            ''', (self.current_repo_id, self.current_branch))
+            commits = self.cursor.fetchall()
+            
+            self.history_text.delete(1.0, END)
+            if not commits:
+                self.history_text.insert(END, f"📜 Нет коммитов в ветке '{self.current_branch}'\n")
+                return
+            
+            for c in commits:
+                self.history_text.insert(END, f"📌 {c[0]}\n")
+                self.history_text.insert(END, f"   {c[1]}\n")
+                if c[2]:
+                    self.history_text.insert(END, f"   {c[2][:200]}\n")
+                self.history_text.insert(END, f"   📅 {c[3]}\n")
+                self.history_text.insert(END, f"   📁 {c[4]} файлов\n")
+                self.history_text.insert(END, "-"*40 + "\n\n")
+        except Exception as e:
+            print(f"Ошибка: {e}")
+    
+    def show_about(self):
+        msg = "nearly_Git Desktop v2.6\n\n"
+        msg += "Функции:\n"
+        msg += "✅ Отслеживание изменений файлов\n"
+        msg += "✅ Создание коммитов (заголовок + тело)\n"
+        msg += "✅ 🌿 Ветки (создание, переключение)\n"
+        msg += "✅ История коммитов\n"
+        msg += "✅ Дерево файлов\n"
+        msg += "✅ Просмотр файлов с выбором кодировки\n"
+        msg += "✅ Горячие клавиши\n"
+        msg += "✅ 📋 Список репозиториев\n\n"
+        msg += f"База данных: {DB_PATH}"
+        messagebox.showinfo("О программе", msg)
+    
+    def show_hotkeys(self):
+        hotkeys = """ГОРЯЧИЕ КЛАВИШИ
+
+Файл:
+  Ctrl+O - Открыть
+  Ctrl+N - Создать
+  Ctrl+S - Сохранить
+  Ctrl+Q - Выход
+
+Правка:
+  Ctrl+X - Вырезать
+  Ctrl+C - Копировать
+  Ctrl+V - Вставить
+  Ctrl+A - Выделить всё
+
+Репозиторий:
+  F5 - Сканировать
+  Ctrl+Shift+C - Коммит
+  Ctrl+H - История
+  Ctrl+B - Создать ветку
+  Ctrl+Shift+B - Переключить ветку
+
+Вид:
+  Ctrl+1-4 - Переключение вкладок"""
+        messagebox.showinfo("Горячие клавиши", hotkeys)
+    
+    def on_closing(self):
+        try:
+            if hasattr(self, 'conn'):
+                self.conn.commit()
+                self.conn.close()
+            self.root.destroy()
+        except:
+            self.root.destroy()
+
+
+def main():
+    root = Tk()
+    app = NearlyGit(root)
+    root.protocol("WM_DELETE_WINDOW", app.on_closing)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        input("\nНажмите Enter для выхода...")
+Загружен индекс для ветки main: 0 файлов
+Загружен индекс для ветки main: 0 файлов
+Сохранён индекс для ветки main: 7 файлов
+Загружен индекс для ветки Modules: 0 файлов
+Сохранён индекс для ветки Modules: 7 файлов
+Отлично! Всё работает правильно!
+
+Анализ логов:
+text
+Загружен индекс для ветки main: 0 файлов      # При открытии репозитория
+Загружен индекс для ветки main: 0 файлов      # При сканировании
+Сохранён индекс для ветки main: 7 файлов      # После коммита
+Загружен индекс для ветки Modules: 0 файлов   # При переключении на ветку Modules
+Сохранён индекс для ветки Modules: 7 файлов   # После коммита в ветке Modules
+Что произошло:
+Ветка main — изначально не было отслеживаемых файлов (0)
+
+Создан коммит — сохранилось 7 файлов
+
+Ветка Modules — создана на основе main
+
+Переключение на Modules — загрузился пустой индекс (0), так как в ветке ещё нет коммитов
+
+Коммит в Modules — сохранилось 7 файлов
+
+Текущее состояние:
+text
+🌿 main     → 7 файлов (коммит есть)
+🌿 Modules  → 7 файлов (коммит есть, независимая ветка)
+✅ Всё работает корректно. Ветки создаются, индексы сохраняются отдельно для каждой ветки.
+
+Готовы продолжить работу над модульной структурой barter_calculator_v2?
+
+Да, следующий шаг. Разбить на МАКСИМАЛЬНОЕ количество МИНИМАЛЬНО ВОЗМОЖНЫХ этапов
+Один шаг - на экране один код одного файла
+Отлично! Разбиваю на максимально мелкие шаги — каждый шаг = один файл.
+
+ПЛАН МИНИ-ШАГОВ (всего 12 шагов)
+Шаг	Файл	Описание
+4	utils/icons.py	Функция get_item_emoji()
+5	utils/widgets.py	Класс SortableTreeview
+6	models/barter_item.py	Датаклассы BarterExchange, BarterItem, ShipCargo
+7	models/database.py (часть 1)	Каркас класса BarterDatabase + __init__, load, save
+8	models/database.py (часть 2)	Методы add_new_item, update_item, get_item_by_name
+9	models/database.py (часть 3)	Методы add_exchange, auto_match_icons, get_icons_stats
+10	models/database.py (часть 4)	Методы is_protected_item, get_protected_count, load_icon
+11	views/calculator_tab.py	Класс CalculatorTab (вкладка калькулятора)
+12	views/editor_tab.py	Класс EditorTab (вкладка редактора БД)
+13	views/dialogs.py	Диалоги: AddItemDialog, CreateItemDialog, RestoreItemDialog
+14	views/main_window.py	Класс BarterUI (главное окно)
+15	main.py	Точка входа
+ШАГ 4: Создание utils/icons.py
+Файл: D:\Projects\barter_calculator_v2\utils\icons.py
+
+python
+# utils/icons.py
+# Emoji icons for barter items
+
+def get_item_emoji(level: int, name: str = "") -> str:
+    """Return emoji for item based on level and name keywords"""
+    name_lower = name.lower()
+    
+    # Pirates
+    if "pirate" in name_lower or "пират" in name_lower:
+        return "🏴‍☠️"
+    # Gold
+    elif "gold" in name_lower or "золот" in name_lower:
+        return "🪙"
+    # Stones
+    elif "stone" in name_lower or "камен" in name_lower:
+        return "🪨"
+    # Seeds/flowers
+    elif "seed" in name_lower or "семен" in name_lower or "flower" in name_lower:
+        return "🌱"
+    # Fish/scales
+    elif "fish" in name_lower or "рыб" in name_lower or "scale" in name_lower:
+        return "🐟"
+    # Keys
+    elif "key" in name_lower or "ключ" in name_lower:
+        return "🔑"
+    # Chests/boxes
+    elif "chest" in name_lower or "сундук" in name_lower or "box" in name_lower:
+        return "📦"
+    # Coins
+    elif "coin" in name_lower or "монет" in name_lower:
+        return "💰"
+    # Herbs
+    elif "herb" in name_lower or "трав" in name_lower:
+        return "🌿"
+    # Potions/elixirs
+    elif "elixir" in name_lower or "зель" in name_lower or "potion" in name_lower:
+        return "🧪"
+    # Weapons
+    elif "weapon" in name_lower or "оруж" in name_lower or "dagger" in name_lower:
+        return "⚔️"
+    # Armor
+    elif "armor" in name_lower or "брон" in name_lower or "helm" in name_lower:
+        return "🛡️"
+    # Maps
+    elif "map" in name_lower or "карт" in name_lower:
+        return "🗺️"
+    # By level
+    if level >= 5:
+        return "💎"
+    elif level >= 3:
+        return "📦"
+    else:
+        return "📄"
+✅ ШАГ 4 выполнен. Жду подтверждения для перехода к ШАГУ 5.
+
+да
+ШАГ 5: Создание utils/widgets.py
+Файл: D:\Projects\barter_calculator_v2\utils\widgets.py
+
+python
+# utils/widgets.py
+# Sortable Treeview widget
+
+from tkinter import ttk
+
+
+class SortableTreeview(ttk.Treeview):
+    """Treeview with column sorting support"""
+    
+    def __init__(self, parent, columns, **kwargs):
+        super().__init__(parent, columns=columns, show='headings', **kwargs)
+        self.sort_column = None
+        self.sort_reverse = False
+        
+        for col in columns:
+            self.heading(col, text=col, command=lambda c=col: self.sort_by_column(c))
+    
+    def sort_by_column(self, col):
+        """Sort treeview by column"""
+        items = [(self.set(child, col), child) for child in self.get_children('')]
+        
+        # Numeric columns
+        if col in ['ID', 'Ур.', 'Вес', 'Кол-во']:
+            items.sort(key=lambda x: int(float(x[0])) if x[0].replace('.', '').isdigit() else 0, 
+                      reverse=self.sort_reverse if self.sort_column == col else False)
+        else:
+            items.sort(key=lambda x: x[0].lower(), 
+                      reverse=self.sort_reverse if self.sort_column == col else False)
+        
+        for index, (_, child) in enumerate(items):
+            self.move(child, '', index)
+        
+        if self.sort_column == col:
+            self.sort_reverse = not self.sort_reverse
+        else:
+            self.sort_column = col
+            self.sort_reverse = False
+        
+        # Update column heading with arrow
+        for c in self['columns']:
+            if c == col:
+                arrow = ' ↓' if self.sort_reverse else ' ↑'
+                self.heading(c, text=f"{col}{arrow}")
+            else:
+                self.heading(c, text=c)
+✅ ШАГ 5 выполнен. Жду подтверждения для перехода к ШАГУ 6.
+
+да
+ШАГ 6: Создание models/barter_item.py
+Файл: D:\Projects\barter_calculator_v2\models\barter_item.py
+
+python
+# models/barter_item.py
+# Data models for barter system
+
+from dataclasses import dataclass
+from typing import Dict, List
+
+
+@dataclass
+class BarterExchange:
+    """Exchange model: from item -> target item with amount"""
+    target_id: int
+    amount: int
+
+
+@dataclass
+class BarterItem:
+    """Barter item model"""
+    id: int
+    name_en: str
+    name_ru: str
+    level: int
+    weight: float
+    market_price: int
+    amount_per_trade: int
+    exchanges: List[BarterExchange]
+    exchanges_from: List[BarterExchange]
+    is_active: bool = True
+    needs_review: bool = True
+    notes: str = ""
+    icon_path: str = ""
+    icon_name: str = ""
+
+
+@dataclass
+class ShipCargo:
+    """Ship cargo model"""
+    items: Dict[int, int]
+    
+    def calculate_weight(self, db: 'BarterDatabase'):
+        """Calculate total weight of cargo"""
+        from models.database import BarterDatabase
+        return sum(db.items[item_id].weight * count 
+                  for item_id, count in self.items.items() 
+                  if item_id in db.items and db.items[item_id].is_active)
+✅ ШАГ 6 выполнен. Жду подтверждения для перехода к ШАГУ 7.

@@ -1,0 +1,105 @@
+---
+id: "0fb3aca5"
+title: "Обновлённая архитектура"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-10-08T11:24:08.504615"
+modified: "2026-10-08T11:24:08.504615"
+---
+
+Обновлённая архитектура
+text
+instruction_manager_v2/
+├── main.py                    — точка входа (создаёт tk.Tk())
+├── core/
+│   ├── settings.py            — класс Settings          ✅ готово
+│   ├── db.py                  — класс InstructionDB      ✅ готово
+│   └── actions.py             — функции (без tkinter)    ← новый
+├── ui/
+│   ├── app.py                 — сборка Notebook (тонкий слой)
+│   ├── sortable_treeview.py   — ✅ готово
+│   ├── list_tab.py            — UI вкладки «Список»
+│   ├── editor_tab.py          — UI вкладки «Редактор»
+│   ├── trash_tab.py           — UI вкладки «Корзина»
+│   └── storage_tab.py         — UI вкладки «База данных»
+└── tests/
+    ├── test_settings.py       ✅
+    ├── test_db.py             ✅
+    ├── test_sortable_treeview.py ✅
+    └── test_actions.py        ← новый
+Принципы
+core/actions.py — функции, которые:
+
+не импортируют tkinter (чистая логика)
+
+принимают явные параметры (db, данные, опции)
+
+возвращают данные (не виджеты)
+
+ui/*_tab.py — модули вкладок:
+
+функция build_<name>_tab(parent, app) — создаёт виджеты
+
+обработчики внутри модуля (_on_refresh, _on_save и т.д.)
+
+зовут core.actions.* и app.db для данных
+
+не создают tk.Tk() — получают parent от app
+
+ui/app.py — тонкий:
+
+создаёт tk.Tk() (получает из main.py)
+
+создаёт db, settings
+
+собирает Notebook
+
+прокидывает parent и app во вкладки
+
+хранит status_var (для статус-бара)
+
+хранит колбэки межвкладочного взаимодействия
+
+Что в core/actions.py попадёт
+Пока не знаем точно — заполним по ходу. Кандидаты:
+
+validate_instruction(data) — проверка полей перед save
+
+prepare_export_data(db) — получить данные для экспорта
+
+filter_instructions(db, search, content_type) — обёртка над db.get_all с дополнительной логикой (если понадобится)
+
+format_instruction_for_display(inst) — подготовка данных для отображения в Treeview
+
+По мере разработки вкладок — если увидим, что какая-то функция не завязана на виджеты, выносим в actions.
+
+Что дальше
+Следующий шаг — начать с простой вкладки. Я предлагаю «Корзина» (trash) или «База данных» (storage) — они независимы, не связаны с list/editor.
+
+Или — начать с core/actions.py (создать файл, пока пустой, с docstring), а потом уже вкладки. Тогда сразу видна структура.
+
+Мой выбор — создать core/actions.py (заглушку) и начать с trash_tab.py.
+
+trash_tab.py содержит:
+
+Toolbar: Восстановить / Удалить навсегда / Очистить всё / Обновить
+
+Treeview удалённых
+
+Логика: db.get_deleted(), db.restore(id), db.permanent_delete(id), db.delete_all_marked()
+
+Всё — уже готовые методы db. actions.py может и не понадобиться для корзины. Это тоже хороший сигнал: не плодить функции без нужды.
+
+Согласен? Или предпочтёшь начать с другой вкладки?
+
+План:
+
+Создать core/actions.py (пустой, с docstring).
+
+Создать ui/trash_tab.py — вкладка «Корзина».
+
+Подключить в ui/app.py.
+
+Тесты (минимальные — на db-методы уже есть, а UI-часть проверяем вручную).
+
+Коммит.

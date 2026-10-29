@@ -1,0 +1,28 @@
+---
+id: "ef178ae4"
+title: "BOMFileManager полная структура проекта"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-04-02T11:26:18.238669"
+modified: "2026-06-04T07:43:57.000132"
+---
+
+D:\Projects\BOMFileManager\          # Корневая папка проекта
+├── src\                             # Исходный код
+│   ├── main.py                      # Главное приложение
+│   ├── file_manager.py              # Модуль работы с файлами (порт с JS)
+│   ├── bom_detector.py             # Детектор BOM и кодировок
+│   ├── file_processor.py           # Обработчик файлов
+│   └── utilities.py                # Вспомогательные функции
+├── data\                           # Данные приложения
+│   ├── config.json                 # Настройки
+│   ├── backups\                    # Папка для бэкапов
+│   └── logs\                       # Логи приложения
+├── docs\                           # Документация
+│   ├── instructions\               # Инструкции (из редактора)
+│   └── technical\                  # Техническая документация
+├── tests\                          # Тесты
+├── dist\                           # Собранные EXE файлы
+├── requirements.txt                # Зависимости Python
+├── build.bat                      # Скрипт сборки EXE
+└── README.md                      # Описание проекта

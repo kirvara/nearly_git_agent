@@ -1,0 +1,86 @@
+---
+id: "6255dbc4"
+title: "Главное окно приложения"
+content_type: "python"
+imported_from: "pathfinding_project"
+imported_at: "2026-06-12T19:12:29.824967"
+modified: "2026-06-12T19:12:29.824967"
+---
+
+"""Главное окно приложения"""
+
+import tkinter as tk
+from ..core.constants import GRID_WIDTH, GRID_HEIGHT
+
+class MainWindow:
+    """Главное окно приложения"""
+    
+    def __init__(self):
+        self.root = tk.Tk()
+        self.root.title("Поиск пути - Навигация по картам")
+        
+        # Размеры окна
+        screen_width = self.root.winfo_screenwidth()
+        screen_height = self.root.winfo_screenheight()
+        self.window_width = min(1400, screen_width - 100)
+        self.window_height = min(900, screen_height - 100)
+        self.root.geometry(f"{self.window_width}x{self.window_height}")
+        
+        self.top_panel = None
+        self.canvas = None
+    
+    def get_root(self):
+        """Возвращает корневой виджет"""
+        return self.root
+    
+    def get_size(self):
+        """Возвращает размеры окна"""
+        return self.window_width, self.window_height
+    
+    def update_size(self):
+        """Обновляет размеры окна"""
+        self.root.update_idletasks()
+        self.window_width = self.root.winfo_width()
+        self.window_height = self.root.winfo_height()
+    
+    def run(self):
+        """Запускает главный цикл"""
+        self.root.mainloop()"""Главное окно приложения"""
+
+import tkinter as tk
+from ..core.constants import GRID_WIDTH, GRID_HEIGHT
+
+class MainWindow:
+    """Главное окно приложения"""
+    
+    def __init__(self):
+        self.root = tk.Tk()
+        self.root.title("Поиск пути - Навигация по картам")
+        
+        # Размеры окна
+        screen_width = self.root.winfo_screenwidth()
+        screen_height = self.root.winfo_screenheight()
+        self.window_width = min(1400, screen_width - 100)
+        self.window_height = min(900, screen_height - 100)
+        self.root.geometry(f"{self.window_width}x{self.window_height}")
+        
+        self.top_panel = None
+        self.canvas = None
+    
+    def get_root(self):
+        """Возвращает корневой виджет"""
+        return self.root
+    
+    def get_size(self):
+        """Возвращает размеры окна"""
+        return self.window_width, self.window_height
+    
+    def update_size(self):
+        """Обновляет размеры окна"""
+        self.root.update_idletasks()
+        self.window_width = self.root.winfo_width()
+        self.window_height = self.root.winfo_height()
+    
+    def run(self):
+        """Запускает главный цикл"""
+        self.root.mainloop()

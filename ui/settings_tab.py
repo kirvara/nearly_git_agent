@@ -4,11 +4,12 @@
 Функция build_settings_tab(gui) создаёт содержимое вкладки.
 
 Хранит:
-- Подтверждать перед коммитом
+- Коммит: подтверждение, режим проверки синтаксиса (full/dynamic)
 - Архив: включение, интервал, отложить, поведение при закрытии, ротация
 - Облако: копирование, папка, проверка (блок виден только при включённом облаке)
 - Журнал: лимит записей
 - Файлы: показ служебных, глубина разворачивания
+- Редактор: только чтение, очистка консоли перед листингом
 - Уведомления: Статус-бар / Всплывающее окно
 - Кнопка «Сбросить к умолчанию»
 
@@ -120,6 +121,7 @@ def build_settings_tab(gui):
     vars_collected.update(_build_commit_section(outer, gui))
     vars_collected.update(_build_archive_section(outer, gui))
     vars_collected.update(_build_files_section(outer, gui))
+    vars_collected.update(_build_editor_section(outer, gui))
     vars_collected.update(_build_notify_section(outer, gui))
     vars_collected.update(_build_reset_section(outer, gui))
 
@@ -253,8 +255,64 @@ def _build_commit_section(parent, gui):
     )
     confirm_check.pack(anchor='w')
 
+    validate_var = tk.BooleanVar(
+        value=bool(gui.settings_data.get('validate_commit_form', True))
+    )
+    validate_check = tk.Checkbutton(
+        commit_frame,
+        text='Проверять заполнение полей формы коммита',
+        variable=validate_var,
+        bg='#ecf0f1',
+        font=('Segoe UI', 10),
+        anchor='w',
+        command=lambda: _on_change(
+            gui, 'validate_commit_form', validate_var.get()
+        )
+    )
+    validate_check.pack(anchor='w')
+
+    # --- Режим проверки синтаксиса ---
+    mode_row = tk.Frame(commit_frame, bg='#ecf0f1')
+    mode_row.pack(anchor='w', pady=(8, 0))
+
+    tk.Label(
+        mode_row,
+        text='Проверка синтаксиса:',
+        bg='#ecf0f1',
+        font=('Segoe UI', 10),
+    ).pack(side=tk.LEFT)
+
+    syntax_mode_var = tk.StringVar(
+        value=str(gui.settings_data.get('syntax_check_mode', 'full'))
+    )
+    syntax_mode_combo = ttk.Combobox(
+        mode_row,
+        textvariable=syntax_mode_var,
+        values=['full', 'dynamic'],
+        state='readonly',
+        width=10,
+        font=('Consolas', 10),
+    )
+    syntax_mode_combo.pack(side=tk.LEFT, padx=(5, 5))
+    
+    # Привязка к сохранению
+    syntax_mode_combo.bind(
+        '<<ComboboxSelected>>',
+        lambda e: _on_change(gui, 'syntax_check_mode', syntax_mode_var.get())
+    )
+
+    tk.Label(
+        mode_row,
+        text='(full — весь проект, dynamic — только изменённые)',
+        bg='#ecf0f1',
+        font=('Segoe UI', 9),
+        fg='#7f8c8d',
+    ).pack(side=tk.LEFT)
+
     return {
         'settings_confirm_var': confirm_var,
+        'settings_validate_commit_var': validate_var,
+        'settings_syntax_mode_var': syntax_mode_var,
     }
 
 
@@ -509,6 +567,50 @@ def _build_files_section(parent, gui):
     }
 
 
+def _build_editor_section(parent, gui):
+    """Секция «Редактор». Возвращает словарь переменных для gui."""
+    # ==================== Раздел «Редактор» ====================
+    editor_frame = tk.LabelFrame(
+        parent,
+        text='Редактор',
+        bg='#ecf0f1',
+        font=('Segoe UI', 10, 'bold'),
+        padx=10, pady=10
+    )
+    editor_frame.pack(fill=tk.X, pady=(0, 15))
+
+    read_only_var = tk.BooleanVar(
+        value=bool(gui.settings_data.get('editor_read_only', False))
+    )
+    tk.Checkbutton(
+        editor_frame,
+        text='Только чтение',
+        variable=read_only_var,
+        bg='#ecf0f1',
+        font=('Segoe UI', 10),
+        anchor='w',
+        command=lambda: _on_change(gui, 'editor_read_only', read_only_var.get())
+    ).pack(anchor='w')
+
+    clear_before_show_var = tk.BooleanVar(
+        value=bool(gui.settings_data.get('console_clear_before_show', True))
+    )
+    tk.Checkbutton(
+        editor_frame,
+        text='Очищать консоль перед выводом листинга',
+        variable=clear_before_show_var,
+        bg='#ecf0f1',
+        font=('Segoe UI', 10),
+        anchor='w',
+        command=lambda: _on_change(gui, 'console_clear_before_show', clear_before_show_var.get())
+    ).pack(anchor='w')
+
+    return {
+        'settings_editor_read_only_var': read_only_var,
+        'settings_console_clear_before_show_var': clear_before_show_var,
+    }
+
+
 def _build_notify_section(parent, gui):
     """Секция «Уведомления». Возвращает словарь переменных для gui."""
     # ==================== Раздел «Уведомления» ====================
@@ -732,8 +834,14 @@ def _reset_to_defaults(gui):
     # Обновить UI
     if hasattr(gui, 'settings_confirm_var'):
         gui.settings_confirm_var.set(gui.settings_data['confirm_before_commit'])
+    if hasattr(gui, 'settings_validate_commit_var'):
+        gui.settings_validate_commit_var.set(
+            gui.settings_data.get('validate_commit_form', True)
+        )
     if hasattr(gui, 'tests_before_commit_var'):
         gui.tests_before_commit_var.set(gui.settings_data['tests_before_commit'])
+    if hasattr(gui, 'settings_syntax_mode_var'):
+        gui.settings_syntax_mode_var.set(gui.settings_data['syntax_check_mode'])
     if hasattr(gui, 'settings_archive_enabled_var'):
         gui.settings_archive_enabled_var.set(gui.settings_data['archive_enabled'])
     if hasattr(gui, 'settings_archive_interval_var'):
@@ -764,6 +872,11 @@ def _reset_to_defaults(gui):
         gui.settings_files_show_hidden_var.set(gui.settings_data['files_show_hidden'])
     if hasattr(gui, 'settings_files_expand_level_var'):
         gui.settings_files_expand_level_var.set(gui.settings_data['files_expand_level'])
+
+    if hasattr(gui, 'settings_editor_read_only_var'):
+        gui.settings_editor_read_only_var.set(gui.settings_data['editor_read_only'])
+    if hasattr(gui, 'settings_console_clear_before_show_var'):
+        gui.settings_console_clear_before_show_var.set(gui.settings_data['console_clear_before_show'])
 
     if hasattr(gui, 'settings_statusbar_var'):
         gui.settings_statusbar_var.set(gui.settings_data['notify_statusbar'])

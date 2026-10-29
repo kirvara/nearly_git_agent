@@ -1,0 +1,552 @@
+---
+id: "49e0d7c7"
+title: "main_window.py изменение 1"
+content_type: "text"
+imported_from: ""
+imported_at: "2026-04-07T03:52:15.809219"
+modified: "2026-06-04T07:43:57.709721"
+---
+
+# gui/main_window.py
+
+import sys
+import os
+import json
+from datetime import datetime
+from PyQt5.QtWidgets import (
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QLineEdit, QPushButton, QTabWidget, QStatusBar,
+    QMenuBar, QMenu, QAction, QMessageBox, QLabel,
+    QTextEdit, QApplication, QFileDialog
+)
+from PyQt5.QtCore import Qt, QThread, pyqtSignal, QTimer
+from PyQt5.QtGui import QFont, QClipboard
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from weather import get_coordinates_by_address, get_address_by_coordinates, fetch_weather_data
+from weather.visual_crossing import fetch_hourly_history
+from gui.map_widget import MapWidget
+from gui.plot_widget import PressurePlot, WindPlot, CloudCoverPlot, save_plot_to_png
+from utils import get_logger
+
+logger = get_logger(__name__)
+
+COORDS_FILE = "D:\\Home_Gydromet\\.last_coords.json"
+
+
+class WeatherWorker(QThread):
+    finished = pyqtSignal(dict)
+    error = pyqtSignal(str)
+    
+    def __init__(self, address, lat, lon):
+        super().__init__()
+        self.address = address
+        self.lat = lat
+        self.lon = lon
+    
+    def run(self):
+        try:
+            if self.lat is not None and self.lon is not None:
+                lat = self.lat
+                lon = self.lon
+                display_address = f"{lat:.6f}, {lon:.6f}"
+                logger.info(f"Using manual coordinates: {lat}, {lon}")
+            else:
+                logger.info(f"Geocoding address: {self.address}")
+                coords = get_coordinates_by_address(self.address)
+                if not coords:
+                    self.error.emit(f"Coordinates not found for: {self.address}")
+                    return
+                lat, lon = coords
+                display_address = self.address
+                logger.info(f"Coordinates obtained: {lat}, {lon}")
+            
+            weather_data = fetch_weather_data(lat, lon)
+            if not weather_data:
+                self.error.emit("Failed to get weather data from Visual Crossing")
+                return
+            
+            hourly = fetch_hourly_history(lat, lon, hours_back=12)
+            
+            result = {
+                'address': display_address,
+                'coordinates': (lat, lon),
+                'current': weather_data,
+                'hourly': hourly,
+                'pressure_source': 'Visual Crossing'
+            }
+            self.finished.emit(result)
+        except Exception as e:
+            logger.exception("Error in WeatherWorker")
+            self.error.emit(f"Error: {str(e)}")
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.worker = None
+        self.current_coordinates = None
+        self.auto_update_timer = QTimer()
+        self.auto_update_enabled = False
+        self.update_interval_minutes = 30
+        # Pressure alert state
+        self.last_pressure = None
+        self.last_pressure_time = None
+        self.last_alert_time = None
+        self.init_ui()
+        self.init_menu()
+        self.init_statusbar()
+        self.load_last_coordinates()
+        logger.info("Main window initialized")
+    
+    def init_ui(self):
+        self.setWindowTitle("Home_Gydromet - Метеостанция")
+        self.setGeometry(100, 100, 1400, 900)
+        
+        central = QWidget()
+        self.setCentralWidget(central)
+        main_layout = QVBoxLayout(central)
+        
+        # Панель ввода
+        input_layout = QHBoxLayout()
+        
+        self.address_input = QLineEdit()
+        self.address_input.setPlaceholderText("Введите адрес или город")
+        self.address_input.setMinimumWidth(300)
+        self.address_input.returnPressed.connect(self.on_start_clicked)
+        
+        self.lat_input = QLineEdit()
+        self.lat_input.setPlaceholderText("Широта")
+        self.lat_input.setMaximumWidth(100)
+        
+        self.lon_input = QLineEdit()
+        self.lon_input.setPlaceholderText("Долгота")
+        self.lon_input.setMaximumWidth(100)
+        
+        self.map_btn = QPushButton("Карта")
+        self.map_btn.clicked.connect(self.open_map)
+        self.map_btn.setFixedWidth(80)
+        self.map_btn.setStyleSheet("background-color: #2196F3;")
+        
+        self.start_btn = QPushButton("Старт")
+        self.start_btn.clicked.connect(self.on_start_clicked)
+        self.start_btn.setFixedWidth(100)
+        self.start_btn.setStyleSheet("background-color: #4CAF50;")
+        
+        self.auto_btn = QPushButton("Авто: ВЫКЛ")
+        self.auto_btn.clicked.connect(self.toggle_auto_update)
+        self.auto_btn.setFixedWidth(100)
+        self.auto_btn.setStyleSheet("background-color: #f44336;")
+        
+        input_layout.addWidget(QLabel("Адрес:"))
+        input_layout.addWidget(self.address_input)
+        input_layout.addWidget(QLabel("Широта:"))
+        input_layout.addWidget(self.lat_input)
+        input_layout.addWidget(QLabel("Долгота:"))
+        input_layout.addWidget(self.lon_input)
+        input_layout.addWidget(self.map_btn)
+        input_layout.addWidget(self.start_btn)
+        input_layout.addWidget(self.auto_btn)
+        main_layout.addLayout(input_layout)
+        
+        # Текущая погода (текстовая)
+        self.current_text = QTextEdit()
+        self.current_text.setReadOnly(True)
+        self.current_text.setFont(QFont("Courier", 10))
+        self.current_text.setMaximumHeight(200)
+        main_layout.addWidget(self.current_text)
+        
+        # Вкладки с графиками
+        self.tabs = QTabWidget()
+        
+        # Вкладка давления
+        self.pressure_widget = QWidget()
+        pressure_layout = QVBoxLayout(self.pressure_widget)
+        self.pressure_plot = PressurePlot(self.pressure_widget, width=6, height=4, dpi=100)
+        pressure_layout.addWidget(self.pressure_plot)
+        self.tabs.addTab(self.pressure_widget, "Давление")
+        
+        # Вкладка ветра
+        self.wind_widget = QWidget()
+        wind_layout = QVBoxLayout(self.wind_widget)
+        self.wind_plot = WindPlot(self.wind_widget, width=6, height=4, dpi=100)
+        wind_layout.addWidget(self.wind_plot)
+        self.tabs.addTab(self.wind_widget, "Ветер")
+        
+        # Вкладка облачности и осадков
+        self.cloud_widget = QWidget()
+        cloud_layout = QVBoxLayout(self.cloud_widget)
+        self.cloud_plot = CloudCoverPlot(self.cloud_widget, width=6, height=4, dpi=100)
+        cloud_layout.addWidget(self.cloud_plot)
+        self.tabs.addTab(self.cloud_widget, "Облачность / Осадки")
+        
+        # Вкладка детального анализа (текстовая)
+        self.detail_tab = QTextEdit()
+        self.detail_tab.setReadOnly(True)
+        self.detail_tab.setFont(QFont("Courier", 9))
+        self.tabs.addTab(self.detail_tab, "Детальный анализ")
+        
+        main_layout.addWidget(self.tabs)
+    
+    def init_menu(self):
+        menubar = self.menuBar()
+        
+        file_menu = menubar.addMenu("Файл")
+        
+        self.export_png_action = QAction("Экспорт графика как PNG", self)
+        self.export_png_action.setShortcut("Ctrl+P")
+        self.export_png_action.triggered.connect(self.export_current_plot_as_png)
+        file_menu.addAction(self.export_png_action)
+        
+        file_menu.addSeparator()
+        
+        exit_action = QAction("Выход", self)
+        exit_action.setShortcut("Ctrl+Q")
+        exit_action.triggered.connect(self.close)
+        file_menu.addAction(exit_action)
+        
+        edit_menu = menubar.addMenu("Правка")
+        copy_action = QAction("Копировать координаты", self)
+        copy_action.setShortcut("Ctrl+C")
+        copy_action.triggered.connect(self.copy_coordinates)
+        edit_menu.addAction(copy_action)
+        edit_menu.addSeparator()
+        clear_action = QAction("Очистить графики", self)
+        clear_action.setShortcut("Ctrl+L")
+        clear_action.triggered.connect(self.clear_charts)
+        edit_menu.addAction(clear_action)
+        
+        update_menu = menubar.addMenu("Обновление")
+        for m in [5, 15, 30, 60]:
+            action = QAction(f"Каждые {m} минут", self)
+            action.triggered.connect(lambda checked, val=m: self.set_update_interval(val))
+            update_menu.addAction(action)
+        
+        help_menu = menubar.addMenu("Справка")
+        about_action = QAction("О программе", self)
+        about_action.triggered.connect(self.show_about)
+        help_menu.addAction(about_action)
+        inst_action = QAction("Инструкция", self)
+        inst_action.setShortcut("F1")
+        inst_action.triggered.connect(self.show_instructions)
+        help_menu.addAction(inst_action)
+    
+    def init_statusbar(self):
+        self.statusbar = QStatusBar()
+        self.setStatusBar(self.statusbar)
+        self.statusbar.showMessage("Готов. Введите адрес, координаты или выберите на карте")
+    
+    def save_last_coordinates(self, lat, lon, address=""):
+        """Сохраняет последние координаты в файл"""
+        try:
+            data = {
+                'lat': lat,
+                'lon': lon,
+                'address': address,
+                'timestamp': datetime.now().isoformat()
+            }
+            with open(COORDS_FILE, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            logger.info(f"Last coordinates saved: {lat}, {lon}")
+        except Exception as e:
+            logger.error(f"Failed to save last coordinates: {e}")
+    
+    def load_last_coordinates(self):
+        """Загружает последние координаты из файла"""
+        try:
+            if os.path.exists(COORDS_FILE):
+                with open(COORDS_FILE, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                lat = data.get('lat')
+                lon = data.get('lon')
+                address = data.get('address', '')
+                if lat and lon:
+                    self.lat_input.setText(f"{lat:.6f}")
+                    self.lon_input.setText(f"{lon:.6f}")
+                    if address:
+                        self.address_input.setText(address)
+                    self.statusbar.showMessage(f"Загружены последние координаты: {lat:.6f}, {lon:.6f}")
+                    logger.info(f"Last coordinates loaded: {lat}, {lon}")
+                    return True
+        except Exception as e:
+            logger.error(f"Failed to load last coordinates: {e}")
+        return False
+    
+    def open_map(self):
+        try:
+            self.map_widget = MapWidget()
+            self.map_widget.coordinates_selected.connect(self.on_map_selected)
+            self.map_widget.show()
+        except Exception as e:
+            logger.error(f"Failed to open map: {e}")
+            QMessageBox.warning(self, "Ошибка", f"Не удалось открыть карту:\n{str(e)}")
+    
+    def on_map_selected(self, lat, lon):
+        self.lat_input.setText(f"{lat:.6f}")
+        self.lon_input.setText(f"{lon:.6f}")
+        self.statusbar.showMessage(f"Координаты выбраны на карте: {lat:.6f}, {lon:.6f}")
+        
+        # Пытаемся получить адрес по координатам
+        try:
+            address = get_address_by_coordinates(lat, lon)
+            if address:
+                self.address_input.setText(address)
+                self.statusbar.showMessage(f"Найден адрес: {address}")
+                logger.info(f"Address found: {address}")
+            else:
+                self.address_input.setText("")  # Очищаем, если адрес не найден
+                self.statusbar.showMessage(f"Координаты: {lat:.6f}, {lon:.6f} (адрес не найден)")
+        except Exception as e:
+            logger.error(f"Reverse geocoding failed: {e}")
+            self.address_input.setText("")
+            self.statusbar.showMessage(f"Ошибка геокодирования: {str(e)}")
+    
+    def set_update_interval(self, minutes):
+        self.update_interval_minutes = minutes
+        if self.auto_update_enabled:
+            self.auto_update_timer.start(minutes * 60 * 1000)
+            self.statusbar.showMessage(f"Интервал автообновления: {minutes} минут")
+    
+    def toggle_auto_update(self):
+        if self.auto_update_enabled:
+            self.auto_update_timer.stop()
+            self.auto_update_enabled = False
+            self.auto_btn.setText("Авто: ВЫКЛ")
+            self.auto_btn.setStyleSheet("background-color: #f44336;")
+            self.statusbar.showMessage("Автообновление отключено")
+        else:
+            if self.current_coordinates:
+                self.auto_update_timer.start(self.update_interval_minutes * 60 * 1000)
+                self.auto_update_enabled = True
+                self.auto_btn.setText(f"Авто: {self.update_interval_minutes}м")
+                self.auto_btn.setStyleSheet("background-color: #4CAF50;")
+                self.statusbar.showMessage(f"Автообновление включено (каждые {self.update_interval_minutes} минут)")
+            else:
+                QMessageBox.warning(self, "Предупреждение", "Сначала загрузите данные о погоде")
+    
+    def auto_refresh(self):
+        if self.current_coordinates:
+            logger.info("Auto-refresh triggered")
+            lat, lon = self.current_coordinates
+            self.worker = WeatherWorker(None, lat, lon)
+            self.worker.finished.connect(self.on_weather_loaded)
+            self.worker.error.connect(self.on_weather_error)
+            self.worker.start()
+    
+    def check_pressure_alert(self, current_pressure_mm, current_time):
+        """Check pressure change over 3 hours, alert if delta > 5 mmHg"""
+        if self.last_pressure is None or self.last_pressure_time is None:
+            self.last_pressure = current_pressure_mm
+            self.last_pressure_time = current_time
+            return
+        
+        time_diff_hours = (current_time - self.last_pressure_time).total_seconds() / 3600
+        
+        if time_diff_hours >= 3.0:
+            delta = current_pressure_mm - self.last_pressure
+            
+            if abs(delta) > 5.0:
+                if (self.last_alert_time is None or 
+                    (current_time - self.last_alert_time).total_seconds() > 7200):
+                    
+                    direction = "резко выросло" if delta > 0 else "резко упало"
+                    msg = (f"ВНИМАНИЕ! Давление {direction} на {abs(delta):.1f} мм рт.ст. за 3 часа.\n"
+                           f"Было: {self.last_pressure:.1f} мм рт.ст.\n"
+                           f"Стало: {current_pressure_mm:.1f} мм рт.ст.")
+                    
+                    QMessageBox.warning(self, "Метеопредупреждение", msg)
+                    logger.warning(f"Pressure alert: {msg}")
+                    self.last_alert_time = current_time
+            
+            self.last_pressure = current_pressure_mm
+            self.last_pressure_time = current_time
+    
+    def on_start_clicked(self):
+        lat_text = self.lat_input.text().strip()
+        lon_text = self.lon_input.text().strip()
+        address = self.address_input.text().strip()
+        
+        if lat_text and lon_text:
+            try:
+                lat = float(lat_text)
+                lon = float(lon_text)
+                if not (-90 <= lat <= 90) or not (-180 <= lon <= 180):
+                    QMessageBox.warning(self, "Ошибка", "Неверный диапазон координат")
+                    return
+                self.worker = WeatherWorker(None, lat, lon)
+            except ValueError:
+                QMessageBox.warning(self, "Ошибка", "Неверный формат координат")
+                return
+        elif address:
+            self.worker = WeatherWorker(address, None, None)
+        else:
+            QMessageBox.warning(self, "Ошибка", "Введите адрес, координаты или выберите на карте")
+            return
+        
+        self.start_btn.setEnabled(False)
+        self.start_btn.setText("Загрузка...")
+        self.statusbar.showMessage("Загрузка данных...")
+        
+        self.worker.finished.connect(self.on_weather_loaded)
+        self.worker.error.connect(self.on_weather_error)
+        self.worker.start()
+    
+    def on_weather_loaded(self, data):
+        try:
+            self.current_coordinates = data['coordinates']
+            current = data['current']
+            hourly = data['hourly']
+            
+            # Check pressure alert
+            pressure_mm = current.get('pressure_mm')
+            if pressure_mm is not None:
+                self.check_pressure_alert(pressure_mm, datetime.now())
+            
+            # Сохраняем последние координаты
+            self.save_last_coordinates(data['coordinates'][0], data['coordinates'][1], data['address'])
+            
+            # Обновление полей координат
+            self.lat_input.setText(f"{data['coordinates'][0]:.6f}")
+            self.lon_input.setText(f"{data['coordinates'][1]:.6f}")
+            
+            # Текстовая погода
+            text = f"""
+{'='*70}
+МЕСТОПОЛОЖЕНИЕ: {data['address']}
+КООРДИНАТЫ: {data['coordinates'][0]:.6f}, {data['coordinates'][1]:.6f}
+{'='*70}
+
+ТЕКУЩАЯ ПОГОДА:
+   Температура: {current.get('temperature', 'N/A')} C
+   Ощущается как: {current.get('feels_like', 'N/A')} C
+   Состояние: {current.get('condition', 'N/A')}
+   Ветер: {current.get('wind_speed', 'N/A')} м/с {current.get('wind_dir', '')}
+   Влажность: {current.get('humidity', 'N/A')}%
+   Давление: {current.get('pressure_mm', 'N/A')} мм рт. ст.
+   Облачность: {current.get('cloudness', 'N/A')}%
+   Осадки: {current.get('precipitation', 'N/A')} мм
+
+Последнее обновление: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+            """
+            self.current_text.setText(text)
+            
+            # Подготовка данных для графиков (12 часов)
+            timestamps = []
+            pressures = []
+            wind_speeds = []
+            wind_dirs = []
+            cloudiness = []
+            precipitation = []
+            
+            for hour in hourly[:12]:
+                ts = hour.get('ts')
+                if ts is None:
+                    continue
+                timestamps.append(datetime.fromtimestamp(ts))
+                pressures.append(hour.get('pressure_mm', 0) or 0)
+                wind_speeds.append(hour.get('wind_speed', 0) or 0)
+                wind_dirs.append(hour.get('wind_dir', 'N/A'))
+                cloudiness.append(hour.get('cloudness', 0) or 0)
+                precipitation.append(hour.get('precipitation', 0) or 0)
+            
+            # Обновление графиков
+            self.pressure_plot.update_plot(timestamps, pressures)
+            self.wind_plot.update_plot(timestamps, wind_speeds, wind_dirs)
+            self.cloud_plot.update_plot(timestamps, cloudiness, precipitation)
+            
+            # Детальный анализ (текстовый)
+            detailed = f"{'='*70}\nПРОГНОЗ НА СУТКИ\n{'='*70}\n\n"
+            for i, hour in enumerate(hourly[:24]):
+                ts = hour.get('ts')
+                if ts is None:
+                    continue
+                dt = datetime.fromtimestamp(ts)
+                detailed += f"""
+[{dt.strftime('%Y-%m-%d %H:%M')}]
+   Температура: {hour.get('temp', 'N/A')} C
+   Ветер: {hour.get('wind_speed', 'N/A')} м/с {hour.get('wind_dir', '')}
+   Давление: {hour.get('pressure_mm', 'N/A')} мм рт. ст.
+   Влажность: {hour.get('humidity', 'N/A')}%
+   Облачность: {hour.get('cloudness', 'N/A')}%
+   Осадки: {hour.get('precipitation', 'N/A')} мм
+"""
+            self.detail_tab.setText(detailed)
+            
+            self.statusbar.showMessage(f"Погода загружена: {data['address']}")
+            
+        except Exception as e:
+            logger.exception("Display error")
+            self.statusbar.showMessage(f"Ошибка: {str(e)}")
+        finally:
+            self.start_btn.setEnabled(True)
+            self.start_btn.setText("Старт")
+    
+    def on_weather_error(self, error_msg):
+        QMessageBox.critical(self, "Ошибка", f"Не удалось загрузить погоду:\n{error_msg}")
+        self.start_btn.setEnabled(True)
+        self.start_btn.setText("Старт")
+    
+    def export_current_plot_as_png(self):
+        current_index = self.tabs.currentIndex()
+        
+        if current_index == 0:
+            figure = self.pressure_plot.fig
+            default_name = "pressure_plot.png"
+        elif current_index == 1:
+            figure = self.wind_plot.fig
+            default_name = "wind_plot.png"
+        elif current_index == 2:
+            figure = self.cloud_plot.fig
+            default_name = "cloud_precip_plot.png"
+        else:
+            QMessageBox.information(self, "Информация", "Экспорт доступен только для вкладок с графиками")
+            return
+        
+        file_path, _ = QFileDialog.getSaveFileName(self, "Сохранить график", default_name, "PNG Files (*.png);;All Files (*)")
+        if file_path:
+            try:
+                save_plot_to_png(figure, file_path, dpi=150)
+                self.statusbar.showMessage(f"График сохранён: {file_path}")
+                logger.info(f"Plot exported to {file_path}")
+            except Exception as e:
+                QMessageBox.warning(self, "Ошибка", f"Не удалось сохранить график:\n{str(e)}")
+    
+    def copy_coordinates(self):
+        if self.current_coordinates:
+            coord_str = f"{self.current_coordinates[0]:.6f}, {self.current_coordinates[1]:.6f}"
+            QApplication.clipboard().setText(coord_str)
+            self.statusbar.showMessage(f"Координаты скопированы: {coord_str}")
+    
+    def clear_charts(self):
+        self.pressure_plot.update_plot([], [])
+        self.wind_plot.update_plot([], [], [])
+        self.cloud_plot.update_plot([], [], [])
+        self.detail_tab.clear()
+        self.statusbar.showMessage("Графики очищены")
+    
+    def show_about(self):
+        QMessageBox.about(self, "О программе",
+            """<h3>Home_Gydromet v1.6</h3>
+            <p>Метеорологическое приложение</p>
+            <p><b>API:</b><br>
+            • Яндекс.Геокодер<br>
+            • Visual Crossing<br>
+            • OpenStreetMap</p>
+            <p><b>Графики:</b> matplotlib</p>
+            <p><b>Особенности:</b><br>
+            • Сохранение последних координат<br>
+            • Автообновление<br>
+            • Экспорт графиков в PNG</p>""")
+    
+    def show_instructions(self):
+        QMessageBox.information(self, "Инструкция",
+            """<h3>Как пользоваться</h3>
+            <ol>
+            <li>Введите адрес, координаты или нажмите "Карта"</li>
+            <li>Нажмите "Старт"</li>
+            <li>Данные загрузятся, появятся графики</li>
+            <li>Для сохранения графика: Файл → Экспорт графика как PNG</li>
+            <li>Для автообновления: нажмите "Авто: ВЫКЛ"</li>
+            <li>При следующем запуске координаты подставятся автоматически</li>
+            </ol>""")

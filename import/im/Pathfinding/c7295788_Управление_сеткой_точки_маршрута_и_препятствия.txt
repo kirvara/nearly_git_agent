@@ -1,0 +1,128 @@
+---
+id: "c7295788"
+title: "Управление сеткой: точки маршрута и препятствия"
+content_type: "python"
+imported_from: "pathfinding_project"
+imported_at: "2026-06-12T18:49:51.234875"
+modified: "2026-06-12T18:49:51.234875"
+---
+
+"""Управление сеткой: точки маршрута и препятствия"""
+
+from .constants import TOTAL_GRID_SIZE, MAP_SIZE, MAP_OFFSETS
+
+class GridManager:
+    """Управление точками и препятствиями"""
+    
+    def __init__(self):
+        self.points = {}
+        self.blocked = {}
+        self.current_route = []
+        self._init_grid()
+    
+    def _init_grid(self):
+        """Инициализация пустой сетки"""
+        for r in range(TOTAL_GRID_SIZE):
+            for c in range(MAP_SIZE):
+                self.points[(r, c)] = False
+                self.blocked[(r, c)] = False
+    
+    def toggle_point(self, r, c):
+        """Добавить/удалить точку маршрута"""
+        if 0 <= r < TOTAL_GRID_SIZE and 0 <= c < MAP_SIZE:
+            self.points[(r, c)] = not self.points.get((r, c), False)
+            return True
+        return False
+    
+    def toggle_blocked(self, r, c):
+        """Добавить/удалить препятствие"""
+        if 0 <= r < TOTAL_GRID_SIZE and 0 <= c < MAP_SIZE:
+            self.blocked[(r, c)] = not self.blocked.get((r, c), False)
+            return True
+        return False
+    
+    def is_blocked(self, r, c):
+        """Проверка, является ли клетка препятствием"""
+        return self.blocked.get((r, c), False)
+    
+    def is_point(self, r, c):
+        """Проверка, является ли клетка точкой маршрута"""
+        return self.points.get((r, c), False)
+    
+    def get_all_points(self):
+        """Получить все точки маршрута"""
+        return [(r, c) for (r, c), v in self.points.items() if v]
+    
+    def clear_points(self):
+        """Очистить все точки"""
+        for k in self.points:
+            self.points[k] = False
+        self.current_route = []
+    
+    def clear_blocked(self):
+        """Очистить все препятствия"""
+        for k in self.blocked:
+            self.blocked[k] = False
+    
+    def clear_all(self):
+        """Очистить всё"""
+        self.clear_points()
+        self.clear_blocked()
+    
+    def clear_map_points(self, map_name):
+        """Очистить точки на конкретной карте"""
+        offset = MAP_OFFSETS.get(map_name, 0)
+        for r in range(offset, offset + MAP_SIZE):
+            for c in range(MAP_SIZE):
+                self.points[(r, c)] = False
+        self.current_route = []
+    
+    def clear_map_blocked(self, map_name):
+        """Очистить препятствия на конкретной карте"""
+        offset = MAP_OFFSETS.get(map_name, 0)
+        for r in range(offset, offset + MAP_SIZE):
+            for c in range(MAP_SIZE):
+                self.blocked[(r, c)] = False
+    
+    def fill_map_blocked(self, map_name):
+        """Заполнить карту препятствиями"""
+        offset = MAP_OFFSETS.get(map_name, 0)
+        for r in range(offset, offset + MAP_SIZE):
+            for c in range(MAP_SIZE):
+                self.blocked[(r, c)] = True
+    
+    def toggle_map_blocked(self, map_name):
+        """Инвертировать препятствия на карте"""
+        offset = MAP_OFFSETS.get(map_name, 0)
+        for r in range(offset, offset + MAP_SIZE):
+            for c in range(MAP_SIZE):
+                self.blocked[(r, c)] = not self.blocked.get((r, c), False)
+    
+    def get_stats(self):
+        """Получить статистику по всем картам"""
+        from .constants import AVAILABLE_MAPS
+        stats = {}
+        for map_name in AVAILABLE_MAPS:
+            offset = MAP_OFFSETS[map_name]
+            blocked_count = 0
+            points_count = 0
+            for r in range(offset, offset + MAP_SIZE):
+                for c in range(MAP_SIZE):
+                    if self.blocked.get((r, c), False):
+                        blocked_count += 1
+                    if self.points.get((r, c), False):
+                        points_count += 1
+            stats[map_name] = {
+                'blocked': blocked_count,
+                'points': points_count,
+                'blocked_percent': (blocked_count / (MAP_SIZE * MAP_SIZE)) * 100
+            }
+        return stats
+    
+    def set_route(self, route):
+        """Установить текущий маршрут"""
+        self.current_route = route
+    
+    def get_route(self):
+        """Получить текущий маршрут"""
+        return self.current_route
