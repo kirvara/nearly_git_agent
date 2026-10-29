@@ -31,6 +31,7 @@ from ui.spinner import start_spinner, stop_spinner
 from ui.git.git_output import clear_git_output
 from ui.git.git_commit_dialog import ask_files_for_commit
 from core.commit_areas import is_valid_scope, remember_scope, get_areas
+from core.commit_validation import validate_commit_message, check_infinitive
 from core import settings as app_settings
 
 
@@ -170,6 +171,25 @@ def do_commit(gui):
         except Exception:
             pass
         return
+
+    # Проверка формы коммита (длина + инфинитив) — если включена
+    # в Настройках. Пустой заголовок уже отсечён build_cc_message.
+    if gui.settings_data.get('validate_commit_form', True):
+        subject = gui.git_commit_subject_var.get().strip()
+        body = gui.git_commit_body_text.get('1.0', tk.END).strip()
+
+        errors = validate_commit_message(subject, body)
+        if errors:
+            messagebox.showwarning('Ошибка', '\n'.join(errors))
+            return
+
+        warns = check_infinitive(subject)
+        if warns:
+            if not messagebox.askyesno(
+                'Проверка инфинитива',
+                '\n'.join(warns) + '\n\nВсё равно создать коммит?'
+            ):
+                return
 
     # Автодобавление scope в историю (если не пуст и ещё не там).
     if scope:

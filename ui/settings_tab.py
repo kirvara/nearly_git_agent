@@ -255,6 +255,22 @@ def _build_commit_section(parent, gui):
     )
     confirm_check.pack(anchor='w')
 
+    validate_var = tk.BooleanVar(
+        value=bool(gui.settings_data.get('validate_commit_form', True))
+    )
+    validate_check = tk.Checkbutton(
+        commit_frame,
+        text='Проверять заполнение полей формы коммита',
+        variable=validate_var,
+        bg='#ecf0f1',
+        font=('Segoe UI', 10),
+        anchor='w',
+        command=lambda: _on_change(
+            gui, 'validate_commit_form', validate_var.get()
+        )
+    )
+    validate_check.pack(anchor='w')
+
     # --- Режим проверки синтаксиса ---
     mode_row = tk.Frame(commit_frame, bg='#ecf0f1')
     mode_row.pack(anchor='w', pady=(8, 0))
@@ -295,6 +311,7 @@ def _build_commit_section(parent, gui):
 
     return {
         'settings_confirm_var': confirm_var,
+        'settings_validate_commit_var': validate_var,
         'settings_syntax_mode_var': syntax_mode_var,
     }
 
@@ -817,6 +834,10 @@ def _reset_to_defaults(gui):
     # Обновить UI
     if hasattr(gui, 'settings_confirm_var'):
         gui.settings_confirm_var.set(gui.settings_data['confirm_before_commit'])
+    if hasattr(gui, 'settings_validate_commit_var'):
+        gui.settings_validate_commit_var.set(
+            gui.settings_data.get('validate_commit_form', True)
+        )
     if hasattr(gui, 'tests_before_commit_var'):
         gui.tests_before_commit_var.set(gui.settings_data['tests_before_commit'])
     if hasattr(gui, 'settings_syntax_mode_var'):
