@@ -140,6 +140,15 @@ def git_current_branch(cwd=None):
         return None
     return branch
 
+def git_head_hash(cwd=None):
+    """Хеш HEAD (полный SHA-1). None при ошибке/пустом репозитории."""
+    result = run_command(['git', 'rev-parse', 'HEAD'], cwd=cwd)
+    if not result.get('success'):
+        return None
+    out = (result.get('stdout') or '').strip()
+    return out or None
+
+
 def git_branch_list(cwd=None):
     """
     Получить список локальных веток.
