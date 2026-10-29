@@ -6,6 +6,7 @@
     from ui.text_helpers import (
         attach_context_menu, attach_copy_select_bindings,
         attach_entry_context_menu, attach_entry_copy_bindings,
+        attach_combobox_context_menu,
     )
 
     # Для tk.Text:
@@ -18,8 +19,12 @@
     attach_entry_context_menu(entry_widget, root)
     attach_entry_copy_bindings(entry_widget, root)
 
+    # Для ttk.Combobox:
+    attach_combobox_context_menu(combo_widget, root)
+
 Функции для tk.Text используют tag_ranges/mark_set (Text API).
 Функции для tk.Entry используют selection/icursor (Entry API).
+Функции для ttk.Combobox — аналогичный Entry API, но без «Вырезать».
 Это разные виджеты, дублировать реализацию нельзя.
 """
 
@@ -113,11 +118,31 @@ def attach_context_menu(text_widget, root, clear_callback=None,
     text_widget._context_menu = menu
 
 
+# Коды физических клавиш (Windows), не зависят от раскладки.
+_KEYCODE_C = 67
+_KEYCODE_V = 86
+_KEYCODE_X = 88
+_KEYCODE_A = 65
+
+
 def attach_copy_select_bindings(text_widget, root):
-    """Повесить Ctrl+C, Ctrl+V и Ctrl+A на tk.Text."""
-    text_widget.bind('<Control-c>', lambda e: _copy_selection(text_widget, root))
-    text_widget.bind('<Control-v>', lambda e: _paste(text_widget, root))
-    text_widget.bind('<Control-a>', lambda e: _select_all(text_widget))
+    """Повесить Ctrl+C, Ctrl+V и Ctrl+A на tk.Text.
+
+    Привязка к <Control-KeyPress> с проверкой keycode — работает
+    на любой раскладке (русской и английской).
+    """
+    def on_key(event):
+        if not (event.state & 0x4):  # Ctrl не нажат
+            return None
+        if event.keycode == _KEYCODE_C:
+            return _copy_selection(text_widget, root)
+        if event.keycode == _KEYCODE_V:
+            return _paste(text_widget, root)
+        if event.keycode == _KEYCODE_A:
+            return _select_all(text_widget)
+        return None
+
+    text_widget.bind('<Control-KeyPress>', on_key)
 
 
 # ---------------------------------------------------------------------------
@@ -207,8 +232,84 @@ def attach_entry_context_menu(entry_widget, root):
 
 
 def attach_entry_copy_bindings(entry_widget, root):
-    """Повесить Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A на tk.Entry."""
-    entry_widget.bind('<Control-c>', lambda e: _entry_copy(entry_widget, root))
-    entry_widget.bind('<Control-v>', lambda e: _entry_paste(entry_widget, root))
-    entry_widget.bind('<Control-x>', lambda e: _entry_cut(entry_widget, root))
-    entry_widget.bind('<Control-a>', lambda e: _entry_select_all(entry_widget))
+    """Повесить Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A на tk.Entry.
+
+    Привязка к <Control-KeyPress> с проверкой keycode — работает
+    на любой раскладке (русской и английской).
+    """
+    def on_key(event):
+        if not (event.state & 0x4):  # Ctrl не нажат
+            return None
+        if event.keycode == _KEYCODE_C:
+            return _entry_copy(entry_widget, root)
+        if event.keycode == _KEYCODE_V:
+            return _entry_paste(entry_widget, root)
+        if event.keycode == _KEYCODE_X:
+            return _entry_cut(entry_widget, root)
+        if event.keycode == _KEYCODE_A:
+            return _entry_select_all(entry_widget)
+        return None
+
+    entry_widget.bind('<Control-KeyPress>', on_key)
+
+
+# ---------------------------------------------------------------------------
+# ttk.Combobox
+# ---------------------------------------------------------------------------
+
+def _combo_copy(combo, root):
+    """Копировать выделенное из ttk.Combobox."""
+    try:
+        if combo.selection_present():
+            text = combo.selection_get()
+            root.clipboard_clear()
+            root.clipboard_append(text)
+    except tk.TclError:
+        pass
+    return 'break'
+
+
+def _combo_paste(combo, root):
+    """Вставить из буфера обмена в ttk.Combobox."""
+    try:
+        text = root.clipboard_get()
+    except tk.TclError:
+        return 'break'
+    try:
+        combo.delete(tk.SEL_FIRST, tk.SEL_LAST)
+    except tk.TclError:
+        pass
+    combo.insert(tk.INSERT, text)
+    return 'break'
+
+
+def _combo_select_all(combo):
+    """Выделить всё в ttk.Combobox."""
+    combo.focus_set()
+    combo.selection_range(0, tk.END)
+    combo.icursor(tk.END)
+    return 'break'
+
+
+def attach_combobox_context_menu(combo, root):
+    """Повесить правое контекстное меню на ttk.Combobox.
+
+    Пункты: Копировать, Вставить, Выделить всё.
+    """
+    menu = tk.Menu(root, tearoff=0)
+    menu.add_command(label='Копировать',
+                     command=lambda: _combo_copy(combo, root))
+    menu.add_command(label='Вставить',
+                     command=lambda: _combo_paste(combo, root))
+    menu.add_separator()
+    menu.add_command(label='Выделить всё',
+                     command=lambda: _combo_select_all(combo))
+
+    def show(event):
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    combo.bind('<Button-3>', show)
+    combo._context_menu = menu

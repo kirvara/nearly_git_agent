@@ -34,8 +34,8 @@ from ui.git.git_commit import do_commit, generate_commit
 from ui.text_helpers import (
     attach_context_menu, attach_copy_select_bindings,
     attach_entry_context_menu, attach_entry_copy_bindings,
+    attach_combobox_context_menu,
 )
-
 
 def build_commit_panel(gui):
     """Собрать панель коммита внутри gui.tab_git."""
@@ -82,6 +82,8 @@ def build_commit_panel(gui):
         values=tuple(get_areas(gui.settings_data)),
     )
     commit_scope_combo.pack(side=tk.LEFT, padx=(5, 15))
+
+    attach_combobox_context_menu(commit_scope_combo, gui.root)
 
     tk.Label(
         row1, text='Заголовок:',
