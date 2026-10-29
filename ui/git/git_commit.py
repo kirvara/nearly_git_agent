@@ -316,6 +316,37 @@ def continue_commit(gui, cc_message):
             gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
             gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
             return
+    # Барьер синтаксиса: проверяем файлы, которые войдут в коммит.
+    # Всегда включён — коммитить сломанный код нельзя.
+    from core.files import get_changed_files
+    from core.syntax.barrier import check_changed_files
+
+    changed = get_changed_files(gui.agent.cwd)
+    if changed is not None:
+        if files is not None:
+            selected = set(files)
+            to_check = [cf for cf in changed if cf.rel_path in selected]
+        else:
+            to_check = changed
+
+        barrier = check_changed_files(to_check, gui.agent.cwd)
+        if not barrier.ok:
+            from ui.widgets.error_list_dialog import show_error_list
+            from ui.widgets.error_list_format import format_issues_for_dialog
+
+            lines = format_issues_for_dialog(
+                barrier.issues, gui.agent.cwd or ''
+            )
+            show_error_list(
+                gui.root,
+                'Коммит не создан',
+                'Обнаружены синтаксические ошибки в файлах коммита. '
+                'Исправьте их и повторите попытку.',
+                lines,
+            )
+            gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
+            gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
+            return
 
     gui.git_commit_btn.config(state=tk.DISABLED, text='⏳ Коммит...')
     gui.git_generate_btn.config(state=tk.DISABLED)
