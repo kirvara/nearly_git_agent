@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 """Логика коммита вкладки «Git».
 
-Вынесено из ui/git_tab.py (рефакторинг 2026-10-17).
-
 Что здесь:
 - generate_commit(gui)        — «✨ Сгенерировать» через Ollama;
 - apply_generated_commit(gui, parsed, error) — заполнить форму;
@@ -13,12 +11,6 @@
 - check_git_state_before_commit(gui) — диагностика git-состояния;
 - continue_commit(gui, cc)    — диалог выбора файлов → коммит;
 - on_commit_result(gui, result, version_result) — итог коммита.
-
-Зависимости:
-- ask_files_for_commit — из ui.git.git_commit_dialog;
-- clear_git_output — из ui.git.git_output;
-- start_spinner, stop_spinner — из ui.spinner;
-- core.git_ops, core.commit_helper, core.version_service — внутри функций.
 """
 
 import os
@@ -35,10 +27,6 @@ from core.commit_areas import is_valid_scope, remember_scope, get_areas
 from core.commit_validation import validate_commit_message, check_infinitive
 from core import settings as app_settings
 
-
-# ---------------------------------------------------------------------------
-# Генерация через Ollama
-# ---------------------------------------------------------------------------
 
 def generate_commit(gui):
     """Сгенерировать сообщение коммита через Ollama в фоне."""
@@ -113,10 +101,6 @@ def apply_generated_commit(gui, parsed, error):
     gui.git_commit_btn.config(state=tk.NORMAL)
 
 
-# ---------------------------------------------------------------------------
-# Сборка CC-сообщения
-# ---------------------------------------------------------------------------
-
 def build_cc_message(gui):
     """Собрать CC-сообщение из формы. None, если заголовок пуст."""
     ctype = gui.git_commit_type_var.get().strip()
@@ -137,10 +121,6 @@ def build_cc_message(gui):
     return header
 
 
-# ---------------------------------------------------------------------------
-# Коммит: точка входа
-# ---------------------------------------------------------------------------
-
 def do_commit(gui):
     """Создать коммит.
 
@@ -156,7 +136,6 @@ def do_commit(gui):
         messagebox.showwarning('Предупреждение', 'Введите заголовок коммита')
         return
 
-    # Валидация scope — до тестов и до диалога файлов.
     scope = gui.git_commit_scope_var.get().strip()
     if not is_valid_scope(scope):
         messagebox.showwarning(
@@ -164,7 +143,6 @@ def do_commit(gui):
             'Область может содержать только a-z, 0-9, _, -. '
             'Исправьте или оставьте пустым.'
         )
-        # Вернуть фокус в поле scope, чтобы пользователь сразу поправил.
         try:
             combo = getattr(gui, 'git_commit_scope_combo', None)
             if combo is not None:
@@ -173,8 +151,6 @@ def do_commit(gui):
             pass
         return
 
-    # Проверка формы коммита (длина + инфинитив) — если включена
-    # в Настройках. Пустой заголовок уже отсечён build_cc_message.
     if gui.settings_data.get('validate_commit_form', True):
         subject = gui.git_commit_subject_var.get().strip()
         body = gui.git_commit_body_text.get('1.0', tk.END).strip()
@@ -192,7 +168,6 @@ def do_commit(gui):
             ):
                 return
 
-    # Автодобавление scope в историю (если не пуст и ещё не там).
     if scope:
         added = remember_scope(gui.settings_data, scope)
         if added:
@@ -210,10 +185,6 @@ def do_commit(gui):
 
     continue_commit(gui, cc_message)
 
-
-# ---------------------------------------------------------------------------
-# Прогон тестов перед коммитом
-# ---------------------------------------------------------------------------
 
 def run_tests_for_commit(gui, cc_message):
     """Прогнать тесты перед коммитом (в фоне)."""
@@ -296,24 +267,16 @@ def on_tests_for_commit_done(gui, cc_message, output, returncode):
     continue_commit(gui, cc_message)
 
 
-# ---------------------------------------------------------------------------
-# Диагностика git-состояния перед коммитом (Вариант B)
-# ---------------------------------------------------------------------------
-
 def check_git_state_before_commit(gui):
     """Проверить состояние репозитория перед коммитом.
 
     Возвращает True — можно продолжать коммит; False — блокировать.
 
     Правила:
-    - идёт merge/rebase/cherry-pick/... → блок (опасно коммитить);
-    - есть конфликтные файлы → блок (их нельзя коммитить);
+    - идёт merge/rebase/cherry-pick/... → блок;
+    - есть конфликтные файлы → блок;
     - HEAD отсоединён → предупреждение, спросить «Продолжить?»;
     - нет изменений для коммита → блок («нечего коммитить»).
-
-    Диагностика пишется в git_output, чтобы пользователь видел,
-    почему коммит не пошёл. Не блокирует UI — синхронные вызовы
-    git_state дешёвые (несколько git-команд).
     """
     from core.git_state import (
         in_progress_operation,
@@ -331,7 +294,6 @@ def check_git_state_before_commit(gui):
         out.see(tk.END)
         out.config(state=tk.DISABLED)
 
-    # 1. Незавершённая операция — блок.
     op = in_progress_operation(cwd=cwd)
     if op is not None:
         msg = (
@@ -342,7 +304,6 @@ def check_git_state_before_commit(gui):
         messagebox.showwarning('Коммит заблокирован', msg)
         return False
 
-    # 2. Конфликты — блок.
     conflicts = conflicted_files(cwd=cwd)
     if conflicts:
         msg = (
@@ -353,7 +314,6 @@ def check_git_state_before_commit(gui):
         messagebox.showwarning('Коммит заблокирован', msg)
         return False
 
-    # 3. Detached HEAD — предупреждение, не блок.
     if is_detached_head(cwd=cwd):
         _log('Диагностика: HEAD отсоединён (detached HEAD).', 'warn')
         if not messagebox.askyesno(
@@ -364,7 +324,6 @@ def check_git_state_before_commit(gui):
             _log('Коммит отменён пользователем (detached HEAD).', 'dim')
             return False
 
-    # 4. Нечего коммитить — блок.
     if not has_changes(cwd=cwd):
         _log('Диагностика: нечего коммитить (нет изменений).', 'dim')
         messagebox.showinfo(
@@ -376,10 +335,6 @@ def check_git_state_before_commit(gui):
     _log('Диагностика: состояние репозитория в порядке.', 'ok')
     return True
 
-
-# ---------------------------------------------------------------------------
-# Продолжение коммита
-# ---------------------------------------------------------------------------
 
 def continue_commit(gui, cc_message):
     """Продолжить коммит после возможного прогона тестов."""
@@ -400,11 +355,13 @@ def continue_commit(gui, cc_message):
             gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
             return
 
+    print('[DEBUG] continue_commit: settings_data =',
+          {k: v for k, v in gui.settings_data.items()
+           if k in ('git_status_check', 'tests_before_commit')},
+          '| id(settings_data) =', id(gui.settings_data))
+
     # Диагностика git-состояния перед коммитом (Вариант B).
-    # Блокирует merge/rebase/конфликты/«нечего коммитить»,
-    # предупреждает при detached HEAD. Отключается чекбоксом
-    # «Проверять git-статус» в панели Git.
-    print('[DEBUG] git_status_check =', repr(gui.settings_data.get('git_status_check')))
+    # Отключается чекбоксом «Проверять git-статус» в панели Git.
     if gui.settings_data.get('git_status_check', True):
         if not check_git_state_before_commit(gui):
             gui.status_bar.config(text='Коммит отменён (диагностика git)')
@@ -413,7 +370,6 @@ def continue_commit(gui, cc_message):
             return
 
     # Барьер синтаксиса: проверяем файлы, которые войдут в коммит.
-    # Всегда включён — коммитить сломанный код нельзя.
     from core.files import get_changed_files
     from core.syntax.barrier import check_changed_files
 
@@ -483,8 +439,6 @@ def continue_commit(gui, cc_message):
                     'returncode': -1,
                 }
 
-            # Умное версионирование: после успешного коммита
-            # пересчитать версии файлов и сохранить в .nga_versions.json.
             version_result = None
             if result.get('success'):
                 try:
@@ -505,7 +459,7 @@ def continue_commit(gui, cc_message):
 
 
 def on_commit_result(gui, result, version_result=None):
-    """Обработка результата коммита (result — dict от git_ops.git_commit)."""
+    """Обработка результата коммита."""
     out = gui.git_output
     out.config(state=tk.NORMAL)
 
