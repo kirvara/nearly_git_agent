@@ -25,7 +25,7 @@ from pathlib import Path
 
 VERSIONS_FILENAME = '.nga_versions.json'
 DEFAULT_FILE_VERSION = '0.0.0'
-DEFAULT_PROGRAM_VERSION = '0.0.0'
+DEFAULT_PROGRAM_VERSION = '0.2.0'
 
 
 def get_versions_path(project_root=None):

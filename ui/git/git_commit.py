@@ -209,6 +209,7 @@ def do_commit(gui):
 
     continue_commit(gui, cc_message)
 
+
 # ---------------------------------------------------------------------------
 # Прогон тестов перед коммитом
 # ---------------------------------------------------------------------------
@@ -316,6 +317,7 @@ def continue_commit(gui, cc_message):
             gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
             gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
             return
+
     # Барьер синтаксиса: проверяем файлы, которые войдут в коммит.
     # Всегда включён — коммитить сломанный код нельзя.
     from core.files import get_changed_files
@@ -432,6 +434,13 @@ def on_commit_result(gui, result, version_result=None):
                 )
                 for path, ver in updated.items():
                     out.insert(tk.END, f'  {path} → {ver}\n', 'dim')
+                prog = version_result.get('program_version')
+                if prog:
+                    out.insert(
+                        tk.END,
+                        f'Версия программы: {prog}\n',
+                        'ok',
+                    )
             if skipped:
                 out.insert(
                     tk.END,

@@ -347,9 +347,18 @@ class NearlyGitAgentGUI:
 
     def show_about(self):
         """О программе."""
+        try:
+            from core import version_store
+            versions = version_store.load_versions(
+                version_store.get_versions_path(self.project_root)
+            )
+            prog_ver = version_store.get_program_version(versions)
+        except Exception:
+            prog_ver = '—'
+
         messagebox.showinfo(
             'О программе',
-            'NearlyGitAgent v0.2\n\n'
+            f'NearGitAgent v0.2 (внутренняя версия: {prog_ver})\n\n'
             'Русскоязычный ИИ-агент для работы с кодом.\n'
             'Локальная модель через Ollama.\n\n'
             'Индикатор раскладки (слева от поля ввода):\n'

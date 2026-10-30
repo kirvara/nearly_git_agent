@@ -84,8 +84,12 @@ class TestUpdateVersionsAfterCommit(unittest.TestCase):
         with patch('core.version_service.git_ops.git_head_hash',
                    return_value=None):
             result = update_versions_after_commit(self.tmp)
-        self.assertEqual(result, {'updated': {}, 'skipped': [], 'saved': False})
-
+        self.assertEqual(result['updated'], {})
+        self.assertEqual(result['skipped'], [])
+        self.assertFalse(result['saved'])
+        self.assertEqual(result['total_count'], 0)
+        self.assertIsNone(result['program_version'])
+    
     # -- новый файл ----------------------------------------------------
 
     def test_new_file_gets_0_0_1(self):
