@@ -2,7 +2,7 @@
 """Прикладной слой версионирования (NGA).
 
 Соединяет:
-  - core.git_ops    — хеш HEAD, содержимое файла из ревизии;
+  - core.git_ops    — хеш HEAD, содержимое файла из ревизии, файлы коммита;
   - core.versioning — процент изменений и новая версия X.Y.Z;
   - core.version_store — чтение/запись .nga_versions.json.
 
@@ -12,7 +12,7 @@
 
 Предыдущее содержимое берётся из git (<hash>^:<path>).
 Новый файл (нет в родителе) -> версия 0.0.1 (Z+1 от 0.0.0).
-Удалённый файл (нет на диске) -> не версионируется (статус D).
+Удалённый файл (нет на диске) -> не версионируется (пропускается).
 """
 
 import os
@@ -46,14 +46,23 @@ def update_versions_after_commit(project_root, commit_hash=None, cwd=None):
     Возвращает dict:
       {'updated': {path: new_version, ...},
        'skipped': [path, ...],
-       'saved': bool}
+       'saved': bool,
+       'total_count': int,
+       'program_version': str | None,
+       'cwd': ...}
     """
     if cwd is None:
         cwd = project_root
 
     head = commit_hash or git_ops.git_head_hash(cwd=cwd)
     if not head:
-        return {'updated': {}, 'skipped': [], 'saved': False}
+        return {
+            'updated': {},
+            'skipped': [],
+            'saved': False,
+            'total_count': 0,
+            'program_version': None,
+        }
 
     parent = f'{head}^'
 
@@ -67,7 +76,6 @@ def update_versions_after_commit(project_root, commit_hash=None, cwd=None):
     skipped = []
 
     for rel in files:
-
         # Новое содержимое — с диска.
         new_content = _read_worktree_file(project_root, rel)
         if new_content is None:
@@ -90,19 +98,27 @@ def update_versions_after_commit(project_root, commit_hash=None, cwd=None):
         version_store.set_file_version(data, rel, new_version)
         updated[rel] = new_version
 
-        # Глобальная версия программы: доля обновлённых файлов
+    # Глобальная версия программы: доля обновлённых файлов
     # от всех трекаемых файлов.
+    total_count = 0
+    program_version = None
     if updated:
         total = git_ops.git_ls_files(cwd=cwd)
         total_count = len(total)
         if total_count > 0:
             fraction = len(updated) / total_count
             current_program = version_store.get_program_version(data)
-            new_program = compute_new_version(current_program, fraction)
-            version_store.set_program_version(data, new_program)
+            program_version = compute_new_version(current_program, fraction)
+            version_store.set_program_version(data, program_version)
 
     saved = False
     if updated:
         saved = version_store.save_versions(data, versions_path)
 
-    return {'updated': updated, 'skipped': skipped, 'saved': saved}
+    return {
+        'updated': updated,
+        'skipped': skipped,
+        'saved': saved,
+        'total_count': total_count,
+        'program_version': program_version,
+        }
