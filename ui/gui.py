@@ -70,6 +70,7 @@ class NearlyGitAgentGUI:
         self.find_visible = False
         self.find_query = ''
 
+        app_settings.set_default_root(self.agent.cwd)
         self.settings_data, settings_restored = app_settings.ensure_settings_file()
 
         self.status_bar = tk.Label(

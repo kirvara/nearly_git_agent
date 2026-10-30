@@ -25,6 +25,25 @@ import json
 import os
 import tempfile
 
+# Корень проекта по умолчанию для путей настроек.
+# None — вычисляется от расположения core/settings.py (папка NGA).
+# GUI выставляет его в agent.cwd, чтобы настройки жили в проекте.
+_DEFAULT_ROOT = None
+
+
+def set_default_root(root):
+    """Задать корень проекта для get_settings_path(None).
+
+    GUI зовёт при старте с agent.cwd — настройки на проект,
+    а не глобальные NGA.
+    """
+    global _DEFAULT_ROOT
+    _DEFAULT_ROOT = str(root) if root else None
+
+
+def get_default_root():
+    """Текущий корень по умолчанию (None — папка NGA)."""
+    return _DEFAULT_ROOT
 
 # Значения по умолчанию
 DEFAULT_SETTINGS = {
@@ -78,17 +97,18 @@ def get_settings_path(root=None):
     Путь к файлу settings.json.
 
     Параметры:
-    - root: путь к корню проекта. Если None — определяется автоматически
-      (на уровень выше пакета core/).
+    - root: путь к корню проекта. Если None — берётся _DEFAULT_ROOT
+      (если задан), иначе корень NGA (на уровень выше core/).
 
     Возвращает:
     - абсолютный путь к файлу settings.json
     """
     if root is None:
-        # core/settings.py → на уровень выше = корень проекта
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'settings.json')
-
+        root = _DEFAULT_ROOT
+        if root is None:
+            # core/settings.py → на уровень выше = корень проекта (NGA)
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(str(root), 'settings.json')
 
 def load_settings(path=None):
     """
