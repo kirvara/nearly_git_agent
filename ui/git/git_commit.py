@@ -404,6 +404,7 @@ def continue_commit(gui, cc_message):
     # Блокирует merge/rebase/конфликты/«нечего коммитить»,
     # предупреждает при detached HEAD. Отключается чекбоксом
     # «Проверять git-статус» в панели Git.
+    print('[DEBUG] git_status_check =', repr(gui.settings_data.get('git_status_check')))
     if gui.settings_data.get('git_status_check', True):
         if not check_git_state_before_commit(gui):
             gui.status_bar.config(text='Коммит отменён (диагностика git)')
