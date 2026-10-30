@@ -10,6 +10,7 @@
 - do_commit(gui)              — «Создать»: тесты (если надо) → коммит;
 - run_tests_for_commit(gui, cc) — прогон тестов перед коммитом;
 - on_tests_for_commit_done(gui, cc, output, rc) — результат тестов;
+- check_git_state_before_commit(gui) — диагностика git-состояния;
 - continue_commit(gui, cc)    — диалог выбора файлов → коммит;
 - on_commit_result(gui, result, version_result) — итог коммита.
 
@@ -296,6 +297,87 @@ def on_tests_for_commit_done(gui, cc_message, output, returncode):
 
 
 # ---------------------------------------------------------------------------
+# Диагностика git-состояния перед коммитом (Вариант B)
+# ---------------------------------------------------------------------------
+
+def check_git_state_before_commit(gui):
+    """Проверить состояние репозитория перед коммитом.
+
+    Возвращает True — можно продолжать коммит; False — блокировать.
+
+    Правила:
+    - идёт merge/rebase/cherry-pick/... → блок (опасно коммитить);
+    - есть конфликтные файлы → блок (их нельзя коммитить);
+    - HEAD отсоединён → предупреждение, спросить «Продолжить?»;
+    - нет изменений для коммита → блок («нечего коммитить»).
+
+    Диагностика пишется в git_output, чтобы пользователь видел,
+    почему коммит не пошёл. Не блокирует UI — синхронные вызовы
+    git_state дешёвые (несколько git-команд).
+    """
+    from core.git_state import (
+        in_progress_operation,
+        conflicted_files,
+        is_detached_head,
+        has_changes,
+    )
+
+    cwd = gui.agent.cwd
+
+    def _log(text, tag='info'):
+        out = gui.git_output
+        out.config(state=tk.NORMAL)
+        out.insert(tk.END, text + '\n', tag)
+        out.see(tk.END)
+        out.config(state=tk.DISABLED)
+
+    # 1. Незавершённая операция — блок.
+    op = in_progress_operation(cwd=cwd)
+    if op is not None:
+        msg = (
+            f'Идёт операция git: {op}. '
+            'Завершите или отмените её перед коммитом.'
+        )
+        _log('Диагностика: ' + msg, 'fail')
+        messagebox.showwarning('Коммит заблокирован', msg)
+        return False
+
+    # 2. Конфликты — блок.
+    conflicts = conflicted_files(cwd=cwd)
+    if conflicts:
+        msg = (
+            'Есть конфликтные файлы:\n  ' + '\n  '.join(conflicts) +
+            '\n\nРазрешите конфликты перед коммитом.'
+        )
+        _log('Диагностика: конфликты — ' + ', '.join(conflicts), 'fail')
+        messagebox.showwarning('Коммит заблокирован', msg)
+        return False
+
+    # 3. Detached HEAD — предупреждение, не блок.
+    if is_detached_head(cwd=cwd):
+        _log('Диагностика: HEAD отсоединён (detached HEAD).', 'warn')
+        if not messagebox.askyesno(
+            'Detached HEAD',
+            'HEAD отсоединён. Коммит создаст отвязанную историю, '
+            'которая может потеряться.\n\nВсё равно создать коммит?'
+        ):
+            _log('Коммит отменён пользователем (detached HEAD).', 'dim')
+            return False
+
+    # 4. Нечего коммитить — блок.
+    if not has_changes(cwd=cwd):
+        _log('Диагностика: нечего коммитить (нет изменений).', 'dim')
+        messagebox.showinfo(
+            'Нечего коммитить',
+            'В рабочей копии нет изменений для коммита.'
+        )
+        return False
+
+    _log('Диагностика: состояние репозитория в порядке.', 'ok')
+    return True
+
+
+# ---------------------------------------------------------------------------
 # Продолжение коммита
 # ---------------------------------------------------------------------------
 
@@ -317,6 +399,15 @@ def continue_commit(gui, cc_message):
             gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
             gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
             return
+
+    # Диагностика git-состояния перед коммитом (Вариант B).
+    # Блокирует merge/rebase/конфликты/«нечего коммитить»,
+    # предупреждает при detached HEAD.
+    if not check_git_state_before_commit(gui):
+        gui.status_bar.config(text='Коммит отменён (диагностика git)')
+        gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
+        gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
+        return
 
     # Барьер синтаксиса: проверяем файлы, которые войдут в коммит.
     # Всегда включён — коммитить сломанный код нельзя.
