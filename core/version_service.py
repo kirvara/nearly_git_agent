@@ -90,6 +90,17 @@ def update_versions_after_commit(project_root, commit_hash=None, cwd=None):
         version_store.set_file_version(data, rel, new_version)
         updated[rel] = new_version
 
+        # Глобальная версия программы: доля обновлённых файлов
+    # от всех трекаемых файлов.
+    if updated:
+        total = git_ops.git_ls_files(cwd=cwd)
+        total_count = len(total)
+        if total_count > 0:
+            fraction = len(updated) / total_count
+            current_program = version_store.get_program_version(data)
+            new_program = compute_new_version(current_program, fraction)
+            version_store.set_program_version(data, new_program)
+
     saved = False
     if updated:
         saved = version_store.save_versions(data, versions_path)

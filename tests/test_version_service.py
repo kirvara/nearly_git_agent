@@ -213,6 +213,76 @@ class TestUpdateVersionsAfterCommit(unittest.TestCase):
         self.assertEqual(result['skipped'], [])
         self.assertFalse(result['saved'])
 
+    # -- глобальная версия программы -----------------------------------
+
+    def test_program_version_updated_by_fraction(self):
+        # 1 файл из 10 трекаемых -> 10% -> Z+1.
+        self._write_file('a.py', 'print(1)\n')
+        version_store.save_versions(
+            {'program_version': '1.2.3', 'files': {}},
+            self.versions_path,
+        )
+        with patch('core.version_service.git_ops.git_head_hash',
+                   return_value='abc123'), \
+             patch('core.version_service.git_commit_files',
+                   return_value=['a.py']), \
+             patch('core.version_service.git_ops.git_show_file',
+                   return_value=_show_ok(None)), \
+             patch('core.version_service.git_ops.git_ls_files',
+                   return_value=[f'f{i}.py' for i in range(10)]), \
+             patch('core.version_store.get_versions_path',
+                   return_value=self.versions_path):
+            result = update_versions_after_commit(self.tmp)
+
+        self.assertTrue(result['saved'])
+        self.assertEqual(
+            version_store.get_program_version(self._load()), '1.2.4'
+        )
+
+    def test_program_version_big_fraction_raises_major(self):
+        # 1 файл из 1 трекаемого -> 100% -> X+1.
+        self._write_file('a.py', 'print(1)\n')
+        version_store.save_versions(
+            {'program_version': '1.2.3', 'files': {}},
+            self.versions_path,
+        )
+        with patch('core.version_service.git_ops.git_head_hash',
+                   return_value='abc123'), \
+             patch('core.version_service.git_commit_files',
+                   return_value=['a.py']), \
+             patch('core.version_service.git_ops.git_show_file',
+                   return_value=_show_ok(None)), \
+             patch('core.version_service.git_ops.git_ls_files',
+                   return_value=['a.py']), \
+             patch('core.version_store.get_versions_path',
+                   return_value=self.versions_path):
+            result = update_versions_after_commit(self.tmp)
+
+        self.assertTrue(result['saved'])
+        self.assertEqual(
+            version_store.get_program_version(self._load()), '2.0.0'
+        )
+    
+
+    def test_program_version_not_changed_when_nothing_updated(self):
+        # Нет файлов в коммите -> program_version не трогаем.
+        version_store.save_versions(
+            {'program_version': '1.2.3', 'files': {}},
+            self.versions_path,
+        )
+        with patch('core.version_service.git_ops.git_head_hash',
+                   return_value='abc123'), \
+             patch('core.version_service.git_commit_files',
+                   return_value=[]), \
+             patch('core.version_store.get_versions_path',
+                   return_value=self.versions_path):
+            result = update_versions_after_commit(self.tmp)
+
+        self.assertFalse(result['saved'])
+        self.assertEqual(
+            version_store.get_program_version(self._load()), '1.2.3'
+        )
+
 
 if __name__ == '__main__':
     unittest.main()
