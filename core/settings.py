@@ -50,6 +50,7 @@ DEFAULT_SETTINGS = {
     # --- Коммит ---
     'confirm_before_commit': False,
     'tests_before_commit': False,
+    'git_status_check': True,
     'syntax_check_mode': 'full',
     'validate_commit_form': True,
 

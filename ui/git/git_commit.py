@@ -402,12 +402,14 @@ def continue_commit(gui, cc_message):
 
     # Диагностика git-состояния перед коммитом (Вариант B).
     # Блокирует merge/rebase/конфликты/«нечего коммитить»,
-    # предупреждает при detached HEAD.
-    if not check_git_state_before_commit(gui):
-        gui.status_bar.config(text='Коммит отменён (диагностика git)')
-        gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
-        gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
-        return
+    # предупреждает при detached HEAD. Отключается чекбоксом
+    # «Проверять git-статус» в панели Git.
+    if gui.settings_data.get('git_status_check', True):
+        if not check_git_state_before_commit(gui):
+            gui.status_bar.config(text='Коммит отменён (диагностика git)')
+            gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
+            gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
+            return
 
     # Барьер синтаксиса: проверяем файлы, которые войдут в коммит.
     # Всегда включён — коммитить сломанный код нельзя.
