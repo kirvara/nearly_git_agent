@@ -35,6 +35,9 @@ class EditableController:
         # Отслеживание позиции курсора (Стр. N стлб. M)
         self._panel.text.bind('<KeyRelease>', self._update_position)
         self._panel.text.bind('<ButtonRelease-1>', self._update_position)
+        # ЛКМ по тексту: снять подсветку поиска (поле «Поиск» не чистим).
+        # add='+' — не перебиваем другие привязки <Button-1>.
+        self._panel.text.bind('<Button-1>', self._on_text_click, add='+')
 
         self._update_buttons()
 
@@ -280,6 +283,15 @@ class EditableController:
         self._panel.text.mark_set(tk.INSERT, pos)
         self._panel.text.see(pos)
         self._status.show_text(f'Найдено: {count} вхождений "{query}"')
+
+    def _on_text_click(self, event=None):
+        """ЛКМ по тексту: снять подсветку найденного, поле «Поиск» не трогать."""
+        try:
+            text = self._panel.text
+            text.tag_remove('find_all', '1.0', tk.END)
+            text.tag_remove('find_current', '1.0', tk.END)
+        except tk.TclError:
+            pass
 
     def go_to_line(self):
         """Перейти на указанную строку."""
