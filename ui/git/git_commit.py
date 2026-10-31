@@ -355,11 +355,7 @@ def continue_commit(gui, cc_message):
             gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
             return
 
-    print('[DEBUG] continue_commit: settings_data =',
-          {k: v for k, v in gui.settings_data.items()
-           if k in ('git_status_check', 'tests_before_commit')},
-          '| id(settings_data) =', id(gui.settings_data))
-
+    
     # Диагностика git-состояния перед коммитом (Вариант B).
     # Отключается чекбоксом «Проверять git-статус» в панели Git.
     if gui.settings_data.get('git_status_check', True):

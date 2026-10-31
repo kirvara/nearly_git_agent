@@ -176,10 +176,7 @@ def build_commit_panel(gui):
     row3 = tk.Frame(commit_outer, bg='#34495e')
     row3.pack(fill=tk.X, padx=10, pady=(0, 8))
 
-    print('[DEBUG] panel init: settings_data[git_status_check] =',
-          repr(gui.settings_data.get('git_status_check')),
-          '| id(settings_data) =', id(gui.settings_data))
-
+    
     git_status_check_var = tk.BooleanVar(
         value=bool(gui.settings_data.get('git_status_check', True))
     )
@@ -269,8 +266,5 @@ def _on_git_status_check_change(gui, var):
     """Сохранить настройку «Проверять git-статус перед коммитом»."""
     from core import settings as app_settings
     gui.settings_data['git_status_check'] = bool(var.get())
-    print('[DEBUG] on_change: var.get() =', var.get(),
-          '| settings_data[git_status_check] =',
-          repr(gui.settings_data.get('git_status_check')),
-          '| id(settings_data) =', id(gui.settings_data))
+    
     app_settings.save_settings(gui.settings_data)
