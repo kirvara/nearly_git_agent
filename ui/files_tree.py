@@ -12,6 +12,17 @@
 
 Версия файла хранится в values (колонка «Версия»), rel_path —
 в iid узла. Плейсхолдеры имеют iid с префиксом PLACEHOLDER.
+
+Сортировка:
+- по умолчанию — по имени (как отдаёт explorer);
+- клик по заголовку «Версия» — файлы по версии (возрастание),
+  папки сверху (по имени), файлы без версии (0.0.0) — в конце;
+- клик по заголовку «Файл» — возврат к сортировке по имени.
+Сортируется уровень (дочерние элементы раскрытой папки), не рекурсивно.
+
+Иконки папок: resources/folder_closed.png, resources/folder_open.png.
+Если файлов нет — дерево работает без иконок (не падаем).
+Тема clam стандартные иконки ttk.Treeview не рисует, поэтому свои.
 """
 
 import os
@@ -22,6 +33,33 @@ from core import version_store
 
 
 PLACEHOLDER = '__placeholder__'      # маркер неразвёрнутого узла
+
+# Путь к ресурсам относительно корня проекта (не хардкод D:\...).
+_RESOURCES_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__)
+    )),
+    'resources',
+)
+
+
+def _version_key(ver):
+    """Ключ сортировки для версии 'X.Y.Z'. '0.0.0' и пусто — в конец.
+
+    Возвращает (is_zero, x, y, z): is_zero=True для '0.0.0'/''.
+    """
+    if not ver:
+        return (1, 0, 0, 0)
+    parts = ver.split('.')
+    try:
+        nums = [int(p) for p in parts]
+    except ValueError:
+        return (1, 0, 0, 0)
+    while len(nums) < 3:
+        nums.append(0)
+    x, y, z = nums[0], nums[1], nums[2]
+    is_zero = (x == 0 and y == 0 and z == 0)
+    return (1 if is_zero else 0, x, y, z)
 
 
 class FilesTree:
@@ -44,8 +82,18 @@ class FilesTree:
         self._on_selection_changed = on_selection_changed
         self._versions_data = {'program_version': '0.0.0', 'files': {}}
 
+        # 'name' — по имени (по умолчанию), 'version' — по версии.
+        self._sort_mode = 'name'
+
         # --- Внешний Frame ---
         self.frame = tk.Frame(parent, bg='#2c3e50')
+
+        # --- Иконки папок ---
+        # Ссылки держим на self, иначе Python соберёт PhotoImage
+        # и иконки исчезнут.
+        self._icon_closed = None
+        self._icon_open = None
+        self._load_folder_icons()
 
         # --- Treeview ---
         self.tree = ttk.Treeview(
@@ -54,8 +102,10 @@ class FilesTree:
             columns=('version',),
             selectmode='browse',
         )
-        self.tree.heading('#0', text='Файл')
-        self.tree.heading('version', text='Версия')
+        self.tree.heading('#0', text='Файл',
+                          command=lambda: self._set_sort('name'))
+        self.tree.heading('version', text='Версия',
+                          command=lambda: self._set_sort('version'))
         self.tree.column('#0', width=220, stretch=True)
         self.tree.column('version', width=90, stretch=False, anchor='center')
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -69,6 +119,8 @@ class FilesTree:
         # --- Связывания ---
         self.tree.bind('<<TreeviewSelect>>', self._on_select)
         self.tree.bind('<Double-1>', self._on_double_click)
+        self.tree.bind('<<TreeviewOpen>>', self._on_tree_open)
+        self.tree.bind('<<TreeviewClose>>', self._on_tree_close)
 
     # ------------------------------------------------------------------
     # Публичный интерфейс
@@ -96,11 +148,6 @@ class FilesTree:
         self._versions_data = versions_data
         self._populate('', parent_item='', versions_data=versions_data)
 
-    def apply_show_hidden(self, value):
-        """Применить настройку «Показывать служебные папки» и перерисовать."""
-        self._explorer.set_show_hidden(bool(value))
-        self.refresh()
-
     def get_selected_rel(self):
         """rel_path текущего выделения. Пустая строка — если ничего нет."""
         sel = self.tree.selection()
@@ -126,27 +173,111 @@ class FilesTree:
         """Обёртка над tree.identify_row — для контекстного меню."""
         return self.tree.identify_row(y)
 
+    def apply_show_hidden(self, value):
+        """Применить настройку «Показывать служебные папки» и перерисовать."""
+        self._explorer.set_show_hidden(bool(value))
+        self.refresh()
+
+    # ------------------------------------------------------------------
+    # Иконки
+    # ------------------------------------------------------------------
+
+    def _load_folder_icons(self):
+        """Загрузить иконки папок из resources/. Тихо, если нет файлов."""
+        closed = os.path.join(_RESOURCES_DIR, 'folder_closed.png')
+        opened = os.path.join(_RESOURCES_DIR, 'folder_open.png')
+        try:
+            if os.path.isfile(closed):
+                self._icon_closed = tk.PhotoImage(file=closed)
+        except tk.TclError:
+            self._icon_closed = None
+        try:
+            if os.path.isfile(opened):
+                self._icon_open = tk.PhotoImage(file=opened)
+        except tk.TclError:
+            self._icon_open = None
+
+    def _on_tree_open(self, event):
+        """Папка раскрыта — поставить «открытую» иконку."""
+        item = self.tree.focus()
+        if not item or self._icon_open is None:
+            return
+        if self._item_rel(item) == PLACEHOLDER:
+            return
+        try:
+            self.tree.item(item, image=self._icon_open)
+        except tk.TclError:
+            pass
+
+    def _on_tree_close(self, event):
+        """Папка свёрнута — вернуть «закрытую» иконку."""
+        item = self.tree.focus()
+        if not item or self._icon_closed is None:
+            return
+        if self._item_rel(item) == PLACEHOLDER:
+            return
+        try:
+            self.tree.item(item, image=self._icon_closed)
+        except tk.TclError:
+            pass
+
     # ------------------------------------------------------------------
     # Заполнение
     # ------------------------------------------------------------------
+
+    def _set_sort(self, mode):
+        """Переключить режим сортировки и перерисовать дерево."""
+        if mode == self._sort_mode:
+            return
+        self._sort_mode = mode
+        self.refresh()
+
+    def _sort_entries(self, entries, versions_data):
+        """Отсортировать записи уровня согласно self._sort_mode.
+
+        Папки всегда сверху (по имени). Файлы:
+        - 'name'    — по имени;
+        - 'version' — по версии (возрастание), 0.0.0 — в конце.
+        """
+        dirs = [e for e in entries if e.is_dir]
+        files = [e for e in entries if not e.is_dir]
+        dirs.sort(key=lambda e: e.name.casefold())
+
+        if self._sort_mode == 'version':
+            def file_key(e):
+                ver = version_store.get_file_version(
+                    versions_data, e.rel_path
+                )
+                return (_version_key(ver), e.name.casefold())
+            files.sort(key=file_key)
+        else:
+            files.sort(key=lambda e: e.name.casefold())
+
+        return dirs + files
 
     def _populate(self, parent_rel, parent_item='', versions_data=None):
         """Заполнить один уровень. parent_rel — путь относительно корня."""
         if versions_data is None:
             versions_data = {'program_version': '0.0.0', 'files': {}}
         entries = self._explorer.list_dir(parent_rel)
+        entries = self._sort_entries(entries, versions_data)
+
         for e in entries:
             version = ''
             if not e.is_dir:
                 version = version_store.get_file_version(
                     versions_data, e.rel_path
                 )
+            kwargs = {}
+            if e.is_dir and self._icon_closed is not None:
+                kwargs['image'] = self._icon_closed
             item = self.tree.insert(
                 parent_item, 'end',
                 iid=e.rel_path,
                 text=e.name,
                 values=(version,),
                 open=False,
+                **kwargs
             )
             if e.is_dir:
                 # Плейсхолдер, чтобы узел выглядел раскрываемым
