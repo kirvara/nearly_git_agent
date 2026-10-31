@@ -703,6 +703,13 @@ def _on_change(gui, key, value):
     gui.settings_data[key] = value
     app_settings.save_settings(gui.settings_data)
 
+    # «Показывать служебные папки» — применяем к дереву сразу,
+    # без перезапуска. explorer умеет set_show_hidden + invalidate.
+    if key == 'files_show_hidden' and hasattr(gui, 'files_tree_widget'):
+        try:
+            gui.files_tree_widget.apply_show_hidden(bool(value))
+        except Exception:
+            pass
 
 def _on_cloud_enabled_change(gui, enabled_var):
     """Обработка галочки «Копировать в облако» — сохранение + видимость блока."""

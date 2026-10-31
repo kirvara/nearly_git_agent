@@ -10,6 +10,8 @@
 - Относительные пути от project_root — везде, где можно.
 - is_ignored_dir (точное имя) и is_ignored_path (glob по сегментам) — разные функции.
 - get_changed_files через `git status --porcelain`; None, если не git-репозиторий.
+- show_hidden управляет фильтрацией служебного: .git скрыт всегда,
+  остальное (IGNORED_DIRS / IGNORED_PATTERNS) — только при show_hidden=False.
 """
 
 from __future__ import annotations
@@ -43,8 +45,8 @@ IGNORED_DIRS: frozenset[str] = frozenset({
     ".mypy_cache",
     ".ruff_cache",
     ".tox",
-    "vault",                 # <--- ДОБАВИЛИ
-    ".aider.tags.cache.v4",  # <--- ДОБАВИЛИ
+    "vault",
+    ".aider.tags.cache.v4",
 })
 
 # Файлы, которые не показываем и не архивируем.
@@ -59,7 +61,15 @@ IGNORED_PATTERNS: tuple[str, ...] = (
     "*.bak",
     "Thumbs.db",
     ".DS_Store",
+    "nga.lock",
+    "settings.json",
+    ".nga_versions.json",
+    ".aider.*",
 )
+
+# Папка, которую скрываем всегда, даже при show_hidden=True.
+# .git в дереве — тысячи объектов и риск случайно тронуть.
+ALWAYS_HIDDEN_DIRS: frozenset[str] = frozenset({".git"})
 
 _CACHE_MAXSIZE = 256
 
@@ -126,14 +136,32 @@ class FileSystemExplorer:
     не меняется при изменении содержимого файла внутри — но для
     навигации этого достаточно: нам важно знать, изменился ли
     *состав* записей, а не содержимое файлов.
+
+    show_hidden:
+    - False (по умолчанию) — служебное (IGNORED_DIRS / IGNORED_PATTERNS)
+      скрыто, .git скрыт всегда;
+    - True — служебное показывается, .git всё равно скрыт.
     """
 
-    def __init__(self, project_root: str | os.PathLike) -> None:
+    def __init__(self, project_root: str | os.PathLike,
+                 show_hidden: bool = False) -> None:
         self.root = Path(project_root).resolve()
+        self._show_hidden = bool(show_hidden)
         # rel_path -> (dir_mtime, entries)
         self._cache: OrderedDict[str, tuple[float, list[DirEntry]]] = OrderedDict()
 
     # -- публичное ---------------------------------------------------------
+
+    def set_show_hidden(self, value: bool) -> None:
+        """Включить/выключить показ служебного. Сбрасывает кэш."""
+        value = bool(value)
+        if value != self._show_hidden:
+            self._show_hidden = value
+            self.invalidate()
+
+    @property
+    def show_hidden(self) -> bool:
+        return self._show_hidden
 
     def list_dir(self, rel_path: str = "") -> list[DirEntry]:
         """Записи директории. Без рекурсии. Пустой список, если недоступна."""
@@ -179,12 +207,20 @@ class FileSystemExplorer:
                         is_dir = entry.is_dir(follow_symlinks=False)
                     except OSError:
                         continue
-                    if is_dir and is_ignored_dir(name):
+
+                    # .git скрыт всегда, независимо от show_hidden.
+                    if is_dir and name in ALWAYS_HIDDEN_DIRS:
                         continue
-                    if not is_dir and is_ignored_path(
-                        _join_rel(rel_dir, name)
-                    ):
-                        continue
+
+                    # Служебное фильтруется только при show_hidden=False.
+                    if not self._show_hidden:
+                        if is_dir and is_ignored_dir(name):
+                            continue
+                        if not is_dir and is_ignored_path(
+                            _join_rel(rel_dir, name)
+                        ):
+                            continue
+
                     try:
                         st = entry.stat(follow_symlinks=False)
                     except (PermissionError, OSError):
@@ -263,6 +299,8 @@ def _join_rel(rel_dir: str, name: str) -> str:
     if not rel_dir:
         return name
     return f"{rel_dir}/{name}"
+
+
 # ---------------------------------------------------------------------------
 # vault
 # ---------------------------------------------------------------------------

@@ -96,6 +96,11 @@ class FilesTree:
         self._versions_data = versions_data
         self._populate('', parent_item='', versions_data=versions_data)
 
+    def apply_show_hidden(self, value):
+        """Применить настройку «Показывать служебные папки» и перерисовать."""
+        self._explorer.set_show_hidden(bool(value))
+        self.refresh()
+
     def get_selected_rel(self):
         """rel_path текущего выделения. Пустая строка — если ничего нет."""
         sel = self.tree.selection()

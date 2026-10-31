@@ -23,7 +23,10 @@ def build_files_tab(gui):
     tab = gui.tab_files
     project_root = gui.agent.cwd or os.getcwd()
 
-    explorer = FileSystemExplorer(project_root)
+    explorer = FileSystemExplorer(
+        project_root,
+        show_hidden=gui.settings_data.get('files_show_hidden', False),
+    )
     vault_mgr = VaultManager(project_root)
     state = {'mode': 'project'}
 
