@@ -90,6 +90,22 @@ class EditorToolbar:
         self.btn_go_to_line = tk.Button(self.search_frame, text='Перейти', command=lambda: self._on_go_to_line() if self._on_go_to_line else None, bg='#3498db', fg='white', bd=0, padx=10)
         self.btn_go_to_line.pack(side=tk.LEFT, padx=2)
 
+        # Распорка: отделяет поле перехода по номеру строки
+        # от показателя позиции курсора (чтобы не путались).
+        tk.Frame(self.search_frame, bg='#34495e', width=20).pack(side=tk.LEFT)
+
+        # Позиция курсора в режиме поиска (дублирует position_label из row,
+        # потому что при показанной search_frame основная строка не видна).
+        self.search_position_label = tk.Label(
+            self.search_frame,
+            text='Стр. 1 стлб. 1',
+            bg='#34495e',
+            fg='#ecf0f1',
+            font=('Consolas', 9),
+            padx=10,
+        )
+        self.search_position_label.pack(side=tk.LEFT, padx=(5, 5), pady=5)
+
         # ==================== Основная строка ====================
         self.row = tk.Frame(self.frame, bg='#34495e', height=50)
         self.row.pack(side=tk.TOP, fill=tk.X)
@@ -250,9 +266,18 @@ class EditorToolbar:
                 self._set_btn_disabled(btn)
 
     def set_position(self, line, col):
-        """Обновить отображение позиции курсора (Стр. N стлб. M)."""
+        """Обновить отображение позиции курсора (Стр. N стлб. M).
+
+        Пишем в оба label: основной (row) и search_position_label
+        (виден только при показанной панели поиска).
+        """
+        text = f'Стр. {int(line)} стлб. {int(col)}'
         try:
-            self.position_label.config(text=f'Стр. {int(line)} стлб. {int(col)}')
+            self.position_label.config(text=text)
+        except Exception:
+            pass
+        try:
+            self.search_position_label.config(text=text)
         except Exception:
             pass
 
@@ -263,6 +288,14 @@ class EditorToolbar:
     def show_search(self):
         """Показать панель поиска (только визуал, без уведомления ядра)."""
         self.search_frame.pack(side=tk.TOP, fill=tk.X, before=self.row)
+        # Синхронизируем позицию: в режиме поиска основная строка
+        # тулбара не видна, поэтому дублируем значение сюда.
+        try:
+            self.search_position_label.config(
+                text=self.position_label.cget('text')
+            )
+        except Exception:
+            pass
         self.search_entry.focus_set()
         self.search_entry.select_range(0, tk.END)
 
