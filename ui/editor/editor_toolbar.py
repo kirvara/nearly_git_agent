@@ -14,6 +14,7 @@
 import tkinter as tk
 from tkinter import ttk
 from ui.layout import attach_layout_indicator
+from ui.text_helpers import attach_entry_context_menu, attach_entry_copy_bindings
 
 # Высота панели.
 HEIGHT = 50
@@ -63,6 +64,9 @@ class EditorToolbar:
         self.search_entry = tk.Entry(self.search_frame, font=('Consolas', 10), width=30)
         self.search_entry.pack(side=tk.LEFT, padx=5, pady=5)
         self.search_entry.bind('<Return>', lambda e: self._on_search_next() if self._on_search_next else None)
+        attach_entry_context_menu(self.search_entry, self.frame)
+        attach_entry_copy_bindings(self.search_entry, self.frame)
+
 
         # Кнопки навигации
         self.btn_search_next = tk.Button(self.search_frame, text='Далее', command=lambda: self._on_search_next() if self._on_search_next else None, bg='#3498db', fg='white', bd=0, padx=10)
