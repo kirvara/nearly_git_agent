@@ -104,8 +104,7 @@ def main():
         project_root = _parse_cwd_arg() or os.path.dirname(
             os.path.abspath(__file__)
         )
-        agent = Agent(cwd=project_root)
-        agent = Agent(cwd=project_root)
+        agent = Agent(cwd=project_root)        
 
         # Настройки — в целевом проекте, а не в папке NGA.
         from core import settings as app_settings

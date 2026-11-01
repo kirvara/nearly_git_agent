@@ -195,6 +195,13 @@ class NearlyGitAgentGUI:
         from ui.editor_tab import build_editor_tab
         build_editor_tab(self)
 
+        self.tab_repos = tk.Frame(self.notebook, bg='#ecf0f1')
+        self.notebook.add(self.tab_repos, text='Проекты')
+        from ui.repos_tab import ReposTab
+        self.repos_ui = ReposTab(self.tab_repos, self.agent)
+        self.repos_ui.pack(fill=tk.BOTH, expand=True)
+
+
         self.tab_settings = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_settings, text='Настройки')
         from ui.settings_tab import build_settings_tab
