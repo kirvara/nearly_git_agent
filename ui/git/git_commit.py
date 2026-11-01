@@ -335,9 +335,18 @@ def check_git_state_before_commit(gui):
     _log('Диагностика: состояние репозитория в порядке.', 'ok')
     return True
 
-
 def continue_commit(gui, cc_message):
     """Продолжить коммит после возможного прогона тестов."""
+    # 1) Диагностика git-состояния — ДО диалога выбора файлов.
+    #    Отключается чекбоксом «Проверять git-статус» в панели Git.
+    if gui.settings_data.get('git_status_check', True):
+        if not check_git_state_before_commit(gui):
+            gui.status_bar.config(text='Коммит отменён (диагностика git)')
+            gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
+            gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
+            return
+
+    # 2) Диалог выбора файлов (если включён confirm_before_commit).
     files = None
     if gui.settings_data.get('confirm_before_commit', False):
         files = ask_files_for_commit(gui)
@@ -355,15 +364,9 @@ def continue_commit(gui, cc_message):
             gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
             return
 
-    
-    # Диагностика git-состояния перед коммитом (Вариант B).
-    # Отключается чекбоксом «Проверять git-статус» в панели Git.
-    if gui.settings_data.get('git_status_check', True):
-        if not check_git_state_before_commit(gui):
-            gui.status_bar.config(text='Коммит отменён (диагностика git)')
-            gui.git_commit_btn.config(state=tk.NORMAL, text='Создать')
-            gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
-            return
+    # 3) Барьер синтаксиса … (без изменений)
+    ...
+
 
     # Барьер синтаксиса: проверяем файлы, которые войдут в коммит.
     from core.files import get_changed_files
