@@ -38,6 +38,18 @@ def create_menu(gui):
     edit_menu.add_command(label='Найти далее', command=gui.find_next, accelerator='F3')
     edit_menu.add_command(label='Найти ранее', command=gui.find_prev, accelerator='Shift+F3')
 
+    # --- Корзина проектов (для вкладки «Проекты») ---
+    edit_menu.add_separator()
+    edit_menu.add_separator()  # Два разделителя подряд дают толстый отступ
+    edit_menu.add_command(label='Корзина: восстановить…',
+                          command=lambda: _call_repos(gui, 'restore_from_trash'))
+    edit_menu.add_command(label='Корзина: удалить окончательно…',
+                          command=lambda: _call_repos(gui, 'purge_from_trash'))
+    edit_menu.add_command(label='Корзина: очистить мусор (нет папок)…',
+                          command=lambda: _call_repos(gui, 'purge_missing_folders'))
+    # Обновление доступности при открытии меню
+    edit_menu.configure(postcommand=lambda: _update_trash_items_state(gui, edit_menu))
+
     archive_menu = tk.Menu(menubar, tearoff=0)
     menubar.add_cascade(label='Архивация', menu=archive_menu)
     archive_menu.add_command(
@@ -52,6 +64,74 @@ def create_menu(gui):
     help_menu = tk.Menu(menubar, tearoff=0)
     menubar.add_cascade(label='Помощь', menu=help_menu)
     help_menu.add_command(label='О программе', command=gui.show_about)
+
+
+def _get_repos_tab(gui):
+    """Найти объект ReposTab в gui по классу, независимо от имени атрибута."""
+    # 1. Пробуем известные имена (быстро)
+    for name in ('repos_ui', 'repos_tab'):
+        tab = getattr(gui, name, None)
+        if tab is not None:
+            return tab
+            
+    # 2. Если вдруг переименуют — ищем по классу
+    try:
+        from ui.repos_tab import ReposTab
+        for attr_name in dir(gui):
+            try:
+                attr = getattr(gui, attr_name)
+                if isinstance(attr, ReposTab):
+                    return attr
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return None
+
+
+def _repos_tab_active(gui) -> bool:
+    """Активна ли сейчас вкладка «Проекты»."""
+    try:
+        # gui.notebook — это ttk.Notebook
+        current_tab = gui.notebook.nametowidget(gui.notebook.select())
+        # Сравниваем с фреймом вкладки «Проекты»
+        return current_tab == gui.tab_repos
+    except Exception:
+        return False
+
+
+def _call_repos(gui, method_name: str):
+    """Вызвать метод у ReposTab."""
+    if not _repos_tab_active(gui):
+        return
+    tab = _get_repos_tab(gui)
+    if tab is None:
+        return
+    method = getattr(tab, method_name, None)
+    if method is not None:
+        method()
+
+
+def _update_trash_items_state(gui, edit_menu):
+    """Серые/активные пункты корзины в зависимости от вкладки и наличия записей."""
+    tab = _get_repos_tab(gui)
+    enabled = _repos_tab_active(gui) and tab is not None
+
+    if not enabled:
+        edit_menu.entryconfigure('Корзина: восстановить…', state=tk.DISABLED)
+        edit_menu.entryconfigure('Корзина: удалить окончательно…', state=tk.DISABLED)
+        edit_menu.entryconfigure('Корзина: очистить мусор (нет папок)…', state=tk.DISABLED)
+        return
+
+    try:
+        has_trash = tab.has_trash()
+    except Exception:
+        has_trash = False
+
+    state = tk.NORMAL if has_trash else tk.DISABLED
+    edit_menu.entryconfigure('Корзина: восстановить…', state=state)
+    edit_menu.entryconfigure('Корзина: удалить окончательно…', state=state)
+    edit_menu.entryconfigure('Корзина: очистить мусор (нет папок)…', state=state)
 
 
 def run_archive_from_menu(gui):

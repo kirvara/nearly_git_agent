@@ -271,9 +271,18 @@ def scan(root: str) -> list[Project]:
 
 def merge(root: str, existing: ProjectsFile,
           scanned: Iterable[Project] | None = None) -> ProjectsFile:
-    """Добавляет найденные проекты, не затирая ручные записи."""
+    """Добавляет найденные проекты, не затирая ручные записи.
+
+    Проекты, которые сейчас находятся в корзине, при сканировании
+    игнорируются (не возвращаются в активный список).
+    """
     if scanned is None:
         scanned = scan(root)
+
+    # Загружаем корзину, чтобы исключить эти проекты из автоскана
+    trash = load_trash(root)
+    trashed_names = {it.project.name for it in trash}
+    trashed_paths = {it.project.path for it in trash}
 
     by_abs: dict[str, Project] = {}
     for proj in existing.projects:
@@ -281,6 +290,10 @@ def merge(root: str, existing: ProjectsFile,
 
     result = list(existing.projects)
     for proj in scanned:
+        # Пропускаем, если он в корзине
+        if proj.name in trashed_names or proj.path in trashed_paths:
+            continue
+
         key = os.path.normpath(proj.abs_path(root))
         if key in by_abs:
             continue
@@ -326,3 +339,188 @@ def remove(data: ProjectsFile, name_or_path: str) -> bool:
         return False
     data.projects.remove(proj)
     return True
+
+
+# ---------------------------------------------------------------------------
+# Корзина (projects_trash.json)
+# ---------------------------------------------------------------------------
+
+PROJECTS_TRASH_FILENAME = "projects_trash.json"
+
+
+def trash_file_path(root: str) -> str:
+    """Путь к projects_trash.json (рядом с projects.json)."""
+    return os.path.join(workspace_root(root), PROJECTS_TRASH_FILENAME)
+
+
+@dataclass
+class TrashedProject:
+    """Запись в корзине: проект + метаданные удаления."""
+    project: Project
+    trashed_at: str
+    original_abs_path: str
+
+    def to_dict(self) -> dict:
+        d = self.project.to_dict()
+        d["trashed_at"] = self.trashed_at
+        d["original_abs_path"] = self.original_abs_path
+        return d
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "TrashedProject":
+        return cls(
+            project=Project.from_dict(data),
+            trashed_at=str(data.get("trashed_at") or ""),
+            original_abs_path=str(data.get("original_abs_path") or ""),
+        )
+
+
+def load_trash(root: str) -> list[TrashedProject]:
+    """Читает корзину. Отсутствующий/битый файл -> []."""
+    path = trash_file_path(root)
+    if not os.path.isfile(path):
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    items = raw.get("trashed") if isinstance(raw, dict) else None
+    if not isinstance(items, list):
+        return []
+    return [TrashedProject.from_dict(it) for it in items if isinstance(it, dict)]
+
+
+def save_trash(root: str, items: list[TrashedProject]) -> None:
+    """Атомарно пишет projects_trash.json."""
+    path = trash_file_path(root)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    payload = {
+        "version": 1,
+        "trashed": [it.to_dict() for it in items],
+    }
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+    os.replace(tmp, path)
+
+
+def trash_project(root: str, data: ProjectsFile,
+                  name_or_path: str) -> TrashedProject | None:
+    """Переместить проект из registry в корзину.
+
+    Папка на диске НЕ трогается.
+    Возвращает TrashedProject при успехе, None при ошибке.
+    """
+    proj = find(data, name_or_path)
+    if proj is None or proj.is_root:
+        return None
+
+    abs_path = proj.abs_path(root)
+    now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+
+    # 1) Страховочный архив текущего registry
+    archive_registry(root)
+
+    # 2) Читаем корзину, добавляем запись
+    trash = load_trash(root)
+    entry = TrashedProject(
+        project=Project(name=proj.name, path=proj.path, is_root=False),
+        trashed_at=now,
+        original_abs_path=abs_path.replace("\\", "/"),
+    )
+    trash.append(entry)
+
+    # 3) Убираем из активного registry
+    if not remove(data, name_or_path):
+        return None
+
+    # 4) Сохраняем оба файла
+    save(root, data)
+    save_trash(root, trash)
+    return entry
+
+
+def restore_project(root: str, data: ProjectsFile,
+                    name_or_path: str) -> tuple[bool, str]:
+    """Восстановить проект из корзины в registry.
+
+    Возвращает (ok, message).
+    """
+    trash = load_trash(root)
+    idx = None
+    for i, it in enumerate(trash):
+        if it.project.name == name_or_path or it.project.path == name_or_path:
+            idx = i
+            break
+    if idx is None:
+        return False, "Проект не найден в корзине."
+
+    entry = trash[idx]
+
+    # Ищем совпадение в активном списке (по имени ИЛИ абсолютному пути)
+    for proj in data.projects:
+        same_name = (proj.name == entry.project.name)
+        
+        # Сравниваем абсолютные пути, нормализуя слэши
+        abs_proj = os.path.normpath(proj.abs_path(root))
+        abs_entry = os.path.normpath(entry.original_abs_path) if entry.original_abs_path else ""
+        
+        if same_name or (abs_proj == abs_entry and abs_entry):
+            # Проект УЖЕ есть в активном списке — просто убираем из корзины
+            trash.pop(idx)
+            save_trash(root, trash)
+            return True, (f"Проект «{entry.project.name}» уже был в активном списке.\n"
+                          f"Запись удалена из корзины.")
+
+    # Папка на диске?
+    if not (entry.original_abs_path and os.path.isdir(entry.original_abs_path)):
+        return False, (
+            f"Папка проекта «{entry.project.name}» не найдена на диске:\n"
+            f"{entry.original_abs_path}\n\n"
+            f"Восстановление невозможно. Удалите запись из корзины."
+        )
+
+    # Переносим обратно
+    data.projects.append(Project(
+        name=entry.project.name,
+        path=entry.project.path,
+        is_root=False,
+    ))
+    trash.pop(idx)
+
+    save(root, data)
+    save_trash(root, trash)
+    archive_registry(root)
+
+    return True, f"Проект «{entry.project.name}» восстановлен."
+
+
+def purge_trashed(root: str, name_or_path: str) -> bool:
+    """Удалить запись из корзины окончательно (папка на диске НЕ трогается)."""
+    trash = load_trash(root)
+    new_trash = [
+        it for it in trash
+        if not (it.project.name == name_or_path or it.project.path == name_or_path)
+    ]
+    if len(new_trash) == len(trash):
+        return False
+    save_trash(root, new_trash)
+    return True
+
+
+def purge_missing_folders(root: str) -> int:
+    """Очистить корзину от записей, у которых нет папки на диске.
+
+    Возвращает количество удалённых записей.
+    """
+    trash = load_trash(root)
+    keep = [
+        it for it in trash
+        if it.original_abs_path and os.path.isdir(it.original_abs_path)
+    ]
+    removed = len(trash) - len(keep)
+    if removed > 0:
+        save_trash(root, keep)
+    return removed

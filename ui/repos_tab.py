@@ -111,7 +111,7 @@ class ReposTab(ttk.Frame):
             messagebox.showerror("Ошибка", f"Не удалось сохранить: {e}")
 
     def remove_project(self):
-        """Убрать проект из реестра (папка на диске не трогается)."""
+        """Убрать проект из списка в корзину (папка на диске не трогается)."""
         selection = self.tree.selection()
         if not selection:
             messagebox.showinfo("Информация", "Выберите проект в списке.")
@@ -125,18 +125,139 @@ class ReposTab(ttk.Frame):
             messagebox.showinfo("Информация", "Нельзя убрать текущий проект.")
             return
             
-        if not messagebox.askyesno("Удаление", 
-                                   f"Убрать «{name}» из реестра?\n"
-                                   f"(Папка на диске останется)"):
+        if not messagebox.askyesno(
+            "В корзину", 
+            f"Убрать «{name}» из списка в корзину?\n\n"
+            f"Папка проекта на диске останется,\n"
+            f"запись можно восстановить через меню «Правка»."
+        ):
             return
             
-        if P.remove(self.registry, name):
-            P.save(self.nga_root, self.registry)
-            P.archive_registry(self.nga_root)
+        entry = P.trash_project(self.nga_root, self.registry, name)
+        if entry is not None:
             self.refresh_list()
-            self.info_label.config(text=f"Удален: {name}")
+            self.info_label.config(text=f"В корзине: {name}")
         else:
-            messagebox.showerror("Ошибка", "Не удалось удалить проект из реестра.")
+            messagebox.showerror("Ошибка", "Не удалось убрать проект в корзину.")
+
+    # -----------------------------------------------------------------------
+    # Корзина (вызывается из главного меню «Правка»)
+    # -----------------------------------------------------------------------
+
+    def has_trash(self) -> bool:
+        """Есть ли записи в корзине (запрос к Core для состояния меню)."""
+        return len(P.load_trash(self.nga_root)) > 0
+
+    def restore_from_trash(self):
+        """Диалог: выбрать из корзины и восстановить."""
+        self._trash_dialog(mode="restore")
+
+    def purge_from_trash(self):
+        """Диалог: выбрать из корзины и удалить окончательно."""
+        self._trash_dialog(mode="purge")
+
+    def purge_missing_folders(self):
+        """Удалить из корзины все записи, у которых нет папки на диске."""
+        trash = P.load_trash(self.nga_root)
+        if not trash:
+            messagebox.showinfo("Корзина", "Корзина пуста.")
+            return
+            
+        missing = [
+            it for it in trash 
+            if not (it.original_abs_path and os.path.isdir(it.original_abs_path))
+        ]
+        
+        if not missing:
+            messagebox.showinfo("Корзина", "Мусора нет: у всех записей в корзине папки на месте.")
+            return
+            
+        names = "\n".join(f"— {it.project.name}" for it in missing)
+        if not messagebox.askyesno(
+            "Очистить мусор",
+            f"Удалить из корзины {len(missing)} записей, у которых нет папки на диске?\n\n"
+            f"{names}"
+        ):
+            return
+            
+        removed = P.purge_missing_folders(self.nga_root)
+        self.info_label.config(text=f"Очищено записей: {removed}")
+        messagebox.showinfo("Корзина", f"Удалено {removed} записей без папок.")
+
+    def _trash_dialog(self, mode: str):
+        trash = P.load_trash(self.nga_root)
+        if not trash:
+            messagebox.showinfo("Корзина", "Корзина пуста.")
+            return
+
+        title = "Восстановить из корзины" if mode == "restore" else "Удалить окончательно"
+        prompt = ("Выберите проект для восстановления:" if mode == "restore"
+                  else "Выберите проект, чтобы удалить запись из корзины.\n"
+                       "(Папка на диске останется.)")
+
+        dlg = tk.Toplevel(self)
+        dlg.title(title)
+        dlg.transient(self.winfo_toplevel())
+        dlg.resizable(False, False)
+
+        tk.Label(dlg, text=prompt, justify="left").pack(padx=10, pady=(10, 4), anchor="w")
+
+        lb = tk.Listbox(dlg, width=70, height=min(12, max(3, len(trash))))
+        lb.pack(padx=10, pady=4, fill=tk.BOTH, expand=True)
+        for it in trash:
+            exists = os.path.isdir(it.original_abs_path) if it.original_abs_path else False
+            mark = "" if exists else "  (папка не найдена)"
+            lb.insert(tk.END, f"{it.project.name}  —  {it.trashed_at}{mark}")
+        lb.selection_set(0)
+        lb.focus_set()
+
+        result = {"value": None}
+
+        def on_ok():
+            sel = lb.curselection()
+            if sel:
+                result["value"] = trash[sel[0]]
+            dlg.destroy()
+
+        def cancel(_=None):
+            dlg.destroy()
+
+        btns = tk.Frame(dlg)
+        btns.pack(pady=(4, 10))
+        label_ok = "Восстановить" if mode == "restore" else "Удалить окончательно"
+        tk.Button(btns, text=label_ok, command=on_ok).pack(side="left", padx=4)
+        tk.Button(btns, text="Отмена", command=cancel).pack(side="left", padx=4)
+
+        dlg.bind("<Return>", lambda e: on_ok())
+        dlg.bind("<Escape>", cancel)
+        dlg.grab_set()
+        self.wait_window(dlg)
+
+        entry = result["value"]
+        if entry is None:
+            return
+
+        if mode == "restore":
+            ok_flag, msg = P.restore_project(self.nga_root, self.registry, entry.project.name)
+            if ok_flag:
+                self.refresh_list()
+                self.info_label.config(text=f"Восстановлен: {entry.project.name}")
+                messagebox.showinfo("Корзина", msg)
+            else:
+                messagebox.showwarning("Корзина", msg)
+        else:
+            if not messagebox.askyesno(
+                "Удалить окончательно",
+                f"Удалить запись «{entry.project.name}» из корзины?\n\n"
+                f"Папка проекта на диске останется."
+            ):
+                return
+            if P.purge_trashed(self.nga_root, entry.project.name):
+                self.info_label.config(text=f"Удалено из корзины: {entry.project.name}")
+                messagebox.showinfo("Корзина",
+                                    f"Запись «{entry.project.name}» удалена из корзины.")
+            else:
+                messagebox.showerror("Ошибка", "Не удалось удалить запись из корзины.")
 
     def _on_double_click(self, event):
         selection = self.tree.selection()

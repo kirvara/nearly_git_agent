@@ -37,6 +37,7 @@ settings.json
 .nga_versions.json
 
 archives/
+projects_trash.json
 vault/
 # Лицензирование
 tools/private_key.pem
