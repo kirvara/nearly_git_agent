@@ -148,6 +148,8 @@ def build_files_tab(gui):
             row = vault_table.tree.identify_row(event.y)
             if row:
                 vault_table.tree.selection_set(row)
+            _show_tree_menu(gui, event)
+
 
     files_tree.tree.bind('<Button-3>', _on_right_click)
     vault_table.tree.bind('<Button-3>', _on_right_click)
