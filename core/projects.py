@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import json
 import os
+import zipfile
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Iterable
 
 PROJECTS_FILENAME = "projects.json"
@@ -184,6 +186,50 @@ def save(root: str, data: ProjectsFile) -> None:
         json.dump(data.to_dict(), fh, ensure_ascii=False, indent=2)
         fh.write("\n")
     os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------------------
+# Архивация реестра
+# ---------------------------------------------------------------------------
+
+def archive_registry(root: str) -> bool:
+    """Создать zip-архив текущего projects.json в workspace/archives/.
+
+    Вызывать после save(), когда реестр содержательно изменился.
+    Возвращает True при успехе, False при ошибке.
+    """
+    path = projects_file_path(root)
+    if not os.path.isfile(path):
+        return False
+
+    ws = workspace_root(root)
+    archives_dir = os.path.join(ws, "archives")
+
+    try:
+        os.makedirs(archives_dir, exist_ok=True)
+        ts = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+        zip_path = os.path.join(archives_dir, f"delta-projects-{ts}.zip")
+
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+            # Добавляем сам projects.json
+            zf.write(path, arcname=PROJECTS_FILENAME)
+
+            # Добавляем простой манифест
+            manifest = {
+                "reason": "manual",
+                "timestamp": ts,
+                "files": [PROJECTS_FILENAME]
+            }
+            zf.writestr(
+                "manifest.json",
+                json.dumps(manifest, ensure_ascii=False, indent=2)
+            )
+
+        print(f"[projects] Архив реестра создан: {zip_path}")
+        return True
+    except Exception as e:
+        print(f"[projects] ОШИБКА архивации реестра: {e}")
+        return False
 
 
 # ---------------------------------------------------------------------------

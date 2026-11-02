@@ -78,9 +78,13 @@ class ReposTab(ttk.Frame):
     def refresh_registry(self):
         """Автоскан + сохранение в projects.json."""
         try:
+            before = _registry_signature(self.registry)
             found = P.scan(self.nga_root)
             self.registry = P.merge(self.nga_root, self.registry, found)
             P.save(self.nga_root, self.registry)
+            after = _registry_signature(self.registry)
+            if after != before:
+                P.archive_registry(self.nga_root)
             self.refresh_list()
             self.info_label.config(text=f"Найдено проектов: {len(found)}")
         except Exception as e:
@@ -98,6 +102,7 @@ class ReposTab(ttk.Frame):
         try:
             P.add(self.nga_root, self.registry, name=None, path=directory)
             P.save(self.nga_root, self.registry)
+            P.archive_registry(self.nga_root)
             self.refresh_list()
             self.info_label.config(text=f"Добавлен: {os.path.basename(directory)}")
         except ValueError as e:
@@ -127,6 +132,7 @@ class ReposTab(ttk.Frame):
             
         if P.remove(self.registry, name):
             P.save(self.nga_root, self.registry)
+            P.archive_registry(self.nga_root)
             self.refresh_list()
             self.info_label.config(text=f"Удален: {name}")
         else:
@@ -176,3 +182,10 @@ class ReposTab(ttk.Frame):
 
         root = self.winfo_toplevel()
         root.destroy()
+
+
+def _registry_signature(registry) -> frozenset:
+    """Набор (name, path, is_root) — для определения содержательных изменений."""
+    return frozenset(
+        (p.name, p.path, p.is_root) for p in registry.projects
+    )
