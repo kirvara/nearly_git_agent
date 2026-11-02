@@ -157,6 +157,15 @@ class NearlyGitAgentGUI:
         from ui.menu import create_menu
         return create_menu(self)
 
+    def update_menu_state(self):
+        """Обновляет состояние главного меню (вызывается из редактора)."""
+        try:
+            from ui.menu import _update_edit_menu_state
+            if hasattr(self, '_edit_menu'):
+                _update_edit_menu_state(self, self._edit_menu)
+        except Exception:
+            pass
+
     def _run_archive_from_menu(self):
         from ui.menu import run_archive_from_menu
         return run_archive_from_menu(self)

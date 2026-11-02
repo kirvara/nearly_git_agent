@@ -39,6 +39,11 @@ class EditableController:
         # add='+' — не перебиваем другие привязки <Button-1>.
         self._panel.text.bind('<Button-1>', self._on_text_click, add='+')
 
+        # Отслеживание выделения для активации пункта меню
+        self._panel.text.bind('<<Selection>>', self._on_selection_changed, add='+')
+        self._panel.text.bind('<ButtonRelease-1>', self._on_selection_changed, add='+')
+        self._panel.text.bind('<KeyRelease>', self._on_selection_changed, add='+')
+
         self._update_buttons()
 
     # ------------------------------------------------------------------
@@ -557,3 +562,51 @@ class EditableController:
             self._panel.mark_visual_changed() # <--- ДОБАВЛЕНО: Активирует кнопку "Сохранить"
         except tk.TclError:
             self._status.show_text('Редактор в режиме "Только чтение"')
+
+    # --- ДОБАВЛЕНО ДЛЯ РАЗБИЕНИЯ ПО 80 СИМВОЛОВ ---
+    def has_selection(self) -> bool:
+        """Есть ли выделенный текст в редакторе."""
+        try:
+            return bool(self._panel.text.tag_ranges(tk.SEL))
+        except tk.TclError:
+            return False
+
+    def _on_selection_changed(self, event=None):
+        """Сообщить главному меню, изменилось ли выделение."""
+        if hasattr(self._gui, 'update_menu_state'):
+            self._gui.update_menu_state()
+
+    def format_80_chars(self):
+        """Разбить выделенные строки по 80 символов (по ближайшему пробелу)."""
+        text_widget = self._panel.text
+        try:
+            sel_start = text_widget.index(tk.SEL_FIRST)
+            sel_end = text_widget.index(tk.SEL_LAST)
+        except tk.TclError:
+            self._status.show_text('Выделите текст для форматирования')
+            return
+
+        selected_text = text_widget.get(sel_start, sel_end)
+        if not selected_text.strip():
+            self._status.show_text('Выделите текст для форматирования')
+            return
+
+        def wrap_line(line: str, limit: int = 80) -> str:
+            if len(line) <= limit:
+                return line
+            split_pos = line.rfind(' ', 0, limit + 1)
+            if split_pos == -1:
+                split_pos = limit
+            return line[:split_pos] + '\n' + wrap_line(line[split_pos+1:], limit)
+
+        lines = selected_text.split('\n')
+        new_lines = [wrap_line(l, 80) for l in lines]
+        new_text = '\n'.join(new_lines)
+
+        text_widget.delete(sel_start, sel_end)
+        text_widget.insert(sel_start, new_text)
+        text_widget.tag_add(tk.SEL, sel_start, f"{sel_start}+{len(new_text)}c")
+        
+        self._panel._notify_modified()
+        self._status.show_text('Выделенный блок разбит по 80 символов')
+        self._on_selection_changed()
