@@ -7,6 +7,7 @@
 - get_last_commit_message() — получить сообщение последнего коммита
 - amend_commit_message() — изменить сообщение последнего коммита
 - git_status() — получить git status
+- git_status_porcelain() — git status --porcelain (для парсинга путей)
 - git_log() — получить последние коммиты
 - git_diff() — получить текущие изменения
 - git_commit() — создать коммит
@@ -14,6 +15,20 @@
 """
 
 from core.shell_ops import run_command
+
+
+def _git(args, cwd=None):
+    """git с отключённым экранированием не-ASCII путей.
+
+    core.quotepath=false → status/ls-files/show отдают кириллицу
+    как есть, без \\320\\277... Это нужно и для чтения (парсинг
+    status в диалоге файлов, ls-files, commit_files), и для записи
+    (git add <путь> с кириллицей).
+    """
+    return run_command(
+        ['git', '-c', 'core.quotepath=false'] + list(args),
+        cwd=cwd,
+    )
 
 
 def has_commits(cwd=None):
@@ -24,8 +39,8 @@ def has_commits(cwd=None):
     - True — если коммиты есть
     - False — если нет (или не git-репозиторий)
     """
-    result = run_command(
-        ['git', 'rev-parse', '--verify', 'HEAD'],
+    result = _git(
+        ['rev-parse', '--verify', 'HEAD'],
         cwd=cwd
     )
     return result['success']
@@ -41,8 +56,8 @@ def get_last_commit_message(cwd=None):
     """
     if not has_commits(cwd=cwd):
         return None
-    result = run_command(
-        ['git', 'log', '-1', '--pretty=%B'],
+    result = _git(
+        ['log', '-1', '--pretty=%B'],
         cwd=cwd
     )
     if result['success']:
@@ -77,11 +92,11 @@ def amend_commit_message(new_message, cwd=None):
     header = lines[0].strip() if lines else ''
     body = '\n'.join(lines[1:]).strip() if len(lines) > 1 else ''
 
-    cmd = ['git', 'commit', '--amend', '-m', header]
+    cmd = ['commit', '--amend', '-m', header]
     if body:
         cmd.extend(['-m', body])
 
-    result = run_command(cmd, cwd=cwd)
+    result = _git(cmd, cwd=cwd)
     return result
 
 
@@ -92,7 +107,17 @@ def git_status(cwd=None):
     Возвращает:
     - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
     """
-    return run_command(['git', 'status', '--short'], cwd=cwd)
+    return _git(['status', '--short'], cwd=cwd)
+
+
+def git_status_porcelain(cwd=None):
+    """git status --porcelain с отключённым quotepath.
+
+    Используется там, где пути парсятся вручную (диалог выбора
+    файлов). При core.quotepath=false кириллица приходит как есть,
+    без \\320\\277...
+    """
+    return _git(['status', '--porcelain'], cwd=cwd)
 
 
 def git_log(n=10, cwd=None):
@@ -106,7 +131,7 @@ def git_log(n=10, cwd=None):
     Возвращает:
     - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
     """
-    return run_command(['git', 'log', f'-{n}', '--oneline'], cwd=cwd)
+    return _git(['log', f'-{n}', '--oneline'], cwd=cwd)
 
 
 def git_diff(cwd=None):
@@ -116,7 +141,7 @@ def git_diff(cwd=None):
     Возвращает:
     - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
     """
-    return run_command(['git', 'diff'], cwd=cwd)
+    return _git(['diff'], cwd=cwd)
 
 def git_current_branch(cwd=None):
     """
@@ -129,8 +154,8 @@ def git_current_branch(cwd=None):
     - None — если git недоступен, не репозиторий или detached HEAD
       (в detached HEAD git отдаёт "HEAD")
     """
-    result = run_command(
-        ['git', 'rev-parse', '--abbrev-ref', 'HEAD'],
+    result = _git(
+        ['rev-parse', '--abbrev-ref', 'HEAD'],
         cwd=cwd
     )
     if not result['success']:
@@ -142,7 +167,7 @@ def git_current_branch(cwd=None):
 
 def git_head_hash(cwd=None):
     """Хеш HEAD (полный SHA-1). None при ошибке/пустом репозитории."""
-    result = run_command(['git', 'rev-parse', 'HEAD'], cwd=cwd)
+    result = _git(['rev-parse', 'HEAD'], cwd=cwd)
     if not result.get('success'):
         return None
     out = (result.get('stdout') or '').strip()
@@ -159,8 +184,8 @@ def git_branch_list(cwd=None):
     - list[dict] с ключами 'name' и 'is_current' — при успехе
     - [] — если git недоступен, не репозиторий или ошибка
     """
-    result = run_command(
-        ['git', 'branch', '--format=%(refname:short)|%(HEAD)'],
+    result = _git(
+        ['branch', '--format=%(refname:short)|%(HEAD)'],
         cwd=cwd
     )
     if not result['success']:
@@ -190,7 +215,7 @@ def git_branch_create(name, cwd=None):
     Возвращает:
     - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
     """
-    return run_command(['git', 'branch', name], cwd=cwd)
+    return _git(['branch', name], cwd=cwd)
 
 def git_branch_switch(name, cwd=None):
     """
@@ -205,7 +230,7 @@ def git_branch_switch(name, cwd=None):
     Возвращает:
     - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
     """
-    return run_command(['git', 'checkout', name], cwd=cwd)
+    return _git(['checkout', name], cwd=cwd)
 
 def git_commit(subject, body='', files=None, cwd=None):
     """
@@ -224,7 +249,7 @@ def git_commit(subject, body='', files=None, cwd=None):
     """
     # Добавляем изменения
     if files is None:
-        add_result = run_command(['git', 'add', '-A'], cwd=cwd)
+        add_result = _git(['add', '-A'], cwd=cwd)
         add_err = 'git add -A не удался: '
     else:
         if not files:
@@ -234,7 +259,7 @@ def git_commit(subject, body='', files=None, cwd=None):
                 'stderr': 'Список файлов пуст — нечего коммитить',
                 'returncode': -1,
             }
-        add_result = run_command(['git', 'add'] + list(files), cwd=cwd)
+        add_result = _git(['add'] + list(files), cwd=cwd)
         add_err = 'git add не удался: '
 
     if not add_result['success']:
@@ -246,11 +271,11 @@ def git_commit(subject, body='', files=None, cwd=None):
         }
 
     # Коммит
-    cmd = ['git', 'commit', '-m', subject]
+    cmd = ['commit', '-m', subject]
     if body:
         cmd.extend(['-m', body])
 
-    return run_command(cmd, cwd=cwd)
+    return _git(cmd, cwd=cwd)
 
 def git_ls_files(cwd=None):
     """Список трекаемых git файлов (git ls-files).
@@ -258,7 +283,7 @@ def git_ls_files(cwd=None):
     Возвращает list[str] относительных путей (через '/'),
     [] при ошибке или пустом репозитории.
     """
-    result = run_command(['git', 'ls-files'], cwd=cwd)
+    result = _git(['ls-files'], cwd=cwd)
     if not result.get('success'):
         return []
     out = result.get('stdout') or ''
@@ -278,7 +303,7 @@ def git_show_file(rev, path, cwd=None):
     'content': str | None — декодированный текст (None при ошибке
     или бинарном файле).
     """
-    result = run_command(['git', 'show', f'{rev}:{path}'], cwd=cwd)
+    result = _git(['show', f'{rev}:{path}'], cwd=cwd)
     if result.get('success'):
         result['content'] = result.get('stdout')
     else:
@@ -292,8 +317,8 @@ def git_commit_files(rev, cwd=None):
     Возвращает list[str] относительных путей (через '/'),
     [] при ошибке или пустом коммите.
     """
-    result = run_command(
-        ['git', 'show', '--name-only', '--pretty=format:', rev],
+    result = _git(
+        ['show', '--name-only', '--pretty=format:', rev],
         cwd=cwd,
     )
     if not result.get('success'):
@@ -325,7 +350,7 @@ def detect_scope(cwd=None):
     Возвращает:
     - строку с областью или '' (пусто), если определить не удалось
     """
-    result = run_command(['git', 'status', '--porcelain'], cwd=cwd)
+    result = _git(['status', '--porcelain'], cwd=cwd)
     if not result['success']:
         return ''
 
@@ -370,4 +395,4 @@ def detect_scope(cwd=None):
 
 def run_git_args(args_list, cwd=None):
     """Запустить git с готовым списком аргументов (через run_command)."""
-    return run_command(['git'] + args_list, cwd=cwd)
+    return _git(args_list, cwd=cwd)

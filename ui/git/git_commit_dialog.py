@@ -23,9 +23,7 @@ from core import git_ops
 
 def ask_files_for_commit(gui):
     """Диалог выбора файлов для коммита (раньше — _ask_files_for_commit)."""
-    status_result = git_ops.run_command(
-        ['git', 'status', '--porcelain'], cwd=gui.agent.cwd
-    )
+    status_result = git_ops.git_status_porcelain(gui.agent.cwd)
     if not status_result.get('success'):
         messagebox.showerror('Ошибка', 'Не удалось получить список файлов')
         return None
