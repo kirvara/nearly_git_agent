@@ -3,7 +3,7 @@
 
 import os
 import tkinter as tk
-from tkinter import messagebox, simpledialog
+from tkinter import messagebox
 
 from core.files import FileSystemExplorer
 from core.vault import VaultManager
@@ -12,6 +12,11 @@ from ui.files_toolbar import FilesToolbar
 from ui.files_tree import FilesTree
 from ui.vault_table import VaultTable
 from ui.editor.preview import PreviewPanel
+
+from ui.text_helpers import (
+    attach_entry_context_menu,
+    attach_entry_copy_bindings,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -152,33 +157,55 @@ def build_files_tab(gui):
 # Вспомогательные функции для кнопок тулбара
 # ---------------------------------------------------------------------------
 
+def _ask_new_filename(parent, title, prompt):
+    """Toplevel + tk.Entry с контекстным меню (attach_entry_context_menu)."""
+    dlg = tk.Toplevel(parent)
+    dlg.title(title)
+    dlg.transient(parent)
+    dlg.resizable(False, False)
+
+    tk.Label(dlg, text=prompt).grid(row=0, column=0, sticky="w",
+                                    padx=10, pady=(10, 0))
+    entry = tk.Entry(dlg, width=48)
+    entry.grid(row=1, column=0, padx=10, pady=6)
+    attach_entry_context_menu(entry, dlg)
+    attach_entry_copy_bindings(entry, dlg)
+    entry.focus_set()
+
+    result = {"value": None}
+
+    def ok(_=None):
+        result["value"] = entry.get().strip() or None
+        dlg.destroy()
+
+    def cancel(_=None):
+        dlg.destroy()
+
+    btns = tk.Frame(dlg)
+    btns.grid(row=2, column=0, pady=(4, 10))
+    tk.Button(btns, text="OK", command=ok).pack(side="left", padx=4)
+    tk.Button(btns, text="Отмена", command=cancel).pack(side="left", padx=4)
+
+    dlg.bind("<Return>", ok)
+    dlg.bind("<Escape>", cancel)
+    dlg.grab_set()
+    parent.wait_window(dlg)
+    return result["value"]
+
+
 def _create_new_vault_file(gui, vault_mgr, vault_table):
     """Диалог создания нового файла в Vault."""
-    # 1. Спрашиваем название
-    title = simpledialog.askstring(
+    # 1. Спрашиваем название — свой диалог с контекстным меню в поле
+    title = _ask_new_filename(
+        gui.root,
         "Новый файл",
         "Введите название (оно же станет именем файла):",
-        parent=gui.root
     )
-    if not title or not title.strip():
+    if not title:
         return  # Отмена или пустое имя
 
-    title = title.strip()
-
-    # 2. Спрашиваем категорию (простой выбор)
-    # В будущем заменим на красивый Combobox, а пока так:
-    category = simpledialog.askstring(
-        "Категория",
-        "Введите категорию (plans, capsules, instructions):\n(или оставьте пустым для plans)",
-        parent=gui.root
-    )
-    if category is None:
-        return  # Нажали Отмена
-    category = category.strip().lower()
-    if not category:
-        category = 'plans'
-    if category not in ('plans', 'capsules', 'instructions', 'schemas', 'commands'):
-        category = 'plans'  # Защита от дурака
+    # 2. Категория по умолчанию — plans; сменить можно в редакторе (Combobox)
+    category = 'plans'
 
     # 3. Создаем файл
     try:
