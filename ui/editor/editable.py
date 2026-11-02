@@ -576,6 +576,52 @@ class EditableController:
         if hasattr(self._gui, 'update_menu_state'):
             self._gui.update_menu_state()
 
+    def export_to_word(self):
+        """Экспортировать текущий открытый файл в Word (.docx)."""
+        from tkinter import filedialog, messagebox
+        from core.word_exporter import export_to_docx
+        import os
+
+        full_path = self._panel.get_full_path()
+        if not full_path:
+            self._status.show_text('Нет открытого файла для экспорта')
+            return
+
+        # Берем текст без заголовка (который добавляет preview.py)
+        text = self._panel._extract_body()
+        if not text.strip():
+            messagebox.showwarning('Экспорт', 'Файл пуст', parent=self._gui.root)
+            return
+
+        # Предлагаем имя файла по умолчанию (рядом с исходным)
+        base_name = os.path.splitext(os.path.basename(full_path))[0] + '.docx'
+        initial_dir = os.path.dirname(full_path)
+
+        save_path = filedialog.asksaveasfilename(
+            parent=self._gui.root,
+            title='Экспорт в Word',
+            initialdir=initial_dir,
+            initialfile=base_name,
+            defaultextension='.docx',
+            filetypes=[('Документ Word', '*.docx'), ('Все файлы', '*.*')]
+        )
+
+        if not save_path:
+            return  # Отмена
+
+        self._status.show_text('Генерация Word документа...')
+        self._gui.root.update_idletasks()
+
+        title = os.path.basename(full_path)
+        success = export_to_docx(text, save_path, title=title)
+
+        if success:
+            self._status.show_text('Экспорт в Word завершен')
+            messagebox.showinfo('Готово', f'Файл успешно сохранён:\n{save_path}', parent=self._gui.root)
+        else:
+            self._status.show_error('Ошибка экспорта')
+            messagebox.showerror('Ошибка', 'Не удалось создать документ Word.', parent=self._gui.root)
+
     def format_80_chars(self):
         """Разбить выделенные строки по 80 символов (по ближайшему пробелу)."""
         text_widget = self._panel.text

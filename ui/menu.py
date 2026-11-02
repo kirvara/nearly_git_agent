@@ -16,6 +16,7 @@ def create_menu(gui):
     menubar = tk.Menu(gui.root)
     gui.root.config(menu=menubar)
 
+    # ==================== Файл ====================
     file_menu = tk.Menu(menubar, tearoff=0)
     menubar.add_cascade(label='Файл', menu=file_menu)
     file_menu.add_command(label='Выход', command=gui.on_closing)
@@ -25,7 +26,14 @@ def create_menu(gui):
         command=gui._on_restart,
         accelerator='Ctrl+F5',
     )
+    file_menu.add_separator()
+    file_menu.add_command(
+        label='Экспорт в Word (.docx)',
+        command=lambda: _call_editor(gui, 'export_to_word'),
+        state=tk.DISABLED,
+    )
 
+    # ==================== Правка ====================
     edit_menu = tk.Menu(menubar, tearoff=0)
     menubar.add_cascade(label='Правка', menu=edit_menu)
     edit_menu.add_command(label='Вырезать', command=gui.edit_cut, accelerator='Ctrl+X')
@@ -64,6 +72,7 @@ def create_menu(gui):
     edit_menu.add_command(label='Корзина: очистить мусор (нет папок)…',
                           command=lambda: _call_repos(gui, 'purge_missing_folders'))
 
+    # ==================== Архивация ====================
     archive_menu = tk.Menu(menubar, tearoff=0)
     menubar.add_cascade(label='Архивация', menu=archive_menu)
     archive_menu.add_command(
@@ -75,6 +84,7 @@ def create_menu(gui):
         command=lambda: run_full_archive_from_menu(gui),
     )
 
+    # ==================== Помощь ====================
     help_menu = tk.Menu(menubar, tearoff=0)
     menubar.add_cascade(label='Помощь', menu=help_menu)
     help_menu.add_command(label='О программе', command=gui.show_about)
@@ -93,24 +103,42 @@ def _call_editor(gui, method_name: str):
 
 
 def _update_edit_menu_state(gui, edit_menu):
-    """Активирует пункт «Разбить по 80 символов», если в редакторе есть выделение."""
+    """Обновляет состояние пунктов меню Правка и Файл (зависит от вкладки и выделения)."""
     try:
         current_tab = gui.notebook.nametowidget(gui.notebook.select())
         is_editor = (current_tab == gui.tab_editor)
     except Exception:
         is_editor = False
 
-    if not is_editor:
-        edit_menu.entryconfigure('Разбить по 80 символов', state=tk.DISABLED)
-        return
-
     controller = getattr(gui, 'editor_controller', None)
-    if controller and hasattr(controller, 'has_selection') and controller.has_selection():
+    has_file = False
+    has_selection = False
+    
+    if is_editor and controller:
+        has_file = bool(controller._panel.get_full_path())
+        has_selection = controller.has_selection()
+
+    # 1. Обновляем пункт "Разбить по 80 символов"
+    if is_editor and has_selection:
         edit_menu.entryconfigure('Разбить по 80 символов', state=tk.NORMAL)
     else:
         edit_menu.entryconfigure('Разбить по 80 символов', state=tk.DISABLED)
 
-    # Заодно обновляем состояние корзины
+    # 2. Обновляем пункт "Экспорт в Word" в меню Файл
+    try:
+        # Находим меню "Файл" через родительское меню (edit_menu.master)
+        menubar = edit_menu.master
+        file_menu_index = menubar.index('Файл')
+        if file_menu_index is not None:
+            file_menu = menubar.nametowidget(menubar.entrycget(file_menu_index, 'menu'))
+            if is_editor and has_file:
+                file_menu.entryconfigure('Экспорт в Word (.docx)', state=tk.NORMAL)
+            else:
+                file_menu.entryconfigure('Экспорт в Word (.docx)', state=tk.DISABLED)
+    except Exception:
+        pass
+
+    # 3. Обновляем состояние корзины
     _update_trash_items_state(gui, edit_menu)
 
 
