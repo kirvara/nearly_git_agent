@@ -17,6 +17,11 @@
 from core.shell_ops import run_command
 
 
+# Общий префикс для всех git-вызовов: отключаем экранирование
+# не-ASCII путей (кириллица приходит как есть, без \320\277...).
+GIT_PREFIX = ['git', '-c', 'core.quotepath=false']
+
+
 def _git(args, cwd=None):
     """git с отключённым экранированием не-ASCII путей.
 
@@ -25,10 +30,7 @@ def _git(args, cwd=None):
     status в диалоге файлов, ls-files, commit_files), и для записи
     (git add <путь> с кириллицей).
     """
-    return run_command(
-        ['git', '-c', 'core.quotepath=false'] + list(args),
-        cwd=cwd,
-    )
+    return run_command(GIT_PREFIX + list(args), cwd=cwd)
 
 
 def has_commits(cwd=None):

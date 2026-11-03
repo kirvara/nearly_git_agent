@@ -1,23 +1,16 @@
 # -*- coding: utf-8 -*-
-"""
-Тесты для функций работы с ветками в core.git_ops.
-"""
+"""Тесты для функций работы с ветками в core.git_ops."""
 
 import unittest
-import os
-import sys
 from unittest.mock import patch
-from core.git_ops import git_current_branch, git_branch_list, git_branch_create
+
 from core.git_ops import (
+    GIT_PREFIX,
     git_current_branch,
     git_branch_list,
     git_branch_create,
     git_branch_switch,
 )
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from core.git_ops import git_current_branch, git_branch_list
 
 
 def _ok(stdout=''):
@@ -63,7 +56,7 @@ class TestGitCurrentBranch(unittest.TestCase):
         with patch('core.git_ops.run_command', return_value=_ok('master\n')) as m:
             git_current_branch(cwd='D:/tmp/repo')
             args, kwargs = m.call_args
-            self.assertEqual(args[0], ['git', 'rev-parse', '--abbrev-ref', 'HEAD'])
+            self.assertEqual(args[0], GIT_PREFIX + ['rev-parse', '--abbrev-ref', 'HEAD'])
             self.assertEqual(kwargs.get('cwd'), 'D:/tmp/repo')
 
 
@@ -112,9 +105,10 @@ class TestGitBranchList(unittest.TestCase):
             args, kwargs = m.call_args
             self.assertEqual(
                 args[0],
-                ['git', 'branch', '--format=%(refname:short)|%(HEAD)'],
+                GIT_PREFIX + ['branch', '--format=%(refname:short)|%(HEAD)'],
             )
             self.assertEqual(kwargs.get('cwd'), 'D:/tmp/repo')
+
 
 class TestGitBranchCreate(unittest.TestCase):
     """Тесты git_branch_create."""
@@ -124,7 +118,7 @@ class TestGitBranchCreate(unittest.TestCase):
         with patch('core.git_ops.run_command', return_value=_ok()) as m:
             result = git_branch_create('feat/new')
         self.assertTrue(result['success'])
-        self.assertEqual(m.call_args[0][0], ['git', 'branch', 'feat/new'])
+        self.assertEqual(m.call_args[0][0], GIT_PREFIX + ['branch', 'feat/new'])
 
     def test_failure_propagated(self):
         """Ошибка git пробрасывается без искажений."""
@@ -148,7 +142,7 @@ class TestGitBranchSwitch(unittest.TestCase):
         with patch('core.git_ops.run_command', return_value=_ok("Switched to branch 'master'\n")) as m:
             result = git_branch_switch('master')
         self.assertTrue(result['success'])
-        self.assertEqual(m.call_args[0][0], ['git', 'checkout', 'master'])
+        self.assertEqual(m.call_args[0][0], GIT_PREFIX + ['checkout', 'master'])
 
     def test_failure_propagated(self):
         """Ошибка git (нет ветки) пробрасывается без искажений."""

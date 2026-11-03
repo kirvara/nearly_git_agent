@@ -7,7 +7,7 @@
 import unittest
 from unittest.mock import patch
 
-from core.git_ops import git_commit_files
+from core.git_ops import git_commit_files, GIT_PREFIX
 
 
 def _ok(stdout=''):
@@ -27,7 +27,7 @@ class TestGitCommitFiles(unittest.TestCase):
 
         self.assertEqual(files, ['core/versioning.py', 'tests/test_versioning.py'])
         m.assert_called_once_with(
-            ['git', 'show', '--name-only', '--pretty=format:', 'abc123'],
+            GIT_PREFIX + ['show', '--name-only', '--pretty=format:', 'abc123'],
             cwd='/repo',
         )
 
@@ -56,7 +56,7 @@ class TestGitCommitFiles(unittest.TestCase):
         with patch('core.git_ops.run_command', return_value=_ok('a.py\n')) as m:
             git_commit_files('HEAD')
         m.assert_called_once_with(
-            ['git', 'show', '--name-only', '--pretty=format:', 'HEAD'],
+            GIT_PREFIX + ['show', '--name-only', '--pretty=format:', 'HEAD'],
             cwd=None,
         )
 

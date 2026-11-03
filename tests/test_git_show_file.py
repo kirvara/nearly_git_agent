@@ -7,7 +7,7 @@
 import unittest
 from unittest.mock import patch
 
-from core.git_ops import git_show_file, git_head_hash
+from core.git_ops import git_show_file, git_head_hash, GIT_PREFIX
 
 
 def _ok(stdout=''):
@@ -27,7 +27,7 @@ class TestGitShowFile(unittest.TestCase):
         self.assertTrue(result['success'])
         self.assertEqual(result['content'], 'print(1)\n')
         m.assert_called_once_with(
-            ['git', 'show', 'HEAD:a.py'], cwd='/repo'
+            GIT_PREFIX + ['show', 'HEAD:a.py'], cwd='/repo'
         )
 
     def test_success_with_rev_with_tilde(self):
@@ -36,7 +36,7 @@ class TestGitShowFile(unittest.TestCase):
 
         self.assertEqual(result['content'], 'x')
         m.assert_called_once_with(
-            ['git', 'show', 'HEAD~1:dir/b.md'], cwd='/repo'
+            GIT_PREFIX + ['show', 'HEAD~1:dir/b.md'], cwd='/repo'
         )
 
     def test_failure_returns_none_content(self):
@@ -59,8 +59,9 @@ class TestGitShowFile(unittest.TestCase):
             git_show_file('HEAD', 'a.py')
 
         m.assert_called_once_with(
-            ['git', 'show', 'HEAD:a.py'], cwd=None
+            GIT_PREFIX + ['show', 'HEAD:a.py'], cwd=None
         )
+
 
 class TestGitHeadHash(unittest.TestCase):
 
@@ -70,7 +71,7 @@ class TestGitHeadHash(unittest.TestCase):
             result = git_head_hash(cwd='/repo')
 
         self.assertEqual(result, h)
-        m.assert_called_once_with(['git', 'rev-parse', 'HEAD'], cwd='/repo')
+        m.assert_called_once_with(GIT_PREFIX + ['rev-parse', 'HEAD'], cwd='/repo')
 
     def test_failure_returns_none(self):
         with patch('core.git_ops.run_command', return_value=_fail('fatal')):
@@ -81,12 +82,9 @@ class TestGitHeadHash(unittest.TestCase):
             self.assertIsNone(git_head_hash(cwd='/repo'))
 
     def test_cwd_defaults_to_none(self):
-        with patch('core.git_ops.run_command', return_value=_ok('b' * 40)):
-            git_head_hash()
-        # проверим, что cwd не передан
         with patch('core.git_ops.run_command', return_value=_ok('b' * 40)) as m:
             git_head_hash()
-        m.assert_called_once_with(['git', 'rev-parse', 'HEAD'], cwd=None)
+        m.assert_called_once_with(GIT_PREFIX + ['rev-parse', 'HEAD'], cwd=None)
 
 
 if __name__ == '__main__':

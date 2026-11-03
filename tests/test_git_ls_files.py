@@ -7,7 +7,7 @@
 import unittest
 from unittest.mock import patch
 
-from core.git_ops import git_ls_files
+from core.git_ops import git_ls_files, GIT_PREFIX
 
 
 def _ok(stdout=''):
@@ -30,7 +30,7 @@ class TestGitLsFiles(unittest.TestCase):
             'tests/test_versioning.py',
             'ui/gui.py',
         ])
-        m.assert_called_once_with(['git', 'ls-files'], cwd='/repo')
+        m.assert_called_once_with(GIT_PREFIX + ['ls-files'], cwd='/repo')
 
     def test_empty_output_returns_empty_list(self):
         with patch('core.git_ops.run_command', return_value=_ok('')):
@@ -55,7 +55,7 @@ class TestGitLsFiles(unittest.TestCase):
     def test_cwd_defaults_to_none(self):
         with patch('core.git_ops.run_command', return_value=_ok('a.py\n')) as m:
             git_ls_files()
-        m.assert_called_once_with(['git', 'ls-files'], cwd=None)
+        m.assert_called_once_with(GIT_PREFIX + ['ls-files'], cwd=None)
 
 
 if __name__ == '__main__':
