@@ -98,7 +98,6 @@ def build_output_area(gui):
     output.insert(tk.END, 'Панель коммита: Тип / Область / Заголовок / Тело.\n', 'dim')
     output.insert(tk.END, '«✨ Сгенерировать» — заполняет поля через Ollama.\n', 'dim')
     output.insert(tk.END, '«Создать» — коммитит изменения (с подтверждением или без — см. Настройки).\n', 'dim')
-    output.insert(tk.END, '«Прогонять тесты перед коммитом» — блокирует коммит, если тесты упали.\n', 'dim')
     output.insert(tk.END, '«Архив» — создать delta-архив изменённых файлов, копировать в облако (см. Настройки).\n\n', 'dim')
     output.config(state=tk.DISABLED)
 
