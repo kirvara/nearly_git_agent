@@ -34,6 +34,17 @@ class VaultTable:
         # Менеджер vault
         self._vm = VaultManager(project_root)
 
+        # Сортировка: колонка + направление
+        self._sort_col = 'id'
+        self._sort_reverse = False
+        self._col_titles = {
+            'id': 'ID',
+            'title': 'Название',
+            'type': 'Тип',
+            'source': 'Источник',
+            'modified': 'Изменено',
+        }
+
         # --- Внешний Frame (как у FilesTree) ---
         self.frame = tk.Frame(parent, bg='#2c3e50')
 
@@ -69,11 +80,11 @@ class VaultTable:
             self.frame, columns=columns, show='headings', selectmode='browse'
         )
 
-        self.tree.heading('id', text='ID')
-        self.tree.heading('title', text='Название')
-        self.tree.heading('type', text='Тип')
-        self.tree.heading('source', text='Источник')
-        self.tree.heading('modified', text='Изменено')
+        # Заголовки с сортировкой по клику
+        for c in self._col_titles:
+            self.tree.heading(c, text=self._col_titles[c],
+                              command=lambda cc=c: self._sort_by(cc))
+        self._update_headings()
 
         self.tree.column('id', width=70, stretch=False)
         self.tree.column('title', width=250, stretch=True)
@@ -110,6 +121,10 @@ class VaultTable:
         if current_type not in self._type_combo['values']:
             self._type_var.set('Все')
 
+        # Запомнить текущее выделение (iid = rel_path)
+        prev_sel = self.tree.selection()
+        prev_iid = prev_sel[0] if prev_sel else ''
+
         # Очищаем таблицу
         for item in self.tree.get_children():
             self.tree.delete(item)
@@ -120,6 +135,14 @@ class VaultTable:
 
         items = self._vm.list_items(search=search, content_type=c_type)
 
+        # Сортировка по текущей колонке/направлению
+        try:
+            items = sorted(items,
+                           key=self._sort_key(self._sort_col),
+                           reverse=self._sort_reverse)
+        except Exception:
+            pass
+
         for item in items:
             # Сохраняем rel_path в скрытый тег (в values только видимые колонки)
             self.tree.insert('', tk.END, iid=item.rel_path, values=(
@@ -129,6 +152,10 @@ class VaultTable:
                 item.source,
                 item.modified.replace('T', ' ')
             ))
+
+        # Восстановить выделение
+        if prev_iid and self.tree.exists(prev_iid):
+            self.tree.selection_set(prev_iid)
 
     def get_selected_rel(self):
         """Вернуть rel_path выделенного элемента."""
@@ -142,6 +169,45 @@ class VaultTable:
             return None
         import os
         return os.path.join(self._vm.vault_root, rel)
+
+    # ------------------------------------------------------------------
+    # Сортировка
+    # ------------------------------------------------------------------
+
+    def _sort_by(self, col):
+        """Клик по заголовку: переключить направление или сменить колонку."""
+        if col == self._sort_col:
+            self._sort_reverse = not self._sort_reverse
+        else:
+            self._sort_col = col
+            self._sort_reverse = False
+        self._update_headings()
+        self.refresh()
+
+    def _update_headings(self):
+        """Обновить тексты заголовков с индикатором ▲/▼."""
+        for c, title in self._col_titles.items():
+            if c == self._sort_col:
+                arrow = ' ▼' if self._sort_reverse else ' ▲'
+                self.tree.heading(c, text=title + arrow)
+            else:
+                self.tree.heading(c, text=title)
+
+    def _sort_key(self, col):
+        """Ключ сортировки для колонки."""
+        if col == 'id':
+            return lambda it: (it.id or '').lower()
+        if col == 'title':
+            return lambda it: (it.title or '').casefold()
+        if col == 'type':
+            # группировка по категории, внутри — по названию
+            return lambda it: ((it.type or '').casefold(),
+                               (it.title or '').casefold())
+        if col == 'source':
+            return lambda it: (it.source or '').casefold()
+        if col == 'modified':
+            return lambda it: it.modified or ''
+        return lambda it: ''
 
     # ------------------------------------------------------------------
     # Обработчики
