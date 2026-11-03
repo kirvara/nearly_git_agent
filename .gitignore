@@ -37,6 +37,9 @@ Thumbs.db
 settings.json
 .nga_versions.json
 
+# Локальные инструменты разработчика (не часть NGA)
+restart_nga.bat
+
 archives/
 projects_trash.json
 vault/
