@@ -240,6 +240,22 @@ def _has_git(abs_dir: str) -> bool:
     return os.path.exists(os.path.join(abs_dir, ".git"))
 
 
+def ensure_git_dir(abs_path: str) -> bool:
+    """Создать пустую папку .git, если её нет.
+
+    NGA использует .git как маркер проекта, а не как настоящий
+    репозиторий. Возвращает True, если .git существует/создана.
+    """
+    git_dir = os.path.join(abs_path, ".git")
+    if os.path.exists(git_dir):
+        return True
+    try:
+        os.makedirs(git_dir, exist_ok=False)
+        return True
+    except OSError:
+        return False
+
+
 def scan(root: str) -> list[Project]:
     """Сканирует контейнер проектов: папки с .git -> Project (is_root: false)."""
     abs_root = _abs(root)
@@ -268,6 +284,10 @@ def scan(root: str) -> list[Project]:
 # ---------------------------------------------------------------------------
 # Слияние / ручное управление
 # ---------------------------------------------------------------------------
+
+class ProjectNoGitError(ValueError):
+    """В каталоге проекта нет .git."""
+
 
 def merge(root: str, existing: ProjectsFile,
           scanned: Iterable[Project] | None = None) -> ProjectsFile:
@@ -321,7 +341,7 @@ def add(root: str, data: ProjectsFile, name: str, path: str) -> Project:
     if not os.path.isdir(abs_path):
         raise ValueError(f"Каталог не существует: {abs_path}")
     if not _has_git(abs_path):
-        raise ValueError(f"В каталоге нет .git: {abs_path}")
+        raise ProjectNoGitError(f"В каталоге нет .git: {abs_path}")
     for proj in data.projects:
         if os.path.normpath(proj.abs_path(root)) == abs_path:
             raise ValueError(f"Проект уже в реестре: {proj.name}")

@@ -78,12 +78,12 @@ class ReposTab(ttk.Frame):
     def refresh_registry(self):
         """Автоскан + сохранение в projects.json."""
         try:
-            before = _registry_signature(self.registry)
+            before_count = len(self.registry.projects)
             found = P.scan(self.nga_root)
             self.registry = P.merge(self.nga_root, self.registry, found)
             P.save(self.nga_root, self.registry)
-            after = _registry_signature(self.registry)
-            if after != before:
+            # Архивируем ТОЛЬКО если merge реально добавил новые проекты
+            if len(self.registry.projects) > before_count:
                 P.archive_registry(self.nga_root)
             self.refresh_list()
             self.info_label.config(text=f"Найдено проектов: {len(found)}")
@@ -98,15 +98,35 @@ class ReposTab(ttk.Frame):
         )
         if not directory:
             return
-            
+
         try:
             P.add(self.nga_root, self.registry, name=None, path=directory)
-            P.save(self.nga_root, self.registry)
-            P.archive_registry(self.nga_root)
-            self.refresh_list()
-            self.info_label.config(text=f"Добавлен: {os.path.basename(directory)}")
+        except P.ProjectNoGitError as e:
+            if not messagebox.askyesno(
+                "Нет папки .git",
+                f"{e}\n\n"
+                f"Создать папку .git (пустую) и добавить проект?"
+            ):
+                return
+            if not P.ensure_git_dir(directory):
+                messagebox.showerror(
+                    "Ошибка",
+                    f"Не удалось создать .git в:\n{directory}"
+                )
+                return
+            try:
+                P.add(self.nga_root, self.registry, name=None, path=directory)
+            except ValueError as e2:
+                messagebox.showwarning("Не удалось добавить", str(e2))
+                return
         except ValueError as e:
             messagebox.showwarning("Не удалось добавить", str(e))
+            return
+
+        try:
+            P.save(self.nga_root, self.registry)
+            self.refresh_list()
+            self.info_label.config(text=f"Добавлен: {os.path.basename(directory)}")
         except Exception as e:
             messagebox.showerror("Ошибка", f"Не удалось сохранить: {e}")
 
