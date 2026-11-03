@@ -328,6 +328,11 @@ def add(root: str, data: ProjectsFile, name: str, path: str) -> Project:
     rel = _normalize_path(root, abs_path)
     proj = Project(name=name or os.path.basename(abs_path),
                    path=rel, is_root=False)
+
+    # Страховочный архив текущего registry (до добавления).
+    # Симметрично trash_project(): архив фиксирует предыдущее состояние.
+    archive_registry(root)
+
     data.projects.append(proj)
     return proj
 

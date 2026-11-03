@@ -16,6 +16,7 @@ env/
 *.log
 *.tmp
 *.bak
+*.docx
 
 # Данные агента
 *.db
