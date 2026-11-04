@@ -84,6 +84,9 @@ class FilesTree:
 
         # 'name' — по имени (по умолчанию), 'version' — по версии.
         self._sort_mode = 'name'
+        
+        # Текущий поисковый запрос
+        self._search_query = ""
 
         # --- Внешний Frame ---
         self.frame = tk.Frame(parent, bg='#2c3e50')
@@ -146,7 +149,12 @@ class FilesTree:
             versions_data = {'program_version': '0.0.0', 'files': {}}
 
         self._versions_data = versions_data
-        self._populate('', parent_item='', versions_data=versions_data)
+        
+        # Если есть поисковый запрос — строим отфильтрованное дерево
+        if self._search_query:
+            self._apply_filter('', '', versions_data)
+        else:
+            self._populate('', parent_item='', versions_data=versions_data)
 
     def get_selected_rel(self):
         """rel_path текущего выделения. Пустая строка — если ничего нет."""
@@ -177,6 +185,66 @@ class FilesTree:
         """Применить настройку «Показывать служебные папки» и перерисовать."""
         self._explorer.set_show_hidden(bool(value))
         self.refresh()
+
+    # ------------------------------------------------------------------
+    # Поиск (фильтрация)
+    # ------------------------------------------------------------------
+
+    def set_search_query(self, query: str):
+        """Установить поисковый запрос и обновить видимость узлов."""
+        self._search_query = query.strip().lower()
+        self.refresh()
+
+    def _apply_filter(self, parent_rel='', parent_item='', versions_data=None):
+        """Рекурсивно построить отфильтрованное дерево."""
+        if versions_data is None:
+            versions_data = self._versions_data
+
+        entries = self._explorer.list_dir(parent_rel)
+        entries = self._sort_entries(entries, versions_data)
+
+        for e in entries:
+            version = ''
+            if not e.is_dir:
+                version = version_store.get_file_version(versions_data, e.rel_path)
+
+            # Проверяем совпадение текущего элемента
+            is_match = self._search_query in e.name.lower()
+            
+            # Если это папка, проверяем, есть ли совпадения внутри неё
+            has_match_inside = False
+            if e.is_dir:
+                has_match_inside = self._dir_has_match(e.rel_path)
+
+            # Показываем, если имя совпало или внутри папки есть совпадения
+            if is_match or has_match_inside:
+                kwargs = {}
+                if e.is_dir and self._icon_closed is not None:
+                    kwargs['image'] = self._icon_closed
+
+                item = self.tree.insert(
+                    parent_item, 'end',
+                    iid=e.rel_path,
+                    text=e.name,
+                    values=(version,),
+                    open=False,
+                    **kwargs
+                )
+
+                if e.is_dir:
+                    # Если папка подходит (сама или внутри), рекурсивно заполняем её
+                    self._apply_filter(e.rel_path, item, versions_data)
+                    self.tree.item(item, open=True) # Раскрываем папки с результатами
+
+    def _dir_has_match(self, dir_rel):
+        """Рекурсивно проверяет, есть ли файлы/папки с совпадением внутри директории."""
+        entries = self._explorer.list_dir(dir_rel)
+        for e in entries:
+            if self._search_query in e.name.lower():
+                return True
+            if e.is_dir and self._dir_has_match(e.rel_path):
+                return True
+        return False
 
     # ------------------------------------------------------------------
     # Иконки

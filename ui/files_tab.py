@@ -44,8 +44,22 @@ def build_files_tab(gui):
         on_editor_toggle=lambda: _open_in_editor(gui),
         on_mode_switch=lambda m: _switch_mode(m),
         on_new=lambda: _create_new_vault_file(gui, vault_mgr, vault_table),
+        on_search=lambda q: _on_search_changed(q),
     )
     toolbar.frame.pack(fill=tk.X)
+
+    # ==================== Панель поиска ====================
+    search_frame = tk.Frame(tab, bg='#2c3e50')
+    search_frame.pack(fill=tk.X, padx=10, pady=(5, 0))
+
+    tk.Label(search_frame, text='Поиск:', bg='#2c3e50', fg='white').pack(side=tk.LEFT, padx=(0, 5))
+    
+    search_var = tk.StringVar()
+    search_entry = tk.Entry(search_frame, textvariable=search_var, width=30)
+    search_entry.pack(side=tk.LEFT, padx=(0, 10), pady=5)
+
+    attach_entry_context_menu(search_entry, gui.root)
+    attach_entry_copy_bindings(search_entry, gui.root)
 
     # ==================== Панель дерево / превью ====================
     paned = tk.PanedWindow(tab, orient=tk.HORIZONTAL, bg='#ecf0f1',
@@ -98,10 +112,12 @@ def build_files_tab(gui):
                 return
 
         if new_mode == 'project':
+            search_frame.pack(fill=tk.X, padx=10, pady=(5, 0), before=paned)
             paned.forget(vault_table.widget)
             paned.add(files_tree.widget, minsize=200, before=preview_panel.widget)
             toolbar.set_mode('project')
         else:
+            search_frame.pack_forget()
             paned.forget(files_tree.widget)
             paned.add(vault_table.widget, minsize=200, before=preview_panel.widget)
             toolbar.set_mode('vault')
@@ -109,12 +125,25 @@ def build_files_tab(gui):
         state['mode'] = new_mode
         toolbar.set_editor_enabled(False)
         preview_panel.set_text(f'Режим: {"Проект" if new_mode == "project" else "Vault"}. Выберите файл.\n', tag='dim')
+        
+        # Сброс поиска при смене режима
+        search_var.set('')
+        if new_mode == 'project':
+            files_tree.set_search_query('')
 
     def _refresh_current():
         if state['mode'] == 'project':
             files_tree.refresh()
         else:
             vault_table.refresh()
+
+    def _on_search_changed(query):
+        if state['mode'] == 'project':
+            files_tree.set_search_query(query)
+        # В Vault поиск работает внутри таблицы (свой), здесь ничего не делаем
+
+    # Привязка события к полю ввода
+    search_entry.bind('<KeyRelease>', lambda e: _on_search_changed(search_var.get()))
 
     # ==================== Сборка paned ====================
     paned.add(files_tree.widget, minsize=200)
