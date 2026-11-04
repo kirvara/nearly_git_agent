@@ -3,7 +3,7 @@
 
 Вынесено из ui/gui.py (рефакторинг 2026-10-23).
 
-- create_menu(gui) — построить menubar (Файл/Правка/Архивация/Помощь);
+- create_menu(gui) — построить menubar (Файл/Правка/Настройки/Архивация/Помощь);
 - run_archive_from_menu(gui) — создать дельта-архив;
 - run_full_archive_from_menu(gui) — создать полный архив.
 """
@@ -71,6 +71,16 @@ def create_menu(gui):
                           command=lambda: _call_repos(gui, 'purge_from_trash'))
     edit_menu.add_command(label='Корзина: очистить мусор (нет папок)…',
                           command=lambda: _call_repos(gui, 'purge_missing_folders'))
+
+    # ==================== Настройки ====================
+    settings_menu = tk.Menu(menubar, tearoff=0)
+    menubar.add_cascade(label='Настройки', menu=settings_menu)
+    
+    from ui.settings_commit_dialog import open_commit_settings_dialog
+    settings_menu.add_command(
+        label='Коммит...',
+        command=lambda: open_commit_settings_dialog(gui),
+    )
 
     # ==================== Архивация ====================
     archive_menu = tk.Menu(menubar, tearoff=0)
