@@ -81,6 +81,13 @@ def create_menu(gui):
         label='Коммит...',
         command=lambda: open_commit_settings_dialog(gui),
     )
+    
+    # НОВЫЙ ПУНКТ
+    from ui.settings_archive_dialog import open_archive_settings_dialog
+    settings_menu.add_command(
+        label='Архивация...',
+        command=lambda: open_archive_settings_dialog(gui),
+    )
 
     # ==================== Архивация ====================
     archive_menu = tk.Menu(menubar, tearoff=0)
