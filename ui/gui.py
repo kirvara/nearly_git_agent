@@ -224,19 +224,34 @@ class NearlyGitAgentGUI:
     def update_layout_indicator(self):
         """Обновить индикатор раскладки клавиатуры."""
         pass
-    def _on_tab_changed(self, event=None):
-        """Сбросить статус-бар при уходе с вкладки «Редактор».
 
-        При входе на «Редактор» не трогаем — редактор сам выставляет
-        «Редактирование: …» при открытии файла. Сбрасываем только
-        когда активная вкладка — не «Редактор», чтобы надпись
-        не залипала на других вкладках.
-        """
+    def _on_tab_changed(self, event=None):
+        """Управление статус-баром при переключении вкладок."""
         try:
-            current = self.notebook.select()
-            if current and current == str(self.tab_editor):
+            current_widget = self.notebook.nametowidget(self.notebook.select())
+            
+            # 1. Если мы в Редакторе — не трогаем статус (редактор сам обновит)
+            if current_widget == self.tab_editor:
                 return
+                
+            # 2. Если мы на Файлах — восстанавливаем статус поиска
+            if current_widget == self.tab_files and hasattr(self, 'files_tree_widget'):
+                results = self.files_tree_widget._last_search_results
+                query = self.files_tree_widget._search_query
+                
+                if not results and query:
+                    self.status_bar.config(text='Не найдено')
+                elif len(results) == 1:
+                    self.status_bar.config(text=f'Найден: {results[0]}')
+                elif len(results) > 1:
+                    self.status_bar.config(text=f'Найдено совпадений: {len(results)}')
+                else:
+                    self.status_bar.config(text='Готов')
+                return
+                
+            # 3. Для всех остальных вкладок — сбрасываем в "Готов"
             self.status_bar.config(text='Готов')
+            
         except tk.TclError:
             pass
 

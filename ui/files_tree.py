@@ -9,6 +9,7 @@
 Связь с внешним миром — через callback-и:
 - on_file_selected(full_path, rel_path) — клик по файлу
 - on_folder_selected()                — клик по папке
+- on_search_result(list_of_names)     — результаты поиска для статус-бара
 
 Версия файла хранится в values (колонка «Версия»), rel_path —
 в iid узла. Плейсхолдеры имеют iid с префиксом PLACEHOLDER.
@@ -74,19 +75,21 @@ class FilesTree:
     """
     def __init__(self, parent, explorer, root_path,
                  on_file_selected=None, on_folder_selected=None,
-                 on_selection_changed=None):
+                 on_selection_changed=None, on_search_result=None):
         self._explorer = explorer
         self._root_path = root_path
         self._on_file_selected = on_file_selected
         self._on_folder_selected = on_folder_selected
         self._on_selection_changed = on_selection_changed
+        self._on_search_result = on_search_result
         self._versions_data = {'program_version': '0.0.0', 'files': {}}
 
         # 'name' — по имени (по умолчанию), 'version' — по версии.
         self._sort_mode = 'name'
         
-        # Текущий поисковый запрос
+        # Текущий поисковый запрос и результаты
         self._search_query = ""
+        self._last_search_results = []
 
         # --- Внешний Frame ---
         self.frame = tk.Frame(parent, bg='#2c3e50')
@@ -155,6 +158,9 @@ class FilesTree:
             self._apply_filter('', '', versions_data)
         else:
             self._populate('', parent_item='', versions_data=versions_data)
+            self._last_search_results = []
+            if self._on_search_result:
+                self._on_search_result([])
 
     def get_selected_rel(self):
         """rel_path текущего выделения. Пустая строка — если ничего нет."""
@@ -195,10 +201,12 @@ class FilesTree:
         self._search_query = query.strip().lower()
         self.refresh()
 
-    def _apply_filter(self, parent_rel='', parent_item='', versions_data=None):
+    def _apply_filter(self, parent_rel='', parent_item='', versions_data=None, results=None):
         """Рекурсивно построить отфильтрованное дерево."""
         if versions_data is None:
             versions_data = self._versions_data
+        if results is None:
+            results = []
 
         entries = self._explorer.list_dir(parent_rel)
         entries = self._sort_entries(entries, versions_data)
@@ -233,8 +241,16 @@ class FilesTree:
 
                 if e.is_dir:
                     # Если папка подходит (сама или внутри), рекурсивно заполняем её
-                    self._apply_filter(e.rel_path, item, versions_data)
+                    self._apply_filter(e.rel_path, item, versions_data, results)
                     self.tree.item(item, open=True) # Раскрываем папки с результатами
+                else:
+                    results.append(e.name) # Сохраняем имя найденного файла
+
+        # Если это корневой вызов, сохраняем и возвращаем результат
+        if parent_rel == '' and parent_item == '':
+            self._last_search_results = results
+            if self._on_search_result:
+                self._on_search_result(results)
 
     def _dir_has_match(self, dir_rel):
         """Рекурсивно проверяет, есть ли файлы/папки с совпадением внутри директории."""

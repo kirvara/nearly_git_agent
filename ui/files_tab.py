@@ -87,12 +87,27 @@ def build_files_tab(gui):
         # Двойной клик по строке в Vault -> показываем в превью (как в Проекте)
         preview_panel.show_file(full_path, rel_path)
 
+    def _on_tree_search_result(results):
+        # Обновляем статус-бар только если мы на вкладке "Файлы"
+        current_tab = gui.notebook.nametowidget(gui.notebook.select())
+        if current_tab == tab:
+            if not results:
+                if files_tree._search_query:
+                    gui.status_bar.config(text='Не найдено')
+                else:
+                    gui.status_bar.config(text='Готов')
+            elif len(results) == 1:
+                gui.status_bar.config(text=f'Найден: {results[0]}')
+            else:
+                gui.status_bar.config(text=f'Найдено совпадений: {len(results)}')
+
     # ==================== Создаем виджеты ====================
     files_tree = FilesTree(
         paned, explorer, project_root,
         on_file_selected=_on_file_selected,
         on_folder_selected=_on_folder_selected,
         on_selection_changed=_on_selection_changed,
+        on_search_result=_on_tree_search_result,
     )
 
     vault_table = VaultTable(
