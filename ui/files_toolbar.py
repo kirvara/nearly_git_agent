@@ -4,7 +4,7 @@
 Класс FilesToolbar: кнопки + индикатор раскладки.
 
 Компоновка (read-only):
-    ● РУС  [📁 Проект][🗂 Vault] [➕ Новый]  [Обновить] [Показать] [Копировать путь]   [✎ Редактор]
+    ● РУС  [📁 Проект][🗂 Vault] [➕ Новый]  [Обновить] [Копировать путь]   [✎ Редактор]
 """
 
 import tkinter as tk
@@ -26,7 +26,7 @@ class FilesToolbar:
                  on_editor_toggle=None,
                  on_search=None,
                  on_mode_switch=None,
-                 on_new=None,           # <--- НОВЫЙ КОЛБЭК
+                 on_new=None,
                  on_save=None,
                  on_undo=None,
                  on_close_edit=None):
@@ -79,13 +79,7 @@ class FilesToolbar:
             self.row1, 'Обновить',
             lambda: self._on_refresh() if self._on_refresh else None,
         )
-        self.btn_refresh.pack(side=tk.LEFT, padx=(5, 5), pady=8)
-
-        self.btn_show = self._make_btn(
-            self.row1, 'Показать',
-            lambda: self._on_show() if self._on_show else None,
-        )
-        self.btn_show.pack(side=tk.LEFT, padx=5, pady=8)
+        self.btn_refresh.pack(side=tk.LEFT, padx=(5, 20), pady=8) # +15px отступа справа (вместо "Показать")
 
         self.btn_copy_path = self._make_btn(
             self.row1, 'Копировать путь',
@@ -151,7 +145,7 @@ class FilesToolbar:
     def set_buttons_enabled(self, enabled):
         """Включить/выключить кнопки действий."""
         state = tk.NORMAL if enabled else tk.DISABLED
-        for btn in (self.btn_refresh, self.btn_show, self.btn_copy_path):
+        for btn in (self.btn_refresh, self.btn_copy_path):
             btn.config(state=state)
 
     # ------------------------------------------------------------------
