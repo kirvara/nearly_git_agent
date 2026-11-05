@@ -82,11 +82,24 @@ def create_menu(gui):
         command=lambda: open_commit_settings_dialog(gui),
     )
     
-    # НОВЫЙ ПУНКТ
     from ui.settings_archive_dialog import open_archive_settings_dialog
     settings_menu.add_command(
         label='Архивация...',
         command=lambda: open_archive_settings_dialog(gui),
+    )
+    
+    from ui.settings_interface_dialog import open_interface_settings_dialog
+    settings_menu.add_command(
+        label='Интерфейс...',
+        command=lambda: open_interface_settings_dialog(gui),
+    )
+    
+    settings_menu.add_separator()
+    
+    from ui.settings_reset_dialog import open_reset_settings_dialog
+    settings_menu.add_command(
+        label='Сбросить всё к умолчанию...',
+        command=lambda: open_reset_settings_dialog(gui),
     )
 
     # ==================== Архивация ====================
