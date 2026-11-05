@@ -27,6 +27,7 @@ def open_commit_settings_dialog(gui):
         gui.settings_data['validate_commit_form'] = validate_var.get()
         gui.settings_data['syntax_check_mode'] = syntax_mode_var.get()
         gui.settings_data['tests_before_commit'] = tests_before_var.get()
+        gui.settings_data['suggest_commit_after_tests'] = suggest_var.get()
         app_settings.save_settings(gui.settings_data)
         dlg.destroy()
 
@@ -51,6 +52,13 @@ def open_commit_settings_dialog(gui):
         dlg, text='Прогонять тесты перед коммитом', 
         variable=tests_before_var, bg='#ecf0f1', font=('Segoe UI', 10), anchor='w'
     ).pack(fill=tk.X, padx=20, pady=4)
+
+    suggest_var = tk.BooleanVar(value=bool(gui.settings_data.get('suggest_commit_after_tests', True)))
+    
+    tk.Checkbutton(
+        dlg, text='Предлагать коммит после успешных тестов', 
+        variable=suggest_var, bg='#ecf0f1', font=('Segoe UI', 10), anchor='w'
+    ).pack(fill=tk.X, padx=20, pady=2)
 
     # Блок синтаксиса
     syntax_frame = tk.Frame(dlg, bg='#ecf0f1')
