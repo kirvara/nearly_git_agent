@@ -15,7 +15,7 @@ def open_archive_settings_dialog(gui):
     """Открыть окно настроек архивации."""
     dlg = tk.Toplevel(gui.root)
     dlg.title('Настройки: Архивация')
-    dlg.geometry('650x600')
+    dlg.geometry('650x550')
     dlg.transient(gui.root)
     dlg.resizable(False, False)
     dlg.configure(bg='#ecf0f1')
@@ -57,12 +57,60 @@ def open_archive_settings_dialog(gui):
         app_settings.save_settings(gui.settings_data)
         dlg.destroy()
 
-    # ==================== UI ====================
-    tk.Label(dlg, text='Настройки архивации', font=('Segoe UI', 14, 'bold'), bg='#ecf0f1').pack(pady=(15, 10), padx=20, anchor='w')
+    # ==================== Кнопки (прижаты к низу) ====================
+    btn_frame = tk.Frame(dlg, bg='#ecf0f1')
+    btn_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=15, padx=20)
+    
+    tk.Button(
+        btn_frame, text='Отмена', command=dlg.destroy, 
+        bg='#95a5a6', fg='white', font=('Segoe UI', 10), padx=15, bd=0, cursor='hand2'
+    ).pack(side=tk.RIGHT, padx=5)
+    
+    tk.Button(
+        btn_frame, text='Сохранить', command=_save, 
+        bg='#27ae60', fg='white', font=('Segoe UI', 10), padx=15, bd=0, cursor='hand2'
+    ).pack(side=tk.RIGHT, padx=5)
+
+    # ==================== Область прокрутки ====================
+    scroll_frame = tk.Frame(dlg, bg='#ecf0f1')
+    scroll_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=20, pady=(15, 0))
+
+    canvas = tk.Canvas(scroll_frame, bg='#ecf0f1', highlightthickness=0)
+    scrollbar = ttk.Scrollbar(scroll_frame, orient="vertical", command=canvas.yview)
+    
+    main_area = tk.Frame(canvas, bg='#ecf0f1')
+
+    main_area.bind(
+        "<Configure>",
+        lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+    )
+
+    canvas_window = canvas.create_window((0, 0), window=main_area, anchor="nw")
+    canvas.configure(yscrollcommand=scrollbar.set)
+    
+    # Растягивать фрейм по ширине canvas
+    canvas.bind('<Configure>', lambda e: canvas.itemconfig(canvas_window, width=e.width))
+
+    canvas.pack(side="left", fill="both", expand=True)
+    scrollbar.pack(side="right", fill="y")
+
+    # Прокрутка колесиком мыши
+    def _on_mousewheel(event):
+        canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+    canvas.bind_all("<MouseWheel>", _on_mousewheel)
+
+    # Восстанавливаем прокрутку после закрытия
+    def _on_destroy(event):
+        if event.widget == dlg:
+            canvas.unbind_all("<MouseWheel>")
+    dlg.bind("<Destroy>", _on_destroy)
+
+    # ==================== Контент ====================
+    tk.Label(main_area, text='Настройки архивации', font=('Segoe UI', 14, 'bold'), bg='#ecf0f1').pack(anchor='w', pady=(0, 10))
 
     # --- Блок: Архивация ---
-    frame1 = tk.LabelFrame(dlg, text='Авто-архивация', bg='#ecf0f1', font=('Segoe UI', 10, 'bold'), padx=10, pady=10)
-    frame1.pack(fill=tk.X, padx=20, pady=5)
+    frame1 = tk.LabelFrame(main_area, text='Авто-архивация', bg='#ecf0f1', font=('Segoe UI', 10, 'bold'), padx=10, pady=10)
+    frame1.pack(fill=tk.X, pady=5)
 
     tk.Checkbutton(frame1, text='Включить авто-архивацию по таймеру', variable=archive_enabled_var, bg='#ecf0f1', font=('Segoe UI', 10), anchor='w').pack(fill=tk.X)
     
@@ -79,15 +127,15 @@ def open_archive_settings_dialog(gui):
     tk.Label(row, text='(5–120)', bg='#ecf0f1', fg='#7f8c8d', font=('Segoe UI', 9)).pack(side=tk.LEFT)
 
     # --- Блок: При закрытии ---
-    frame2 = tk.LabelFrame(dlg, text='При закрытии', bg='#ecf0f1', font=('Segoe UI', 10, 'bold'), padx=10, pady=10)
-    frame2.pack(fill=tk.X, padx=20, pady=5)
+    frame2 = tk.LabelFrame(main_area, text='При закрытии', bg='#ecf0f1', font=('Segoe UI', 10, 'bold'), padx=10, pady=10)
+    frame2.pack(fill=tk.X, pady=5)
 
     tk.Checkbutton(frame2, text='Архивировать при закрытии', variable=on_close_var, bg='#ecf0f1', font=('Segoe UI', 10), anchor='w').pack(fill=tk.X)
     tk.Checkbutton(frame2, text='    Спрашивать при закрытии', variable=on_close_ask_var, bg='#ecf0f1', font=('Segoe UI', 10), anchor='w').pack(fill=tk.X)
 
     # --- Блок: Ротация ---
-    frame3 = tk.LabelFrame(dlg, text='Ротация', bg='#ecf0f1', font=('Segoe UI', 10, 'bold'), padx=10, pady=10)
-    frame3.pack(fill=tk.X, padx=20, pady=5)
+    frame3 = tk.LabelFrame(main_area, text='Ротация', bg='#ecf0f1', font=('Segoe UI', 10, 'bold'), padx=10, pady=10)
+    frame3.pack(fill=tk.X, pady=5)
 
     tk.Checkbutton(frame3, text='Удалять старые архивы', variable=prune_enabled_var, bg='#ecf0f1', font=('Segoe UI', 10), anchor='w').pack(fill=tk.X)
     
@@ -97,19 +145,18 @@ def open_archive_settings_dialog(gui):
     tk.Spinbox(row, from_=1, to=1000, textvariable=prune_keep_var, width=5, font=('Consolas', 10)).pack(side=tk.LEFT, padx=5)
 
     # --- Блок: Облако ---
-    frame4 = tk.LabelFrame(dlg, text='Облако', bg='#ecf0f1', font=('Segoe UI', 10, 'bold'), padx=10, pady=10)
-    frame4.pack(fill=tk.X, padx=20, pady=5)
+    frame4 = tk.LabelFrame(main_area, text='Облако', bg='#ecf0f1', font=('Segoe UI', 10, 'bold'), padx=10, pady=10)
+    frame4.pack(fill=tk.X, pady=5)
 
     tk.Checkbutton(frame4, text='Копировать в облако', variable=cloud_enabled_var, bg='#ecf0f1', font=('Segoe UI', 10), anchor='w').pack(fill=tk.X)
 
     cloud_block = tk.Frame(frame4, bg='#ecf0f1')
-    cloud_block.pack(fill=tk.X, pady=(5, 0))
     
     row = tk.Frame(cloud_block, bg='#ecf0f1')
-    row.pack(fill=tk.X)
+    row.pack(fill=tk.X, pady=(5, 0))
     
     tk.Label(row, text='Папка:', bg='#ecf0f1', font=('Segoe UI', 10)).pack(side=tk.LEFT)
-    entry = tk.Entry(row, textvariable=cloud_dir_var, font=('Consolas', 10), width=40)
+    entry = tk.Entry(row, textvariable=cloud_dir_var, font=('Consolas', 10), width=30)
     entry.pack(side=tk.LEFT, padx=5, fill=tk.X, expand=True)
     
     tk.Button(row, text='Обзор…', command=lambda: _choose_dir(dlg, cloud_dir_var), bg='#3498db', fg='white', font=('Segoe UI', 9), bd=0, padx=10).pack(side=tk.LEFT, padx=2)
@@ -120,7 +167,7 @@ def open_archive_settings_dialog(gui):
     # Обновление видимости блока облака
     def _update_cloud_vis(*args):
         if cloud_enabled_var.get():
-            cloud_block.pack(fill=tk.X, pady=(5, 0))
+            cloud_block.pack(fill=tk.X)
             _update_status()
         else:
             cloud_block.pack_forget()
@@ -138,20 +185,13 @@ def open_archive_settings_dialog(gui):
     cloud_dir_var.trace_add('write', _update_status)
 
     # --- Блок: Журнал ---
-    frame5 = tk.Frame(dlg, bg='#ecf0f1')
-    frame5.pack(fill=tk.X, padx=20, pady=(15, 5))
+    frame5 = tk.Frame(main_area, bg='#ecf0f1')
+    frame5.pack(fill=tk.X, pady=(10, 5))
     
     tk.Label(frame5, text='Журнал неудач, записей:', bg='#ecf0f1', font=('Segoe UI', 10)).pack(side=tk.LEFT)
     combo = ttk.Combobox(frame5, textvariable=journal_var, values=[str(v) for v in JOURNAL_ENTRIES_CHOICES], state='readonly', width=5, font=('Consolas', 10))
     combo.pack(side=tk.LEFT, padx=5)
     tk.Label(frame5, text='(0 — выключить)', bg='#ecf0f1', fg='#7f8c8d', font=('Segoe UI', 9)).pack(side=tk.LEFT)
-
-    # Кнопки
-    btn_frame = tk.Frame(dlg, bg='#ecf0f1')
-    btn_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=20, padx=20)
-    
-    tk.Button(btn_frame, text='Отмена', command=dlg.destroy, bg='#95a5a6', fg='white', font=('Segoe UI', 10), padx=15, bd=0, cursor='hand2').pack(side=tk.RIGHT, padx=5)
-    tk.Button(btn_frame, text='Сохранить', command=_save, bg='#27ae60', fg='white', font=('Segoe UI', 10), padx=15, bd=0, cursor='hand2').pack(side=tk.RIGHT, padx=5)
 
     # Инициализация видимости
     _update_cloud_vis()
