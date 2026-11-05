@@ -1,12 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Главное меню NearlyGitAgent GUI.
-
-Вынесено из ui/gui.py (рефакторинг 2026-10-23).
-
-- create_menu(gui) — построить menubar (Файл/Правка/Настройки/Архивация/Помощь);
-- run_archive_from_menu(gui) — создать дельта-архив;
-- run_full_archive_from_menu(gui) — создать полный архив.
-"""
+"""Главное меню NearlyGitAgent GUI."""
 
 import tkinter as tk
 
@@ -27,11 +20,19 @@ def create_menu(gui):
         accelerator='Ctrl+F5',
     )
     file_menu.add_separator()
-    file_menu.add_command(
-        label='Экспорт в Word (.docx)',
-        command=lambda: _call_editor(gui, 'export_to_word'),
-        state=tk.DISABLED,
-    )
+    
+    # Экспорт в Word — Pro-функция
+    if gui.is_pro:
+        file_menu.add_command(
+            label='Экспорт в Word (.docx)',
+            command=lambda: _call_editor(gui, 'export_to_word'),
+            state=tk.DISABLED,
+        )
+    else:
+        file_menu.add_command(
+            label='Экспорт в Word (.docx) 🔒',
+            command=lambda: _show_pro_warning(gui),
+        )
 
     # ==================== Правка ====================
     edit_menu = tk.Menu(menubar, tearoff=0)
@@ -46,7 +47,6 @@ def create_menu(gui):
     edit_menu.add_command(label='Найти далее', command=gui.find_next, accelerator='F3')
     edit_menu.add_command(label='Найти ранее', command=gui.find_prev, accelerator='Shift+F3')
 
-    # --- Форматирование ---
     edit_menu.add_separator()
     edit_menu.add_command(
         label='Разбить по 80 символов',
@@ -54,7 +54,6 @@ def create_menu(gui):
         state=tk.DISABLED,
     )
     
-    # Сохраняем старый postcommand (если есть) и создаем новый
     old_postcommand = edit_menu.cget('postcommand')
     def combined_postcommand():
         if old_postcommand:
@@ -62,9 +61,8 @@ def create_menu(gui):
         _update_edit_menu_state(gui, edit_menu)
     edit_menu.configure(postcommand=combined_postcommand)
 
-    # --- Корзина проектов (для вкладки «Проекты») ---
     edit_menu.add_separator()
-    edit_menu.add_separator()  # Два разделителя подряд дают толстый отступ
+    edit_menu.add_separator()
     edit_menu.add_command(label='Корзина: восстановить…',
                           command=lambda: _call_repos(gui, 'restore_from_trash'))
     edit_menu.add_command(label='Корзина: удалить окончательно…',
@@ -119,12 +117,21 @@ def create_menu(gui):
     menubar.add_cascade(label='Помощь', menu=help_menu)
     help_menu.add_command(label='О программе', command=gui.show_about)
 
-    # Сохраняем ссылку на меню Правка в GUI, чтобы обновлять его состояние
     gui._edit_menu = edit_menu
 
 
+def _show_pro_warning(gui):
+    """Показать ненавязчивое уведомление о необходимости Pro-версии."""
+    from tkinter import messagebox
+    messagebox.showinfo(
+        'Pro-версия',
+        'Эта функция доступна только в Pro-версии NGA.\n\n'
+        'Подробности в файле README или на сайте разработчика.',
+        parent=gui.root
+    )
+
+
 def _call_editor(gui, method_name: str):
-    """Вызвать метод у контроллера редактора."""
     controller = getattr(gui, 'editor_controller', None)
     if controller:
         method = getattr(controller, method_name, None)
@@ -133,7 +140,6 @@ def _call_editor(gui, method_name: str):
 
 
 def _update_edit_menu_state(gui, edit_menu):
-    """Обновляет состояние пунктов меню Правка и Файл (зависит от вкладки и выделения)."""
     try:
         current_tab = gui.notebook.nametowidget(gui.notebook.select())
         is_editor = (current_tab == gui.tab_editor)
@@ -148,32 +154,30 @@ def _update_edit_menu_state(gui, edit_menu):
         has_file = bool(controller._panel.get_full_path())
         has_selection = controller.has_selection()
 
-    # 1. Обновляем пункт "Разбить по 80 символов"
     if is_editor and has_selection:
         edit_menu.entryconfigure('Разбить по 80 символов', state=tk.NORMAL)
     else:
         edit_menu.entryconfigure('Разбить по 80 символов', state=tk.DISABLED)
 
-    # 2. Обновляем пункт "Экспорт в Word" в меню Файл
     try:
-        # Находим меню "Файл" через родительское меню (edit_menu.master)
         menubar = edit_menu.master
         file_menu_index = menubar.index('Файл')
         if file_menu_index is not None:
             file_menu = menubar.nametowidget(menubar.entrycget(file_menu_index, 'menu'))
-            if is_editor and has_file:
-                file_menu.entryconfigure('Экспорт в Word (.docx)', state=tk.NORMAL)
-            else:
-                file_menu.entryconfigure('Экспорт в Word (.docx)', state=tk.DISABLED)
+            
+            # Проверяем, существует ли кнопка экспорта (в Free версии она с замком)
+            if gui.is_pro:
+                if is_editor and has_file:
+                    file_menu.entryconfigure('Экспорт в Word (.docx)', state=tk.NORMAL)
+                else:
+                    file_menu.entryconfigure('Экспорт в Word (.docx)', state=tk.DISABLED)
     except Exception:
         pass
 
-    # 3. Обновляем состояние корзины
     _update_trash_items_state(gui, edit_menu)
 
 
 def _repos_tab_active(gui) -> bool:
-    """Активна ли сейчас вкладка «Проекты»."""
     try:
         current_tab = gui.notebook.nametowidget(gui.notebook.select())
         return current_tab == gui.tab_repos
@@ -182,7 +186,6 @@ def _repos_tab_active(gui) -> bool:
 
 
 def _call_repos(gui, method_name: str):
-    """Вызвать метод у ReposTab."""
     if not _repos_tab_active(gui):
         return
     tab = getattr(gui, 'repos_ui', None)
@@ -196,7 +199,6 @@ def _call_repos(gui, method_name: str):
 
 
 def _update_trash_items_state(gui, edit_menu):
-    """Серые/активные пункты корзины в зависимости от вкладки и наличия записей."""
     tab = getattr(gui, 'repos_ui', None)
     if tab is None:
         tab = getattr(gui, 'repos_tab', None)
@@ -220,12 +222,10 @@ def _update_trash_items_state(gui, edit_menu):
 
 
 def run_archive_from_menu(gui):
-    """Вызов создания дельта-архива из главного меню."""
     from ui.git.git_archive import run_archive
     run_archive(gui)
 
 
 def run_full_archive_from_menu(gui):
-    """Вызов создания полного архива из главного меню."""
     from ui.git.git_archive import run_full_archive
     run_full_archive(gui)

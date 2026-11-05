@@ -86,12 +86,27 @@ class ReposTab(ttk.Frame):
             if len(self.registry.projects) > before_count:
                 P.archive_registry(self.nga_root)
             self.refresh_list()
-            self.info_label.config(text=f"Найдено проектов: {len(found)}")
+            self.info_label.config(text=f"Найдено проектов: {len(found)}", foreground="gray")
         except Exception as e:
             messagebox.showerror("Ошибка", f"Не удалось обновить реестр:\n{e}")
 
     def add_project(self):
         """Ручное добавление проекта по кнопке."""
+        # Проверка на Pro-версию (получаем статус из главного окна)
+        try:
+            root = self.winfo_toplevel()
+            is_pro_status = getattr(root, 'is_pro', False)
+        except Exception:
+            is_pro_status = False
+
+        if not is_pro_status: 
+            self.info_label.config(
+                text="Добавление проектов доступно только в Pro-версии.",
+                foreground="#e67e22"
+            )
+            return
+
+        # Запрашиваем папку у пользователя
         directory = filedialog.askdirectory(
             title="Выберите папку проекта (с .git)",
             initialdir=os.path.dirname(self.nga_root)
@@ -126,7 +141,7 @@ class ReposTab(ttk.Frame):
         try:
             P.save(self.nga_root, self.registry)
             self.refresh_list()
-            self.info_label.config(text=f"Добавлен: {os.path.basename(directory)}")
+            self.info_label.config(text=f"Добавлен: {os.path.basename(directory)}", foreground="gray")
         except Exception as e:
             messagebox.showerror("Ошибка", f"Не удалось сохранить: {e}")
 
@@ -156,7 +171,7 @@ class ReposTab(ttk.Frame):
         entry = P.trash_project(self.nga_root, self.registry, name)
         if entry is not None:
             self.refresh_list()
-            self.info_label.config(text=f"В корзине: {name}")
+            self.info_label.config(text=f"В корзине: {name}", foreground="gray")
         else:
             messagebox.showerror("Ошибка", "Не удалось убрать проект в корзину.")
 
@@ -201,7 +216,7 @@ class ReposTab(ttk.Frame):
             return
             
         removed = P.purge_missing_folders(self.nga_root)
-        self.info_label.config(text=f"Очищено записей: {removed}")
+        self.info_label.config(text=f"Очищено записей: {removed}", foreground="gray")
         messagebox.showinfo("Корзина", f"Удалено {removed} записей без папок.")
 
     def _trash_dialog(self, mode: str):
@@ -261,7 +276,7 @@ class ReposTab(ttk.Frame):
             ok_flag, msg = P.restore_project(self.nga_root, self.registry, entry.project.name)
             if ok_flag:
                 self.refresh_list()
-                self.info_label.config(text=f"Восстановлен: {entry.project.name}")
+                self.info_label.config(text=f"Восстановлен: {entry.project.name}", foreground="gray")
                 messagebox.showinfo("Корзина", msg)
             else:
                 messagebox.showwarning("Корзина", msg)
@@ -273,7 +288,7 @@ class ReposTab(ttk.Frame):
             ):
                 return
             if P.purge_trashed(self.nga_root, entry.project.name):
-                self.info_label.config(text=f"Удалено из корзины: {entry.project.name}")
+                self.info_label.config(text=f"Удалено из корзины: {entry.project.name}", foreground="gray")
                 messagebox.showinfo("Корзина",
                                     f"Запись «{entry.project.name}» удалена из корзины.")
             else:
