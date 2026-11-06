@@ -85,7 +85,11 @@ def _check_license_file(lic_path: Path) -> bool:
 
         expires_str = data.get('expires')
         if expires_str:
-            expires = datetime.strptime(expires_str, '%Y-%m-%d')
+            # Лицензия действует до конца дня expires (23:59:59),
+            # иначе она «сгорает» в 00:00:01 последнего дня.
+            expires = datetime.strptime(expires_str, '%Y-%m-%d').replace(
+                hour=23, minute=59, second=59, microsecond=999999
+            )
             if datetime.now() > expires:
                 return False
 
