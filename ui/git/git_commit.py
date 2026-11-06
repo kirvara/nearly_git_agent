@@ -364,10 +364,7 @@ def continue_commit(gui, cc_message):
             gui.git_generate_btn.config(state=tk.NORMAL, text='✨ Сгенерировать')
             return
 
-    # 3) Барьер синтаксиса … (без изменений)
-    ...
-
-
+   
     # Барьер синтаксиса: проверяем файлы, которые войдут в коммит.
     from core.files import get_changed_files
     from core.syntax.barrier import check_changed_files

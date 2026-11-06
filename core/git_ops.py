@@ -261,7 +261,7 @@ def git_commit(subject, body='', files=None, cwd=None):
                 'stderr': 'Список файлов пуст — нечего коммитить',
                 'returncode': -1,
             }
-        add_result = _git(['add'] + list(files), cwd=cwd)
+        add_result = _git(['add', '--'] + list(files), cwd=cwd)
         add_err = 'git add не удался: '
 
     if not add_result['success']:
