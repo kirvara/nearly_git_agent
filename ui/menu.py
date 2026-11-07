@@ -21,16 +21,25 @@ def create_menu(gui):
     )
     file_menu.add_separator()
     
-    # Экспорт в Word — Pro-функция
+    # Экспорт — Pro-функция
     if gui.is_pro:
         file_menu.add_command(
             label='Экспорт в Word (.docx)',
             command=lambda: _call_editor(gui, 'export_to_word'),
             state=tk.DISABLED,
         )
+        file_menu.add_command(
+            label='Экспорт в PDF (.pdf)',
+            command=lambda: _call_editor(gui, 'export_to_pdf'),
+            state=tk.DISABLED,
+        )
     else:
         file_menu.add_command(
             label='Экспорт в Word (.docx) 🔒',
+            command=lambda: _show_pro_warning(gui),
+        )
+        file_menu.add_command(
+            label='Экспорт в PDF (.pdf) 🔒',
             command=lambda: _show_pro_warning(gui),
         )
 
@@ -169,8 +178,10 @@ def _update_edit_menu_state(gui, edit_menu):
             if gui.is_pro:
                 if is_editor and has_file:
                     file_menu.entryconfigure('Экспорт в Word (.docx)', state=tk.NORMAL)
+                    file_menu.entryconfigure('Экспорт в PDF (.pdf)', state=tk.NORMAL)
                 else:
                     file_menu.entryconfigure('Экспорт в Word (.docx)', state=tk.DISABLED)
+                    file_menu.entryconfigure('Экспорт в PDF (.pdf)', state=tk.DISABLED)
     except Exception:
         pass
 

@@ -622,6 +622,76 @@ class EditableController:
             self._status.show_error('Ошибка экспорта')
             messagebox.showerror('Ошибка', 'Не удалось создать документ Word.', parent=self._gui.root)
 
+    def export_to_pdf(self):
+        """Экспортировать текущий открытый файл в PDF (.pdf)."""
+        from tkinter import filedialog, messagebox
+        from core.word_exporter import export_to_docx
+        from core.pdf_exporter import export_docx_to_pdf
+        import os
+        import tempfile
+
+        full_path = self._panel.get_full_path()
+        if not full_path:
+            self._status.show_text('Нет открытого файла для экспорта')
+            return
+
+        text = self._panel._extract_body()
+        if not text.strip():
+            messagebox.showwarning('Экспорт', 'Файл пуст', parent=self._gui.root)
+            return
+
+        # Предлагаем имя файла по умолчанию
+        base_name = os.path.splitext(os.path.basename(full_path))[0] + '.pdf'
+        initial_dir = os.path.dirname(full_path)
+
+        save_path = filedialog.asksaveasfilename(
+            parent=self._gui.root,
+            title='Экспорт в PDF',
+            initialdir=initial_dir,
+            initialfile=base_name,
+            defaultextension='.pdf',
+            filetypes=[('PDF документ', '*.pdf'), ('Все файлы', '*.*')]
+        )
+
+        if not save_path:
+            return  # Отмена
+
+        self._status.show_text('Генерация PDF...')
+        self._gui.root.update_idletasks()
+
+        # 1. Создаем временный DOCX
+        fd, tmp_docx = tempfile.mkstemp(suffix=".docx")
+        os.close(fd)
+
+        try:
+            title = os.path.basename(full_path)
+            # 2. Сохраняем текст во временный DOCX
+            success = export_to_docx(text, tmp_docx, title=title)
+            if not success:
+                raise Exception("Не удалось создать временный Word-файл.")
+
+            # 3. Конвертируем DOCX в PDF
+            ok, msg = export_docx_to_pdf(tmp_docx, save_path)
+
+            if ok:
+                self._status.show_text('Экспорт в PDF завершен')
+                messagebox.showinfo('Готово', f'Файл успешно сохранён:\n{save_path}', parent=self._gui.root)
+            else:
+                self._status.show_error('Ошибка экспорта')
+                messagebox.showerror('Ошибка PDF', msg, parent=self._gui.root)
+
+        except Exception as e:
+            self._status.show_error('Ошибка экспорта')
+            messagebox.showerror('Ошибка', f'Не удалось создать PDF:\n{e}', parent=self._gui.root)
+            
+        finally:
+            # 4. Удаляем временный файл в любом случае
+            if os.path.exists(tmp_docx):
+                try:
+                    os.remove(tmp_docx)
+                except Exception:
+                    pass
+
     def format_80_chars(self):
         """Разбить выделенные строки по 80 символов (по ближайшему пробелу)."""
         text_widget = self._panel.text
