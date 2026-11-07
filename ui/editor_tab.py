@@ -31,6 +31,8 @@ def build_editor_tab(gui):
         on_search_prev=None,
         on_go_to_line=None,
         on_format=None,
+        on_size=None,
+        on_code=None,
     )
     toolbar.frame.pack(fill=tk.X)
 
@@ -129,6 +131,7 @@ def build_editor_tab(gui):
     # === ПРИВЯЗКА ФОРМАТИРОВАНИЯ ===
     toolbar._on_format = controller.apply_format
     toolbar._on_size = controller.apply_size
+    toolbar._on_code = controller.apply_code_block
 
     # Восстанавливаем привязку кнопки Сохранить к нашему перехватчику (а не к оригинальному save)
     toolbar.btn_save.config(command=controller.save)

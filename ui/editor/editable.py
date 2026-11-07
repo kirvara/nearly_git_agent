@@ -136,10 +136,42 @@ class EditableController:
             text_widget.delete(sel_start, sel_end)
             text_widget.insert(sel_start, new_text)
             text_widget.focus_set()
-            text_widget.mark_set(tk.INSERT, f'{sel_start}+{len(new_text)}c')
+            
+            # Получаем позиции для нового форматирования
+            end_idx = f'{sel_start}+{len(new_text)}c'
+            text_widget.mark_set(tk.INSERT, end_idx)
             
             self._panel._notify_modified()
             self._status.show_text('Форматирование применено')
+            
+            # --- ФИКС: Перерисовка Markdown-тегов вручную ---
+            try:
+                from ui.editor.markdown_parser import TAG_H1, TAG_H2, TAG_H3, TAG_BOLD, TAG_ITALIC
+            except ImportError:
+                return # Если парсер не найден, выходим (теги останутся как есть)
+
+            # 1. Удаляем старые теги форматирования со всего текста
+            text_widget.tag_remove(TAG_H1, '1.0', tk.END)
+            text_widget.tag_remove(TAG_H2, '1.0', tk.END)
+            text_widget.tag_remove(TAG_H3, '1.0', tk.END)
+            text_widget.tag_remove(TAG_BOLD, '1.0', tk.END)
+            text_widget.tag_remove(TAG_ITALIC, '1.0', tk.END)
+            
+            # 2. Накладываем нужный тег ровно на измененный кусок
+            if fmt_type == 'bold':
+                text_widget.tag_add(TAG_BOLD, sel_start, end_idx)
+            elif fmt_type == 'italic':
+                text_widget.tag_add(TAG_ITALIC, sel_start, end_idx)
+            elif fmt_type == 'bold_italic':
+                text_widget.tag_add(TAG_BOLD, sel_start, end_idx)
+                text_widget.tag_add(TAG_ITALIC, sel_start, end_idx)
+            elif fmt_type.startswith('H'):
+                level = fmt_type[1]
+                if level == '1': text_widget.tag_add(TAG_H1, sel_start, end_idx)
+                elif level == '2': text_widget.tag_add(TAG_H2, sel_start, end_idx)
+                elif level == '3': text_widget.tag_add(TAG_H3, sel_start, end_idx)
+                # H4 можно добавить по аналогии, если он есть в markdown_parser.py
+
         except tk.TclError:
             self._status.show_text('Редактор в режиме "Только чтение"')
 
@@ -692,6 +724,55 @@ class EditableController:
                 except Exception:
                     pass
 
+    def apply_code_block(self):
+        """Обернуть выделенный текст в блок кода (```) или вставить пустой."""
+        text_widget = self._panel.text
+        full_path = self._panel.get_full_path() or ''
+        is_markdown = full_path.lower().endswith('.md')
+
+        if not is_markdown:
+            self._status.show_text('Вставка кода доступна только в .md файлах')
+            return
+
+        try:
+            sel_start = text_widget.index(tk.SEL_FIRST)
+            sel_end = text_widget.index(tk.SEL_LAST)
+            selected_text = text_widget.get(sel_start, sel_end)
+        except tk.TclError:
+            # Нет выделения — вставляем пустой блок
+            text_widget.insert(tk.INSERT, "```\n\n```\n")
+            text_widget.mark_set(tk.INSERT, "insert-5c") 
+            text_widget.focus_set()
+            self._panel._notify_modified()
+            self._status.show_text('Вставлен блок кода')
+            return
+
+        if not selected_text.strip():
+            self._status.show_text('Выделите текст для оборачивания в код')
+            return
+
+        # Если текст выделен — оборачиваем
+        new_text = f"```\n{selected_text}\n```"
+        try:
+            text_widget.delete(sel_start, sel_end)
+            text_widget.insert(sel_start, new_text)
+            text_widget.focus_set()
+            
+            # Принудительно удаляем теги кода со всего текста, 
+            # чтобы парсер не красил лишнее
+            from ui.editor.markdown_parser import TAG_CODE
+            text_widget.tag_remove(TAG_CODE, '1.0', tk.END)
+            
+            # Теперь накладываем тег кода ровно на наш блок
+            text_widget.tag_add(TAG_CODE, sel_start, f'{sel_start}+{len(new_text)}c')
+            
+            text_widget.mark_set(tk.INSERT, f'{sel_start}+{len(new_text)}c')
+            self._panel._notify_modified()
+            self._status.show_text('Текст обёрнут в блок кода')
+                
+        except tk.TclError:
+            self._status.show_text('Редактор в режиме "Только чтение"')
+
     def format_80_chars(self):
         """Разбить выделенные строки по 80 символов (по ближайшему пробелу)."""
         text_widget = self._panel.text
@@ -721,8 +802,14 @@ class EditableController:
 
         text_widget.delete(sel_start, sel_end)
         text_widget.insert(sel_start, new_text)
-        text_widget.tag_add(tk.SEL, sel_start, f"{sel_start}+{len(new_text)}c")
+        
+        # ВАЖНО: НЕ оставляем выделение после форматирования, чтобы не ломать клики
+        # text_widget.tag_add(tk.SEL, sel_start, f"{sel_start}+{len(new_text)}c") 
         
         self._panel._notify_modified()
         self._status.show_text('Выделенный блок разбит по 80 символов')
+        
+        # Возвращаем фокус на текстовое поле, чтобы мышь снова работала
+        text_widget.focus_set()
+        
         self._on_selection_changed()

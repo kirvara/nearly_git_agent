@@ -5,7 +5,7 @@
 Класс EditorToolbar: кнопки редактирования + индикатор раскладки + поиск + позиция курсора.
 
 Компоновка:
-    ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть]  [Стиль ▾] [Размер ▾] [Ж] [К] [ЖК]  (распорка)  Стр. N стлб. M  [⚙ Проверить синтаксис] [🔍 Поиск]
+    ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть]  [Стиль ▾] [Размер ▾] [Ж] [К] [ЖК] [Код]  (распорка)  Стр. N стлб. M  [⚙ Проверить синтаксис] [🔍 Поиск]
 
 Тулбар — только каркас: кнопки вызывают колбэки, логика
 живет в EditableController (ui/editor/editable.py).
@@ -34,7 +34,8 @@ class EditorToolbar:
                  on_search_prev=None,
                  on_go_to_line=None,
                  on_format=None,
-                 on_size=None):
+                 on_size=None,
+                 on_code=None):
         self._gui = gui
         self._on_save = on_save
         self._on_undo = on_undo
@@ -47,6 +48,7 @@ class EditorToolbar:
         self._on_go_to_line = on_go_to_line
         self._on_format = on_format
         self._on_size = on_size
+        self._on_code = on_code
 
         # Список для хранения кнопок форматирования (для массового отключения)
         self._format_buttons = []
@@ -185,6 +187,15 @@ class EditorToolbar:
         btn_bi.pack(side=tk.LEFT, padx=1, pady=8)
         self._format_buttons.append(btn_bi)
 
+        # Кнопка "Код"
+        btn_code = self._make_btn(
+            self.row, 'Код',
+            lambda: self._on_code() if self._on_code else None,
+            padx=8
+        )
+        btn_code.pack(side=tk.LEFT, padx=(8, 1), pady=8)
+        self._format_buttons.append(btn_code)
+
         # --- Распорка ---
         spacer = tk.Frame(self.row, bg='#34495e')
         spacer.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -255,7 +266,7 @@ class EditorToolbar:
             self._set_btn_disabled(self.btn_check_syntax)
 
     def set_format_enabled(self, enabled):
-        """Включить/выключить все элементы форматирования (комбобоксы, Ж, К, ЖК)."""
+        """Включить/выключить все элементы форматирования (комбобоксы, Ж, К, ЖК, Код)."""
         state = tk.NORMAL if enabled else tk.DISABLED
         self.style_combo.config(state='readonly' if enabled else tk.DISABLED)
         self.size_combo.config(state='readonly' if enabled else tk.DISABLED)
