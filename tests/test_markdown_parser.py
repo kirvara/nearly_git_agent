@@ -52,6 +52,16 @@ class TestMarkdownParser(unittest.TestCase):
         # Если пересекаются, в _add сработает отсечка, и будет только один тег
         self.assertTrue(len(spans) > 0)
 
+    def test_code_block(self):
+        """Тройные бэктики не должны ломать парсер (баг с захватом текста)."""
+        text = "```python\nprint('hello')\n```\n# Заголовок"
+        spans = parse_markdown(text)
+        # Блок кода должен быть одним тегом TAG_CODE
+        code_spans = [s for s in spans if s[2] == TAG_CODE]
+        self.assertEqual(len(code_spans), 1)
+        # Заголовок должен распознаться отдельно
+        h1_spans = [s for s in spans if s[2] == TAG_H1]
+        self.assertEqual(len(h1_spans), 1)
 
 if __name__ == '__main__':
     unittest.main()

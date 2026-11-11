@@ -25,12 +25,13 @@ _RE_BOLD = re.compile(r'\*\*(.+?)\*\*|__(.+?)__')
 _RE_ITALIC = re.compile(r'(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)|(?<!_)_(?!_)(.+?)(?<!_)_(?!_)')
 _RE_CODE = re.compile(r'`([^`]+)`')
 _RE_LIST = re.compile(r'^(\s*[-*+]\s+.*|\s*\d+\.\s+.*)$', re.MULTILINE)
+_RE_CODE_BLOCK = re.compile(r'```.*?```', re.DOTALL)
 
 
 def parse_markdown(text: str) -> List[Tuple[int, int, str]]:
     """Вернуть список (start, end, tag) для подсветки Markdown.
     
-    Приоритет: заголовки > код > жирный > курсив > списки.
+    Приоритет: заголовки > блоки кода > инлайн-код > жирный > курсив > списки.
     """
     spans = []
     occupied = []
@@ -51,19 +52,24 @@ def parse_markdown(text: str) -> List[Tuple[int, int, str]]:
     for m in _RE_H3.finditer(text):
         _add(m.start(), m.end(), TAG_H3)
 
-    # 2. Код (бэктики)
+    # 2. Блоки кода (тройные бэктики) — обрабатываем ПЕРВЫМИ, 
+    # чтобы они забирали себе весь текст внутри, включая одиночные бэктики.
+    for m in _RE_CODE_BLOCK.finditer(text):
+        _add(m.start(), m.end(), TAG_CODE)
+
+    # 3. Инлайн-код (одиночные бэктики) — только вне блоков
     for m in _RE_CODE.finditer(text):
         _add(m.start(), m.end(), TAG_CODE)
 
-    # 3. Жирный
+    # 4. Жирный
     for m in _RE_BOLD.finditer(text):
         _add(m.start(), m.end(), TAG_BOLD)
 
-    # 4. Курсив
+    # 5. Курсив
     for m in _RE_ITALIC.finditer(text):
         _add(m.start(), m.end(), TAG_ITALIC)
 
-    # 5. Списки (только символы в начале строки, не весь текст)
+    # 6. Списки (только символы в начале строки, не весь текст)
     for m in _RE_LIST.finditer(text):
         # Выделяем только маркер (первые 2 символа для - * +, или номер до точки для 1.)
         stripped = m.group().lstrip()
