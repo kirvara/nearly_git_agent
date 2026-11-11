@@ -4,6 +4,7 @@
 import tkinter as tk
 from tkinter import messagebox
 
+import threading
 from ui.spinner import start_spinner, stop_spinner
 from ui.git.git_output import clear_git_output
 from ui.git.git_commit_dialog import ask_files_for_commit
