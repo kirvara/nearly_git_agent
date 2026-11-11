@@ -278,12 +278,8 @@ def check_git_state_before_commit(gui):
     - HEAD отсоединён → предупреждение, спросить «Продолжить?»;
     - нет изменений для коммита → блок («нечего коммитить»).
     """
-    from core.git_state import (
-        in_progress_operation,
-        conflicted_files,
-        is_detached_head,
-        has_changes,
-    )
+    from ui.git.commit.preconditions import check_git_state_before_commit
+    return check_git_state_before_commit(gui)
 
     cwd = gui.agent.cwd
 
