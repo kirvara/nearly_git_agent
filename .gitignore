@@ -54,3 +54,10 @@ license.json.bak
 htmlcov/
 .coverage
 *.pyc
+# IDE
+.spyproject/
+
+
+# IDE
+.spyproject/
+

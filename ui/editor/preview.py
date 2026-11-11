@@ -6,7 +6,6 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 from core.editor_io import write_text
-from core.rtf_saver import Span, Paragraph, save_rtf
 from ui.editor.coding import decode_bytes
 from ui.editor.highlight import highlight_python, COLORS
 from ui.editor.markdown_parser import (
