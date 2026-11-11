@@ -177,32 +177,8 @@ class EditableController:
 
     def apply_size(self, pt):
         """Применить размер шрифта к выделенному тексту (.txt/.im)."""
-        full_path = self._panel.get_full_path() or ''
-        is_markdown = full_path.lower().endswith('.md')
-
-        # Для .md размеры пока не поддерживаем — тихо игнорируем
-        if is_markdown:
-            self._status.show_text('Размер доступен только для .txt/.im')
-            return
-
-        text_widget = self._panel.text
-        try:
-            sel_start = text_widget.index(tk.SEL_FIRST)
-            sel_end = text_widget.index(tk.SEL_LAST)
-        except tk.TclError:
-            self._status.show_text('Выделите текст для изменения размера')
-            return
-
-        if not text_widget.get(sel_start, sel_end).strip():
-            self._status.show_text('Выделите текст для изменения размера')
-            return
-
-        try:
-            self._panel.apply_size(sel_start, sel_end, pt)
-            text_widget.focus_set()
-            self._status.show_text(f'Размер {pt} pt применён')
-        except tk.TclError:
-            self._status.show_text('Редактор в режиме "Только чтение"')
+        from ui.editor.formatting.helpers import apply_size
+        apply_size(self, pt)
 
     def save(self):
         """Сохранить текущее содержимое на диск."""
@@ -615,160 +591,15 @@ class EditableController:
 
     def export_to_pdf(self):
         """Экспортировать текущий открытый файл в PDF (.pdf)."""
-        from tkinter import filedialog, messagebox
-        from core.word_exporter import export_to_docx
-        from core.pdf_exporter import export_docx_to_pdf
-        import os
-        import tempfile
-
-        full_path = self._panel.get_full_path()
-        if not full_path:
-            self._status.show_text('Нет открытого файла для экспорта')
-            return
-
-        text = self._panel._extract_body()
-        if not text.strip():
-            messagebox.showwarning('Экспорт', 'Файл пуст', parent=self._gui.root)
-            return
-
-        # Предлагаем имя файла по умолчанию
-        base_name = os.path.splitext(os.path.basename(full_path))[0] + '.pdf'
-        initial_dir = os.path.dirname(full_path)
-
-        save_path = filedialog.asksaveasfilename(
-            parent=self._gui.root,
-            title='Экспорт в PDF',
-            initialdir=initial_dir,
-            initialfile=base_name,
-            defaultextension='.pdf',
-            filetypes=[('PDF документ', '*.pdf'), ('Все файлы', '*.*')]
-        )
-
-        if not save_path:
-            return  # Отмена
-
-        self._status.show_text('Генерация PDF...')
-        self._gui.root.update_idletasks()
-
-        # 1. Создаем временный DOCX
-        fd, tmp_docx = tempfile.mkstemp(suffix=".docx")
-        os.close(fd)
-
-        try:
-            title = os.path.basename(full_path)
-            # 2. Сохраняем текст во временный DOCX
-            success = export_to_docx(text, tmp_docx, title=title)
-            if not success:
-                raise Exception("Не удалось создать временный Word-файл.")
-
-            # 3. Конвертируем DOCX в PDF
-            ok, msg = export_docx_to_pdf(tmp_docx, save_path)
-
-            if ok:
-                self._status.show_text('Экспорт в PDF завершен')
-                messagebox.showinfo('Готово', f'Файл успешно сохранён:\n{save_path}', parent=self._gui.root)
-            else:
-                self._status.show_error('Ошибка экспорта')
-                messagebox.showerror('Ошибка PDF', msg, parent=self._gui.root)
-
-        except Exception as e:
-            self._status.show_error('Ошибка экспорта')
-            messagebox.showerror('Ошибка', f'Не удалось создать PDF:\n{e}', parent=self._gui.root)
-            
-        finally:
-            # 4. Удаляем временный файл в любом случае
-            if os.path.exists(tmp_docx):
-                try:
-                    os.remove(tmp_docx)
-                except Exception:
-                    pass
+        from ui.editor.export.pdf import run_export_to_pdf
+        run_export_to_pdf(self)
 
     def apply_code_block(self):
         """Обернуть выделенный текст в блок кода (```) или вставить пустой."""
-        text_widget = self._panel.text
-        full_path = self._panel.get_full_path() or ''
-        is_markdown = full_path.lower().endswith('.md')
-
-        if not is_markdown:
-            self._status.show_text('Вставка кода доступна только в .md файлах')
-            return
-
-        try:
-            sel_start = text_widget.index(tk.SEL_FIRST)
-            sel_end = text_widget.index(tk.SEL_LAST)
-            selected_text = text_widget.get(sel_start, sel_end)
-        except tk.TclError:
-            # Нет выделения — вставляем пустой блок
-            text_widget.insert(tk.INSERT, "```\n\n```\n")
-            text_widget.mark_set(tk.INSERT, "insert-5c") 
-            text_widget.focus_set()
-            self._panel._notify_modified()
-            self._status.show_text('Вставлен блок кода')
-            return
-
-        if not selected_text.strip():
-            self._status.show_text('Выделите текст для оборачивания в код')
-            return
-
-        # Если текст выделен — оборачиваем
-        new_text = f"```\n{selected_text}\n```"
-        try:
-            text_widget.delete(sel_start, sel_end)
-            text_widget.insert(sel_start, new_text)
-            text_widget.focus_set()
-            
-            # Принудительно удаляем теги кода со всего текста, 
-            # чтобы парсер не красил лишнее
-            from ui.editor.markdown_parser import TAG_CODE
-            text_widget.tag_remove(TAG_CODE, '1.0', tk.END)
-            
-            # Теперь накладываем тег кода ровно на наш блок
-            text_widget.tag_add(TAG_CODE, sel_start, f'{sel_start}+{len(new_text)}c')
-            
-            text_widget.mark_set(tk.INSERT, f'{sel_start}+{len(new_text)}c')
-            self._panel._notify_modified()
-            self._status.show_text('Текст обёрнут в блок кода')
-                
-        except tk.TclError:
-            self._status.show_text('Редактор в режиме "Только чтение"')
+        from ui.editor.formatting.helpers import apply_code_block
+        apply_code_block(self)
 
     def format_80_chars(self):
         """Разбить выделенные строки по 80 символов (по ближайшему пробелу)."""
-        text_widget = self._panel.text
-        try:
-            sel_start = text_widget.index(tk.SEL_FIRST)
-            sel_end = text_widget.index(tk.SEL_LAST)
-        except tk.TclError:
-            self._status.show_text('Выделите текст для форматирования')
-            return
-
-        selected_text = text_widget.get(sel_start, sel_end)
-        if not selected_text.strip():
-            self._status.show_text('Выделите текст для форматирования')
-            return
-
-        def wrap_line(line: str, limit: int = 80) -> str:
-            if len(line) <= limit:
-                return line
-            split_pos = line.rfind(' ', 0, limit + 1)
-            if split_pos == -1:
-                split_pos = limit
-            return line[:split_pos] + '\n' + wrap_line(line[split_pos+1:], limit)
-
-        lines = selected_text.split('\n')
-        new_lines = [wrap_line(l, 80) for l in lines]
-        new_text = '\n'.join(new_lines)
-
-        text_widget.delete(sel_start, sel_end)
-        text_widget.insert(sel_start, new_text)
-        
-        # ВАЖНО: НЕ оставляем выделение после форматирования, чтобы не ломать клики
-        # text_widget.tag_add(tk.SEL, sel_start, f"{sel_start}+{len(new_text)}c") 
-        
-        self._panel._notify_modified()
-        self._status.show_text('Выделенный блок разбит по 80 символов')
-        
-        # Возвращаем фокус на текстовое поле, чтобы мышь снова работала
-        text_widget.focus_set()
-        
-        self._on_selection_changed()
+        from ui.editor.formatting.helpers import format_80_chars
+        format_80_chars(self)
