@@ -31,17 +31,23 @@ def get_nga_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-def is_dev_mode() -> bool:
+def is_dev_mode(project_root: str | os.PathLike | None = None) -> bool:
     """Проверить, включён ли режим разработчика.
     
     Включается:
     - переменной окружения NGA_DEV=1
-    - файлом dev.mode в корне NGA
+    - файлом dev.mode в корне текущего проекта (если project_root передан)
+    - файлом dev.mode в корне NGA (если project_root не передан)
     """
     if os.environ.get("NGA_DEV") == "1":
         return True
     
-    dev_marker = get_nga_root() / "dev.mode"
+    # Ищем dev.mode в текущем проекте (если передан), иначе в корне NGA
+    if project_root:
+        dev_marker = Path(project_root) / "dev.mode"
+    else:
+        dev_marker = get_nga_root() / "dev.mode"
+        
     if dev_marker.exists():
         return True
         
@@ -54,8 +60,8 @@ def is_pro(project_root: str | os.PathLike) -> bool:
     В Dev-режиме всегда возвращает True.
     Иначе проверяет лицензию (проекта -> глобальную).
     """
-    # 1. Dev-режим — всегда Pro
-    if is_dev_mode():
+    # 1. Dev-режим — всегда Pro (ищем в текущем проекте)
+    if is_dev_mode(project_root):
         return True
 
     # 2. Проверка криптографии

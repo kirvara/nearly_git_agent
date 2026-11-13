@@ -207,14 +207,10 @@ class NearlyGitAgentGUI:
         self.tab_repos = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_repos, text='Проекты')
         from ui.repos_tab import ReposTab
-        self.repos_ui = ReposTab(self.tab_repos, self.agent)
+        # Передаем текущий статус лицензии в ReposTab
+        self.repos_ui = ReposTab(self.tab_repos, self.agent, is_pro_status=self.is_pro)
         self.repos_ui.pack(fill=tk.BOTH, expand=True)
 
-        # Вкладка «Настройки» удалена — теперь настройки в главном меню.
-
-        # При смене вкладки сбрасываем статус-бар в «Готов»,
-        # чтобы надпись редактора («Редактирование: …») не залипала
-        # на других вкладках.
         self.notebook.bind('<<NotebookTabChanged>>', self._on_tab_changed)
 
     def update_layout_indicator(self):

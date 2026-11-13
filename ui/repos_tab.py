@@ -11,10 +11,13 @@ from core import projects as P
 
 
 class ReposTab(ttk.Frame):
-    def __init__(self, parent, agent):
+    def __init__(self, parent, agent, is_pro_status=False):
         super().__init__(parent, padding=5)
         self.agent = agent
-        self.current_cwd = os.path.abspath(agent.cwd)  # Где мы РАБОТАЕМ сейчас
+        self.is_pro_status = is_pro_status
+        
+        # Где мы РАБОТАЕМ сейчас
+        self.current_cwd = os.path.abspath(agent.cwd)
         
         # Где лежит КОД NGA (всегда папка nearly_git_agent)
         self.nga_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -92,14 +95,8 @@ class ReposTab(ttk.Frame):
 
     def add_project(self):
         """Ручное добавление проекта по кнопке."""
-        # Проверка на Pro-версию (получаем статус из главного окна)
-        try:
-            root = self.winfo_toplevel()
-            is_pro_status = getattr(root, 'is_pro', False)
-        except Exception:
-            is_pro_status = False
-
-        if not is_pro_status: 
+        # Проверка на Pro-версию (используем переданный статус)
+        if not self.is_pro_status: 
             self.info_label.config(
                 text="Добавление проектов доступно только в Pro-версии.",
                 foreground="#e67e22"
