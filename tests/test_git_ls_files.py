@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """Тесты core.git_ops.git_ls_files.
 
 Мок run_command, без реального репозитория.
@@ -22,7 +22,7 @@ class TestGitLsFiles(unittest.TestCase):
 
     def test_success_returns_files(self):
         out = 'core/versioning.py\ntests/test_versioning.py\nui/gui.py\n'
-        with patch('core.git_ops.run_command', return_value=_ok(out)) as m:
+        with patch('core.git_ops._base.run_command', return_value=_ok(out)) as m:
             files = git_ls_files(cwd='/repo')
 
         self.assertEqual(files, [
@@ -33,27 +33,27 @@ class TestGitLsFiles(unittest.TestCase):
         m.assert_called_once_with(GIT_PREFIX + ['ls-files'], cwd='/repo')
 
     def test_empty_output_returns_empty_list(self):
-        with patch('core.git_ops.run_command', return_value=_ok('')):
+        with patch('core.git_ops._base.run_command', return_value=_ok('')):
             self.assertEqual(git_ls_files(), [])
 
     def test_failure_returns_empty_list(self):
-        with patch('core.git_ops.run_command', return_value=_fail('fatal')):
+        with patch('core.git_ops._base.run_command', return_value=_fail('fatal')):
             self.assertEqual(git_ls_files(), [])
 
     def test_skips_blank_lines(self):
         out = '\ncore/a.py\n\n\nui/b.py\n\n'
-        with patch('core.git_ops.run_command', return_value=_ok(out)):
+        with patch('core.git_ops._base.run_command', return_value=_ok(out)):
             files = git_ls_files()
         self.assertEqual(files, ['core/a.py', 'ui/b.py'])
 
     def test_strips_quotes_and_normalizes_backslashes(self):
         out = '"core\\a.py"\n'
-        with patch('core.git_ops.run_command', return_value=_ok(out)):
+        with patch('core.git_ops._base.run_command', return_value=_ok(out)):
             files = git_ls_files()
         self.assertEqual(files, ['core/a.py'])
 
     def test_cwd_defaults_to_none(self):
-        with patch('core.git_ops.run_command', return_value=_ok('a.py\n')) as m:
+        with patch('core.git_ops._base.run_command', return_value=_ok('a.py\n')) as m:
             git_ls_files()
         m.assert_called_once_with(GIT_PREFIX + ['ls-files'], cwd=None)
 
