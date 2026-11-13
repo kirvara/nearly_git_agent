@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
-"""Превью файла (только чтение + редактирование) для встроенного редактора."""
+﻿# -*- coding: utf-8 -*-
+"""РџСЂРµРІСЊСЋ С„Р°Р№Р»Р° (С‚РѕР»СЊРєРѕ С‡С‚РµРЅРёРµ + СЂРµРґР°РєС‚РёСЂРѕРІР°РЅРёРµ) РґР»СЏ РІСЃС‚СЂРѕРµРЅРЅРѕРіРѕ СЂРµРґР°РєС‚РѕСЂР°."""
 
 import os
 import tkinter as tk
@@ -16,27 +16,27 @@ from core.vault import split_front_matter, merge_front_matter
 
 
 # ---------------------------------------------------------------------------
-# Константы
+# РљРѕРЅСЃС‚Р°РЅС‚С‹
 # ---------------------------------------------------------------------------
 
-PREVIEW_MAX_BYTES = 1024 * 1024      # 1 МБ
+PREVIEW_MAX_BYTES = 1024 * 1024      # 1 РњР‘
 PREVIEW_MAX_LINES = 10_000
-HIGHLIGHT_MAX_CHARS = 100_000        # Не подсвечивать слишком большие файлы
+HIGHLIGHT_MAX_CHARS = 100_000        # РќРµ РїРѕРґСЃРІРµС‡РёРІР°С‚СЊ СЃР»РёС€РєРѕРј Р±РѕР»СЊС€РёРµ С„Р°Р№Р»С‹
 
-# --- Наши визуальные теги ---
+# --- РќР°С€Рё РІРёР·СѓР°Р»СЊРЅС‹Рµ С‚РµРіРё ---
 VISUAL_TAGS = ('fmt_bold', 'fmt_italic', 'fmt_h1', 'fmt_h2', 'fmt_h3', 'fmt_h4')
 
-# --- Допустимые размеры (pt) ---
+# --- Р”РѕРїСѓСЃС‚РёРјС‹Рµ СЂР°Р·РјРµСЂС‹ (pt) ---
 SIZE_PTS = tuple(range(10, 19))
 VISUAL_SIZE_TAGS = tuple(f'fmt_size_{s}' for s in SIZE_PTS)
 
 
 # ---------------------------------------------------------------------------
-# Класс
+# РљР»Р°СЃСЃ
 # ---------------------------------------------------------------------------
 
 class PreviewPanel:
-    """Панель превью: показывает содержимое файла или текст-подсказку."""
+    """РџР°РЅРµР»СЊ РїСЂРµРІСЊСЋ: РїРѕРєР°Р·С‹РІР°РµС‚ СЃРѕРґРµСЂР¶РёРјРѕРµ С„Р°Р№Р»Р° РёР»Рё С‚РµРєСЃС‚-РїРѕРґСЃРєР°Р·РєСѓ."""
 
     def __init__(self, parent, root, on_modified_change=None):
         self._root = root
@@ -44,30 +44,30 @@ class PreviewPanel:
         self._original_text = ''
         self._editable = False
 
-        # Метаданные открытого файла (для сохранения).
+        # РњРµС‚Р°РґР°РЅРЅС‹Рµ РѕС‚РєСЂС‹С‚РѕРіРѕ С„Р°Р№Р»Р° (РґР»СЏ СЃРѕС…СЂР°РЅРµРЅРёСЏ).
         self._full_path = None
         self._rel_path = ''
         self._encoding = 'utf-8'
         
-        # Кэш YAML front-matter (если файл из Vault)
+        # РљСЌС€ YAML front-matter (РµСЃР»Рё С„Р°Р№Р» РёР· Vault)
         self._yaml_meta = {}
         
-        # Флаг изменений в YAML (выставляется формой)
+        # Р¤Р»Р°Рі РёР·РјРµРЅРµРЅРёР№ РІ YAML (РІС‹СЃС‚Р°РІР»СЏРµС‚СЃСЏ С„РѕСЂРјРѕР№)
         self._form_dirty = False
 
-        # Флаг визуальных изменений
+        # Р¤Р»Р°Рі РІРёР·СѓР°Р»СЊРЅС‹С… РёР·РјРµРЅРµРЅРёР№
         self._visual_dirty = False
 
-        # --- Внешний Frame ---
-        self.frame = tk.Frame(parent, bg='#2c3e50')
+        # --- Р’РЅРµС€РЅРёР№ Frame ---
+        self.frame = tk.Frame(parent, bg='#19232d')
 
         # --- Text ---
         self.text = tk.Text(
             self.frame,
             font=('Consolas', 10),
             wrap=tk.NONE,
-            bg='#2c3e50',
-            fg='#ecf0f1',
+            bg='#19232d',
+            fg='#dfe1e2',
             insertbackground='white',
             padx=8, pady=8, bd=0,
             highlightthickness=0,
@@ -78,47 +78,47 @@ class PreviewPanel:
         )
         self.text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # --- Скролл ---
+        # --- РЎРєСЂРѕР»Р» ---
         self.scroll_y = ttk.Scrollbar(self.frame, orient=tk.VERTICAL,
                                       command=self.text.yview)
         self.scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
         self.text.config(yscrollcommand=self.scroll_y.set)
 
-        # --- Настройка тегов (вынесена в отдельный модуль) ---
+        # --- РќР°СЃС‚СЂРѕР№РєР° С‚РµРіРѕРІ (РІС‹РЅРµСЃРµРЅР° РІ РѕС‚РґРµР»СЊРЅС‹Р№ РјРѕРґСѓР»СЊ) ---
         from ui.editor.preview_tags import setup_tags
         setup_tags(self.text, SIZE_PTS)
 
-        # --- Отслеживание изменений тегов ---
+        # --- РћС‚СЃР»РµР¶РёРІР°РЅРёРµ РёР·РјРµРЅРµРЅРёР№ С‚РµРіРѕРІ ---
         self.text.bind('<<Modified>>', self._on_text_modified)
 
-        # --- Копирование/выделение (Ctrl+C, Ctrl+V, Ctrl+A) ---
+        # --- РљРѕРїРёСЂРѕРІР°РЅРёРµ/РІС‹РґРµР»РµРЅРёРµ (Ctrl+C, Ctrl+V, Ctrl+A) ---
         attach_copy_select_bindings(self.text, root)
 
-        # --- Контекстное меню (правый клик) ---
+        # --- РљРѕРЅС‚РµРєСЃС‚РЅРѕРµ РјРµРЅСЋ (РїСЂР°РІС‹Р№ РєР»РёРє) ---
         attach_context_menu(
             self.text,
             root,
             readonly_check=lambda: not self._editable,
         )
 
-        # --- Отслеживание изменений (для editable) ---
+        # --- РћС‚СЃР»РµР¶РёРІР°РЅРёРµ РёР·РјРµРЅРµРЅРёР№ (РґР»СЏ editable) ---
         self.text.bind('<KeyRelease>', self._on_text_changed)
         self.text.bind('<ButtonRelease-1>', self._on_text_changed)
 
-        # Стартовое состояние — read-only.
+        # РЎС‚Р°СЂС‚РѕРІРѕРµ СЃРѕСЃС‚РѕСЏРЅРёРµ вЂ” read-only.
         self._apply_readonly()
 
     # ------------------------------------------------------------------
-    # Публичный интерфейс: виджет
+    # РџСѓР±Р»РёС‡РЅС‹Р№ РёРЅС‚РµСЂС„РµР№СЃ: РІРёРґР¶РµС‚
     # ------------------------------------------------------------------
 
     @property
     def widget(self):
-        """Frame для упаковки в paned."""
+        """Frame РґР»СЏ СѓРїР°РєРѕРІРєРё РІ paned."""
         return self.frame
 
     # ------------------------------------------------------------------
-    # Публичный интерфейс: метаданные файла
+    # РџСѓР±Р»РёС‡РЅС‹Р№ РёРЅС‚РµСЂС„РµР№СЃ: РјРµС‚Р°РґР°РЅРЅС‹Рµ С„Р°Р№Р»Р°
     # ------------------------------------------------------------------
 
     def get_full_path(self):
@@ -131,22 +131,22 @@ class PreviewPanel:
         return self._encoding
         
     def get_yaml_meta(self):
-        """Получить текущий YAML front-matter (если есть)."""
+        """РџРѕР»СѓС‡РёС‚СЊ С‚РµРєСѓС‰РёР№ YAML front-matter (РµСЃР»Рё РµСЃС‚СЊ)."""
         return self._yaml_meta
 
     def mark_yaml_changed(self):
-        """Вызывается из формы при изменении полей."""
+        """Р’С‹Р·С‹РІР°РµС‚СЃСЏ РёР· С„РѕСЂРјС‹ РїСЂРё РёР·РјРµРЅРµРЅРёРё РїРѕР»РµР№."""
         if self.get_full_path():
             self._form_dirty = True
             self._notify_modified()
 
     def mark_visual_changed(self):
-        """Вызывается из editable.py после наложения тегов."""
+        """Р’С‹Р·С‹РІР°РµС‚СЃСЏ РёР· editable.py РїРѕСЃР»Рµ РЅР°Р»РѕР¶РµРЅРёСЏ С‚РµРіРѕРІ."""
         self._visual_dirty = True
         self._notify_modified()
 
     # ------------------------------------------------------------------
-    # Публичный интерфейс: содержимое
+    # РџСѓР±Р»РёС‡РЅС‹Р№ РёРЅС‚РµСЂС„РµР№СЃ: СЃРѕРґРµСЂР¶РёРјРѕРµ
     # ------------------------------------------------------------------
 
     def clear(self):
@@ -181,13 +181,13 @@ class PreviewPanel:
         try:
             size = os.path.getsize(full_path)
         except OSError as e:
-            self.set_text(f'Не удалось получить размер файла:\n{e}\n', tag='warn')
+            self.set_text(f'РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ СЂР°Р·РјРµСЂ С„Р°Р№Р»Р°:\n{e}\n', tag='warn')
             return
 
         if size > PREVIEW_MAX_BYTES:
             self.set_text(
-                f'Файл слишком большой для просмотра: {size / 1024 / 1024:.1f} МБ\n'
-                f'Лимит: {PREVIEW_MAX_BYTES // 1024 // 1024} МБ.\n',
+                f'Р¤Р°Р№Р» СЃР»РёС€РєРѕРј Р±РѕР»СЊС€РѕР№ РґР»СЏ РїСЂРѕСЃРјРѕС‚СЂР°: {size / 1024 / 1024:.1f} РњР‘\n'
+                f'Р›РёРјРёС‚: {PREVIEW_MAX_BYTES // 1024 // 1024} РњР‘.\n',
                 tag='warn',
             )
             return
@@ -196,12 +196,12 @@ class PreviewPanel:
             with open(full_path, 'rb') as f:
                 raw = f.read(PREVIEW_MAX_BYTES)
         except OSError as e:
-            self.set_text(f'Не удалось прочитать файл:\n{e}\n', tag='warn')
+            self.set_text(f'РќРµ СѓРґР°Р»РѕСЃСЊ РїСЂРѕС‡РёС‚Р°С‚СЊ С„Р°Р№Р»:\n{e}\n', tag='warn')
             return
 
         text, encoding = decode_bytes(raw)
         if text is None:
-            self.set_text('Не удалось определить кодировку файла.\n', tag='warn')
+            self.set_text('РќРµ СѓРґР°Р»РѕСЃСЊ РѕРїСЂРµРґРµР»РёС‚СЊ РєРѕРґРёСЂРѕРІРєСѓ С„Р°Р№Р»Р°.\n', tag='warn')
             return
 
         self._yaml_meta = {}
@@ -219,15 +219,15 @@ class PreviewPanel:
 
         body = '\n'.join(lines)
 
-        header = f'{rel_path}  [{encoding}, {size} байт]'
+        header = f'{rel_path}  [{encoding}, {size} Р±Р°Р№С‚]'
         if encoding == 'cp1251':
-            header += '  (может быть неверно)'
+            header += '  (РјРѕР¶РµС‚ Р±С‹С‚СЊ РЅРµРІРµСЂРЅРѕ)'
         if truncated:
-            header += f'  (показаны первые {PREVIEW_MAX_LINES} строк)'
+            header += f'  (РїРѕРєР°Р·Р°РЅС‹ РїРµСЂРІС‹Рµ {PREVIEW_MAX_LINES} СЃС‚СЂРѕРє)'
 
         self.text.delete('1.0', tk.END)
         self.text.insert(tk.END, header + '\n', 'path')
-        self.text.insert(tk.END, '─' * 60 + '\n', 'dim')
+        self.text.insert(tk.END, 'в”Ђ' * 60 + '\n', 'dim')
         self.text.insert(tk.END, body)
         self.text.see('1.0')
 
@@ -241,11 +241,11 @@ class PreviewPanel:
         self._form_dirty = False
         self._visual_dirty = False
 
-        # Подсветка синтаксиса / Markdown
+        # РџРѕРґСЃРІРµС‚РєР° СЃРёРЅС‚Р°РєСЃРёСЃР° / Markdown
         self._apply_syntax_highlight()
 
     # ------------------------------------------------------------------
-    # Публичный интерфейс: редактирование
+    # РџСѓР±Р»РёС‡РЅС‹Р№ РёРЅС‚РµСЂС„РµР№СЃ: СЂРµРґР°РєС‚РёСЂРѕРІР°РЅРёРµ
     # ------------------------------------------------------------------
 
     def set_editable(self, editable):
@@ -291,23 +291,23 @@ class PreviewPanel:
         self._notify_modified()
 
     # ------------------------------------------------------------------
-    # Публичный интерфейс: сохранение
+    # РџСѓР±Р»РёС‡РЅС‹Р№ РёРЅС‚РµСЂС„РµР№СЃ: СЃРѕС…СЂР°РЅРµРЅРёРµ
     # ------------------------------------------------------------------
 
     def save_to_disk(self):
         if not self._full_path:
-            return False, 'Файл не открыт'
+            return False, 'Р¤Р°Р№Р» РЅРµ РѕС‚РєСЂС‹С‚'
 
         if self.has_visual_formatting():
             ans = messagebox.askyesno(
-                'Обнаружено форматирование',
-                'В тексте есть форматирование (жирный, заголовки).\n\n'
-                'Сохранить его в формате RTF?',
+                'РћР±РЅР°СЂСѓР¶РµРЅРѕ С„РѕСЂРјР°С‚РёСЂРѕРІР°РЅРёРµ',
+                'Р’ С‚РµРєСЃС‚Рµ РµСЃС‚СЊ С„РѕСЂРјР°С‚РёСЂРѕРІР°РЅРёРµ (Р¶РёСЂРЅС‹Р№, Р·Р°РіРѕР»РѕРІРєРё).\n\n'
+                'РЎРѕС…СЂР°РЅРёС‚СЊ РµРіРѕ РІ С„РѕСЂРјР°С‚Рµ RTF?',
                 parent=self._root
             )
             if ans:
                 ok, err = self._save_as_rtf()
-                if not ok and err != 'Сохранение отменено':
+                if not ok and err != 'РЎРѕС…СЂР°РЅРµРЅРёРµ РѕС‚РјРµРЅРµРЅРѕ':
                     return False, err
                 if ok:
                     self._visual_dirty = False 
@@ -352,7 +352,7 @@ class PreviewPanel:
         self._on_modified_change = callback
 
     # ------------------------------------------------------------------
-    # Внутреннее: режимы
+    # Р’РЅСѓС‚СЂРµРЅРЅРµРµ: СЂРµР¶РёРјС‹
     # ------------------------------------------------------------------
 
     def _apply_readonly(self):
@@ -364,7 +364,7 @@ class PreviewPanel:
         self.text.unbind('<Key>')
 
     # ------------------------------------------------------------------
-    # Внутреннее: изменения
+    # Р’РЅСѓС‚СЂРµРЅРЅРµРµ: РёР·РјРµРЅРµРЅРёСЏ
     # ------------------------------------------------------------------
 
     def _extract_body(self):
@@ -400,15 +400,15 @@ class PreviewPanel:
                 pass
 
     # ------------------------------------------------------------------
-    # Внутреннее: подсветка
+    # Р’РЅСѓС‚СЂРµРЅРЅРµРµ: РїРѕРґСЃРІРµС‚РєР°
     # ------------------------------------------------------------------
 
     def _apply_syntax_highlight(self):
-        """Навесить теги синтаксиса (Python или Markdown) на текущий текст."""
+        """РќР°РІРµСЃРёС‚СЊ С‚РµРіРё СЃРёРЅС‚Р°РєСЃРёСЃР° (Python РёР»Рё Markdown) РЅР° С‚РµРєСѓС‰РёР№ С‚РµРєСЃС‚."""
         if not self._full_path:
             return
 
-        # Удалить старые теги
+        # РЈРґР°Р»РёС‚СЊ СЃС‚Р°СЂС‹Рµ С‚РµРіРё
         for tag in COLORS:
             self.text.tag_remove(f'syntax_{tag}', '1.0', tk.END)
         
@@ -435,16 +435,16 @@ class PreviewPanel:
                 end_idx = self.text.index(f'3.0+{end}c')
                 self.text.tag_add(tag, start_idx, end_idx)
 
-        # Поиск должен оставаться поверх
+        # РџРѕРёСЃРє РґРѕР»Р¶РµРЅ РѕСЃС‚Р°РІР°С‚СЊСЃСЏ РїРѕРІРµСЂС…
         self.text.tag_raise('find_current')
         self.text.tag_raise('find_all')
 
     # ------------------------------------------------------------------
-    # Внутреннее: RTF
+    # Р’РЅСѓС‚СЂРµРЅРЅРµРµ: RTF
     # ------------------------------------------------------------------
 
     def has_visual_formatting(self):
-        """Проверить, есть ли в тексте визуальные теги (включая размеры)."""
+        """РџСЂРѕРІРµСЂРёС‚СЊ, РµСЃС‚СЊ Р»Рё РІ С‚РµРєСЃС‚Рµ РІРёР·СѓР°Р»СЊРЅС‹Рµ С‚РµРіРё (РІРєР»СЋС‡Р°СЏ СЂР°Р·РјРµСЂС‹)."""
         for tag in VISUAL_TAGS + VISUAL_SIZE_TAGS:
             ranges = self.text.tag_ranges(tag)
             if ranges:
@@ -452,7 +452,7 @@ class PreviewPanel:
         return False
 
     def apply_size(self, start, end, pt):
-        """Применить размер pt к диапазону, сняв предыдущий размер."""
+        """РџСЂРёРјРµРЅРёС‚СЊ СЂР°Р·РјРµСЂ pt Рє РґРёР°РїР°Р·РѕРЅСѓ, СЃРЅСЏРІ РїСЂРµРґС‹РґСѓС‰РёР№ СЂР°Р·РјРµСЂ."""
         if pt not in SIZE_PTS:
             return
         for s in SIZE_PTS:
@@ -461,6 +461,6 @@ class PreviewPanel:
         self.mark_visual_changed()
 
     def _save_as_rtf(self):
-        """Собрать теги, запросить путь и сохранить в RTF."""
+        """РЎРѕР±СЂР°С‚СЊ С‚РµРіРё, Р·Р°РїСЂРѕСЃРёС‚СЊ РїСѓС‚СЊ Рё СЃРѕС…СЂР°РЅРёС‚СЊ РІ RTF."""
         from ui.editor.export.rtf import save_widget_as_rtf
         return save_widget_as_rtf(self)
