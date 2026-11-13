@@ -35,6 +35,14 @@ class EditableController:
         # Отслеживание позиции курсора (Стр. N стлб. M)
         self._panel.text.bind('<KeyRelease>', self._update_position)
         self._panel.text.bind('<ButtonRelease-1>', self._update_position)
+        # ЛКМ по тексту: снять подсветку поиска (поле «Поиск» не чистим).
+        # add='+' — не перебиваем другие привязки <Button-1>.
+        self._panel.text.bind('<Button-1>', self._on_text_click, add='+')
+
+        # Отслеживание выделения для активации пункта меню
+        self._panel.text.bind('<<Selection>>', self._on_selection_changed, add='+')
+        self._panel.text.bind('<ButtonRelease-1>', self._on_selection_changed, add='+')
+        self._panel.text.bind('<KeyRelease>', self._on_selection_changed, add='+')
 
         self._update_buttons()
 
@@ -85,84 +93,13 @@ class EditableController:
     # --- Форматирование ---
     def apply_format(self, fmt_type):
         """Применить форматирование к выделенному тексту."""
-        text_widget = self._panel.text
-
-        # Определяем .md это или .txt/.im
-        full_path = self._panel.get_full_path() or ''
-        is_markdown = full_path.lower().endswith('.md')
-
-        # Если файл НЕ .md — уходим в ветку визуальных тегов
-        if not is_markdown:
-            self._apply_visual_format(fmt_type)
-            return
-
-        # Если нет выделения — сообщаем и выходим.
-        try:
-            sel_start = text_widget.index(tk.SEL_FIRST)
-            sel_end = text_widget.index(tk.SEL_LAST)
-            selected_text = text_widget.get(sel_start, sel_end)
-        except tk.TclError:
-            self._status.show_text('Выделите текст для форматирования')
-            return
-
-        # Если выделение пустое (например, кликнули в пустое место) — не применяем
-        if not selected_text.strip():
-            self._status.show_text('Выделите текст для форматирования')
-            return
-
-        # Формируем замену
-        if fmt_type == 'bold':
-            new_text = f'**{selected_text}**'
-        elif fmt_type == 'italic':
-            new_text = f'*{selected_text}*'
-        elif fmt_type == 'bold_italic':
-            new_text = f'***{selected_text}***'
-        elif fmt_type.startswith('H'):
-            level = fmt_type[1]
-            new_text = f'{"#" * int(level)} {selected_text}'
-        else:
-            return
-
-        # Пытаемся заменить (если поле read-only — выбросит TclError)
-        try:
-            text_widget.delete(sel_start, sel_end)
-            text_widget.insert(sel_start, new_text)
-            text_widget.focus_set()
-            text_widget.mark_set(tk.INSERT, f'{sel_start}+{len(new_text)}c')
-            
-            self._panel._notify_modified()
-            self._status.show_text('Форматирование применено')
-        except tk.TclError:
-            self._status.show_text('Редактор в режиме "Только чтение"')
+        from ui.editor.formatting.markdown import apply_format
+        apply_format(self, fmt_type)
 
     def apply_size(self, pt):
         """Применить размер шрифта к выделенному тексту (.txt/.im)."""
-        full_path = self._panel.get_full_path() or ''
-        is_markdown = full_path.lower().endswith('.md')
-
-        # Для .md размеры пока не поддерживаем — тихо игнорируем
-        if is_markdown:
-            self._status.show_text('Размер доступен только для .txt/.im')
-            return
-
-        text_widget = self._panel.text
-        try:
-            sel_start = text_widget.index(tk.SEL_FIRST)
-            sel_end = text_widget.index(tk.SEL_LAST)
-        except tk.TclError:
-            self._status.show_text('Выделите текст для изменения размера')
-            return
-
-        if not text_widget.get(sel_start, sel_end).strip():
-            self._status.show_text('Выделите текст для изменения размера')
-            return
-
-        try:
-            self._panel.apply_size(sel_start, sel_end, pt)
-            text_widget.focus_set()
-            self._status.show_text(f'Размер {pt} pt применён')
-        except tk.TclError:
-            self._status.show_text('Редактор в режиме "Только чтение"')
+        from ui.editor.formatting.helpers import apply_size
+        apply_size(self, pt)
 
     def save(self):
         """Сохранить текущее содержимое на диск."""
@@ -280,6 +217,15 @@ class EditableController:
         self._panel.text.mark_set(tk.INSERT, pos)
         self._panel.text.see(pos)
         self._status.show_text(f'Найдено: {count} вхождений "{query}"')
+
+    def _on_text_click(self, event=None):
+        """ЛКМ по тексту: снять подсветку найденного, поле «Поиск» не трогать."""
+        try:
+            text = self._panel.text
+            text.tag_remove('find_all', '1.0', tk.END)
+            text.tag_remove('find_current', '1.0', tk.END)
+        except tk.TclError:
+            pass
 
     def go_to_line(self):
         """Перейти на указанную строку."""
@@ -510,38 +456,38 @@ class EditableController:
 
     def _apply_visual_format(self, fmt_type):
         """Наложить визуальный Tkinter-тег на выделенный текст (.txt/.im)."""
-        text_widget = self._panel.text
+        from ui.editor.formatting.visual import apply_visual_format
+        apply_visual_format(self, fmt_type)
 
+    # --- ДОБАВЛЕНО ДЛЯ РАЗБИЕНИЯ ПО 80 СИМВОЛОВ ---
+    def has_selection(self) -> bool:
+        """Есть ли выделенный текст в редакторе."""
         try:
-            sel_start = text_widget.index(tk.SEL_FIRST)
-            sel_end = text_widget.index(tk.SEL_LAST)
+            return bool(self._panel.text.tag_ranges(tk.SEL))
         except tk.TclError:
-            self._status.show_text('Выделите текст для форматирования')
-            return
+            return False
 
-        if not text_widget.get(sel_start, sel_end).strip():
-            self._status.show_text('Выделите текст для форматирования')
-            return
+    def _on_selection_changed(self, event=None):
+        """Сообщить главному меню, изменилось ли выделение."""
+        if hasattr(self._gui, 'update_menu_state'):
+            self._gui.update_menu_state()
 
-        tag_map = {
-            'bold': ['fmt_bold'],
-            'italic': ['fmt_italic'],
-            'bold_italic': ['fmt_bold', 'fmt_italic'],
-            'H1': ['fmt_h1'],
-            'H2': ['fmt_h2'],
-            'H3': ['fmt_h3'],
-            'H4': ['fmt_h4'],
-        }
-        tags = tag_map.get(fmt_type)
-        if not tags:
-            return
+    def export_to_word(self):
+        """Экспортировать текущий открытый файл в Word (.docx)."""
+        from ui.editor.export.word import run_export_to_word
+        run_export_to_word(self)
 
-        try:
-            for tag in tags:
-                text_widget.tag_add(tag, sel_start, sel_end)
-            text_widget.focus_set()
-            self._panel._notify_modified()
-            self._status.show_text('Форматирование применено')
-            self._panel.mark_visual_changed() # <--- ДОБАВЛЕНО: Активирует кнопку "Сохранить"
-        except tk.TclError:
-            self._status.show_text('Редактор в режиме "Только чтение"')
+    def export_to_pdf(self):
+        """Экспортировать текущий открытый файл в PDF (.pdf)."""
+        from ui.editor.export.pdf import run_export_to_pdf
+        run_export_to_pdf(self)
+
+    def apply_code_block(self):
+        """Обернуть выделенный текст в блок кода (```) или вставить пустой."""
+        from ui.editor.formatting.helpers import apply_code_block
+        apply_code_block(self)
+
+    def format_80_chars(self):
+        """Разбить выделенные строки по 80 символов (по ближайшему пробелу)."""
+        from ui.editor.formatting.helpers import format_80_chars
+        format_80_chars(self)

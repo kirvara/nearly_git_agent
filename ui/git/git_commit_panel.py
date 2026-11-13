@@ -5,24 +5,15 @@
 
 Что здесь:
 - build_commit_panel(gui) — собрать панель Тип / Область / Заголовок /
-  Тело + счётчики + «✨ Сгенерировать» / «Создать» + чекбокс тестов.
+  Тело + счётчики + «✨ Сгенерировать» / «Создать» + чекбокс
+  проверки git-статуса.
 
 Закрепляет на gui:
 - gui.git_commit_type_var, gui.git_commit_scope_var,
   gui.git_commit_subject_var, gui.git_commit_body_text;
 - gui.git_commit_subject_counter, gui.git_commit_body_counter;
 - gui.git_commit_btn, gui.git_generate_btn;
-- gui.git_tests_before_commit_var.
-
-Зависимости:
-- do_commit, generate_commit — из ui.git.git_commit;
-- get_areas — из core.commit_areas;
-- attach_layout_indicator — из ui.layout;
-- attach_context_menu, attach_copy_select_bindings — из ui.text_helpers (tk.Text);
-- attach_entry_context_menu, attach_entry_copy_bindings — из ui.text_helpers (tk.Entry).
-
-Контекстное меню и Ctrl+V привязаны к полям Заголовок (tk.Entry)
-и Тело (tk.Text). Область (ttk.Combobox) — отдельный шаг, там API другой.
+- gui.git_git_status_check_var.
 """
 
 import tkinter as tk
@@ -181,17 +172,17 @@ def build_commit_panel(gui):
     )
     commit_btn.pack(side=tk.RIGHT, padx=(10, 0), anchor='s')
 
-    # ---- row3: чекбокс «Прогонять тесты перед коммитом» ----
+    # ---- row3: чекбокс «Проверять git-статус» ----
     row3 = tk.Frame(commit_outer, bg='#34495e')
     row3.pack(fill=tk.X, padx=10, pady=(0, 8))
 
-    tests_before_commit_var = tk.BooleanVar(
-        value=bool(gui.settings_data.get('tests_before_commit', False))
+    git_status_check_var = tk.BooleanVar(
+        value=bool(gui.settings_data.get('git_status_check', True))
     )
     tk.Checkbutton(
         row3,
-        text='Прогонять тесты перед коммитом',
-        variable=tests_before_commit_var,
+        text='Проверять git-статус перед коммитом',
+        variable=git_status_check_var,
         bg='#34495e',
         fg='white',
         selectcolor='#34495e',
@@ -200,8 +191,8 @@ def build_commit_panel(gui):
         font=('Segoe UI', 10),
         anchor='w',
         cursor='hand2',
-        command=lambda: _on_tests_before_commit_change(gui, tests_before_commit_var)
-    ).pack(side=tk.LEFT)
+        command=lambda: _on_git_status_check_change(gui, git_status_check_var)
+    ).pack(side=tk.LEFT, padx=(0, 15))
 
     # ---- счётчики ----
     def _update_subject_counter(*args):
@@ -241,11 +232,12 @@ def build_commit_panel(gui):
     gui.git_commit_body_counter = commit_body_counter
     gui.git_commit_btn = commit_btn
     gui.git_generate_btn = generate_btn
-    gui.git_tests_before_commit_var = tests_before_commit_var
+    gui.git_git_status_check_var = git_status_check_var
 
 
-def _on_tests_before_commit_change(gui, var):
-    """Сохранить настройку «Прогонять тесты перед коммитом»."""
+def _on_git_status_check_change(gui, var):
+    """Сохранить настройку «Проверять git-статус перед коммитом»."""
     from core import settings as app_settings
-    gui.settings_data['tests_before_commit'] = bool(var.get())
+    gui.settings_data['git_status_check'] = bool(var.get())
+    
     app_settings.save_settings(gui.settings_data)

@@ -16,6 +16,7 @@ env/
 *.log
 *.tmp
 *.bak
+*.docx
 
 # Данные агента
 *.db
@@ -32,10 +33,18 @@ Thumbs.db
 .DS_Store
 .aider*
 
+# Dev-режим
+dev.mode
+
 # Пользовательские настройки
 settings.json
+.nga_versions.json
+
+# Локальные инструменты разработчика (не часть NGA)
+restart_nga.bat
 
 archives/
+projects_trash.json
 vault/
 # Лицензирование
 tools/private_key.pem
@@ -45,3 +54,10 @@ license.json.bak
 htmlcov/
 .coverage
 *.pyc
+# IDE
+.spyproject/
+
+
+# IDE
+.spyproject/
+

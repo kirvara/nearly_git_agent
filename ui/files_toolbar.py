@@ -4,7 +4,7 @@
 Класс FilesToolbar: кнопки + индикатор раскладки.
 
 Компоновка (read-only):
-    ● РУС  [📁 Проект][🗂 Vault] [➕ Новый]  [Обновить] [Показать] [Копировать путь]   [✎ Редактор] [🔍 Поиск]
+    ● РУС  [📁 Проект][🗂 Vault] [➕ Новый]  [Обновить] [Копировать путь]   [✎ Редактор]
 """
 
 import tkinter as tk
@@ -26,7 +26,7 @@ class FilesToolbar:
                  on_editor_toggle=None,
                  on_search=None,
                  on_mode_switch=None,
-                 on_new=None,           # <--- НОВЫЙ КОЛБЭК
+                 on_new=None,
                  on_save=None,
                  on_undo=None,
                  on_close_edit=None):
@@ -35,7 +35,7 @@ class FilesToolbar:
         self._on_show = on_show
         self._on_copy_path = on_copy_path
         self._on_editor_toggle = on_editor_toggle
-        self._on_search = on_search
+        self._on_search_cb = on_search
         self._on_mode_switch = on_mode_switch
         self._on_new = on_new
         self._on_save = on_save
@@ -79,13 +79,7 @@ class FilesToolbar:
             self.row1, 'Обновить',
             lambda: self._on_refresh() if self._on_refresh else None,
         )
-        self.btn_refresh.pack(side=tk.LEFT, padx=(5, 5), pady=8)
-
-        self.btn_show = self._make_btn(
-            self.row1, 'Показать',
-            lambda: self._on_show() if self._on_show else None,
-        )
-        self.btn_show.pack(side=tk.LEFT, padx=5, pady=8)
+        self.btn_refresh.pack(side=tk.LEFT, padx=(5, 20), pady=8) # +15px отступа справа (вместо "Показать")
 
         self.btn_copy_path = self._make_btn(
             self.row1, 'Копировать путь',
@@ -102,15 +96,8 @@ class FilesToolbar:
             self.row1, '✎ Редактор',
             lambda: self._on_editor_toggle() if self._on_editor_toggle else None,
         )
-        self.btn_editor.pack(side=tk.LEFT, padx=5, pady=8)
+        self.btn_editor.pack(side=tk.LEFT, padx=(5, 15), pady=8)
         self._set_btn_disabled(self.btn_editor)
-
-        self.btn_search = self._make_btn(
-            self.row1, '🔍 Поиск',
-            lambda: self._on_search() if self._on_search else None,
-        )
-        self.btn_search.pack(side=tk.LEFT, padx=(5, 15), pady=8)
-        self._set_btn_disabled(self.btn_search)
 
         # Стартовое состояние: режим Проект
         self.set_mode('project')
@@ -155,16 +142,10 @@ class FilesToolbar:
         else:
             self._set_btn_disabled(self.btn_editor)
 
-    def set_search_enabled(self, enabled):
-        if enabled:
-            self._set_btn_enabled(self.btn_search)
-        else:
-            self._set_btn_disabled(self.btn_search)
-
     def set_buttons_enabled(self, enabled):
         """Включить/выключить кнопки действий."""
         state = tk.NORMAL if enabled else tk.DISABLED
-        for btn in (self.btn_refresh, self.btn_show, self.btn_copy_path):
+        for btn in (self.btn_refresh, self.btn_copy_path):
             btn.config(state=state)
 
     # ------------------------------------------------------------------

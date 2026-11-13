@@ -3,7 +3,7 @@
 
 import os
 import tkinter as tk
-from tkinter import messagebox, simpledialog
+from tkinter import messagebox
 
 from core.files import FileSystemExplorer
 from core.vault import VaultManager
@@ -12,6 +12,11 @@ from ui.files_toolbar import FilesToolbar
 from ui.files_tree import FilesTree
 from ui.vault_table import VaultTable
 from ui.editor.preview import PreviewPanel
+
+from ui.text_helpers import (
+    attach_entry_context_menu,
+    attach_entry_copy_bindings,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -23,7 +28,10 @@ def build_files_tab(gui):
     tab = gui.tab_files
     project_root = gui.agent.cwd or os.getcwd()
 
-    explorer = FileSystemExplorer(project_root)
+    explorer = FileSystemExplorer(
+        project_root,
+        show_hidden=gui.settings_data.get('files_show_hidden', False),
+    )
     vault_mgr = VaultManager(project_root)
     state = {'mode': 'project'}
 
@@ -36,8 +44,22 @@ def build_files_tab(gui):
         on_editor_toggle=lambda: _open_in_editor(gui),
         on_mode_switch=lambda m: _switch_mode(m),
         on_new=lambda: _create_new_vault_file(gui, vault_mgr, vault_table),
+        on_search=lambda q: _on_search_changed(q),
     )
     toolbar.frame.pack(fill=tk.X)
+
+    # ==================== Панель поиска ====================
+    search_frame = tk.Frame(tab, bg='#2c3e50')
+    search_frame.pack(fill=tk.X, padx=10, pady=(5, 0))
+
+    tk.Label(search_frame, text='Поиск:', bg='#2c3e50', fg='white').pack(side=tk.LEFT, padx=(0, 5))
+    
+    search_var = tk.StringVar()
+    search_entry = tk.Entry(search_frame, textvariable=search_var, width=30)
+    search_entry.pack(side=tk.LEFT, padx=(0, 10), pady=5)
+
+    attach_entry_context_menu(search_entry, gui.root)
+    attach_entry_copy_bindings(search_entry, gui.root)
 
     # ==================== Панель дерево / превью ====================
     paned = tk.PanedWindow(tab, orient=tk.HORIZONTAL, bg='#ecf0f1',
@@ -65,12 +87,27 @@ def build_files_tab(gui):
         # Двойной клик по строке в Vault -> показываем в превью (как в Проекте)
         preview_panel.show_file(full_path, rel_path)
 
+    def _on_tree_search_result(results):
+        # Обновляем статус-бар только если мы на вкладке "Файлы"
+        current_tab = gui.notebook.nametowidget(gui.notebook.select())
+        if current_tab == tab:
+            if not results:
+                if files_tree._search_query:
+                    gui.status_bar.config(text='Не найдено')
+                else:
+                    gui.status_bar.config(text='Готов')
+            elif len(results) == 1:
+                gui.status_bar.config(text=f'Найден: {results[0]}')
+            else:
+                gui.status_bar.config(text=f'Найдено совпадений: {len(results)}')
+
     # ==================== Создаем виджеты ====================
     files_tree = FilesTree(
         paned, explorer, project_root,
         on_file_selected=_on_file_selected,
         on_folder_selected=_on_folder_selected,
         on_selection_changed=_on_selection_changed,
+        on_search_result=_on_tree_search_result,
     )
 
     vault_table = VaultTable(
@@ -90,10 +127,12 @@ def build_files_tab(gui):
                 return
 
         if new_mode == 'project':
+            search_frame.pack(fill=tk.X, padx=10, pady=(5, 0), before=paned)
             paned.forget(vault_table.widget)
             paned.add(files_tree.widget, minsize=200, before=preview_panel.widget)
             toolbar.set_mode('project')
         else:
+            search_frame.pack_forget()
             paned.forget(files_tree.widget)
             paned.add(vault_table.widget, minsize=200, before=preview_panel.widget)
             toolbar.set_mode('vault')
@@ -101,12 +140,25 @@ def build_files_tab(gui):
         state['mode'] = new_mode
         toolbar.set_editor_enabled(False)
         preview_panel.set_text(f'Режим: {"Проект" if new_mode == "project" else "Vault"}. Выберите файл.\n', tag='dim')
+        
+        # Сброс поиска при смене режима
+        search_var.set('')
+        if new_mode == 'project':
+            files_tree.set_search_query('')
 
     def _refresh_current():
         if state['mode'] == 'project':
             files_tree.refresh()
         else:
             vault_table.refresh()
+
+    def _on_search_changed(query):
+        if state['mode'] == 'project':
+            files_tree.set_search_query(query)
+        # В Vault поиск работает внутри таблицы (свой), здесь ничего не делаем
+
+    # Привязка события к полю ввода
+    search_entry.bind('<KeyRelease>', lambda e: _on_search_changed(search_var.get()))
 
     # ==================== Сборка paned ====================
     paned.add(files_tree.widget, minsize=200)
@@ -140,6 +192,8 @@ def build_files_tab(gui):
             row = vault_table.tree.identify_row(event.y)
             if row:
                 vault_table.tree.selection_set(row)
+            _show_tree_menu(gui, event)
+
 
     files_tree.tree.bind('<Button-3>', _on_right_click)
     vault_table.tree.bind('<Button-3>', _on_right_click)
@@ -149,33 +203,55 @@ def build_files_tab(gui):
 # Вспомогательные функции для кнопок тулбара
 # ---------------------------------------------------------------------------
 
+def _ask_new_filename(parent, title, prompt):
+    """Toplevel + tk.Entry с контекстным меню (attach_entry_context_menu)."""
+    dlg = tk.Toplevel(parent)
+    dlg.title(title)
+    dlg.transient(parent)
+    dlg.resizable(False, False)
+
+    tk.Label(dlg, text=prompt).grid(row=0, column=0, sticky="w",
+                                    padx=10, pady=(10, 0))
+    entry = tk.Entry(dlg, width=48)
+    entry.grid(row=1, column=0, padx=10, pady=6)
+    attach_entry_context_menu(entry, dlg)
+    attach_entry_copy_bindings(entry, dlg)
+    entry.focus_set()
+
+    result = {"value": None}
+
+    def ok(_=None):
+        result["value"] = entry.get().strip() or None
+        dlg.destroy()
+
+    def cancel(_=None):
+        dlg.destroy()
+
+    btns = tk.Frame(dlg)
+    btns.grid(row=2, column=0, pady=(4, 10))
+    tk.Button(btns, text="OK", command=ok).pack(side="left", padx=4)
+    tk.Button(btns, text="Отмена", command=cancel).pack(side="left", padx=4)
+
+    dlg.bind("<Return>", ok)
+    dlg.bind("<Escape>", cancel)
+    dlg.grab_set()
+    parent.wait_window(dlg)
+    return result["value"]
+
+
 def _create_new_vault_file(gui, vault_mgr, vault_table):
     """Диалог создания нового файла в Vault."""
-    # 1. Спрашиваем название
-    title = simpledialog.askstring(
+    # 1. Спрашиваем название — свой диалог с контекстным меню в поле
+    title = _ask_new_filename(
+        gui.root,
         "Новый файл",
         "Введите название (оно же станет именем файла):",
-        parent=gui.root
     )
-    if not title or not title.strip():
+    if not title:
         return  # Отмена или пустое имя
 
-    title = title.strip()
-
-    # 2. Спрашиваем категорию (простой выбор)
-    # В будущем заменим на красивый Combobox, а пока так:
-    category = simpledialog.askstring(
-        "Категория",
-        "Введите категорию (plans, capsules, instructions):\n(или оставьте пустым для plans)",
-        parent=gui.root
-    )
-    if category is None:
-        return  # Нажали Отмена
-    category = category.strip().lower()
-    if not category:
-        category = 'plans'
-    if category not in ('plans', 'capsules', 'instructions', 'schemas', 'commands'):
-        category = 'plans'  # Защита от дурака
+    # 2. Категория по умолчанию — plans; сменить можно в редакторе (Combobox)
+    category = 'plans'
 
     # 3. Создаем файл
     try:

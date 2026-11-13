@@ -78,6 +78,19 @@ def check_ollama(model=DEFAULT_MODEL):
     input('Нажмите Enter для выхода...')
     return False
 
+def _parse_cwd_arg():
+    """Путь проекта из аргумента --cwd, если задан и существует."""
+    args = sys.argv[1:]
+    if '--cwd' in args:
+        idx = args.index('--cwd')
+        if idx + 1 < len(args):
+            path = args[idx + 1]
+            if os.path.isdir(path):
+                return os.path.abspath(path)
+            print(f'Предупреждение: --cwd {path} — папка не найдена, '
+                  f'используется проект NGA.')
+    return None
+
 
 def main():
     """Запуск агента (консоль или GUI)."""
@@ -87,10 +100,16 @@ def main():
         if not check_ollama():
             return
 
-        # Рабочая директория — корень проекта (где лежит main.py)
-        project_root = os.path.dirname(os.path.abspath(__file__))
-        agent = Agent(cwd=project_root)
+        # Корень проекта: из --cwd, иначе — папка main.py (сам NGA).
+        project_root = _parse_cwd_arg() or os.path.dirname(
+            os.path.abspath(__file__)
+        )
+        agent = Agent(cwd=project_root)        
 
+        # Настройки — в целевом проекте, а не в папке NGA.
+        from core import settings as app_settings
+        app_settings.set_default_root(project_root)
+ 
         if use_gui:
             if not acquire_lock(project_root):
                 print('Программа уже запущена.')

@@ -70,6 +70,7 @@ class NearlyGitAgentGUI:
         self.find_visible = False
         self.find_query = ''
 
+        app_settings.set_default_root(self.agent.cwd)
         self.settings_data, settings_restored = app_settings.ensure_settings_file()
 
         self.status_bar = tk.Label(
@@ -156,6 +157,15 @@ class NearlyGitAgentGUI:
         from ui.menu import create_menu
         return create_menu(self)
 
+    def update_menu_state(self):
+        """Обновляет состояние главного меню (вызывается из редактора)."""
+        try:
+            from ui.menu import _update_edit_menu_state
+            if hasattr(self, '_edit_menu'):
+                _update_edit_menu_state(self, self._edit_menu)
+        except Exception:
+            pass
+
     def _run_archive_from_menu(self):
         from ui.menu import run_archive_from_menu
         return run_archive_from_menu(self)
@@ -194,32 +204,46 @@ class NearlyGitAgentGUI:
         from ui.editor_tab import build_editor_tab
         build_editor_tab(self)
 
-        self.tab_settings = tk.Frame(self.notebook, bg='#ecf0f1')
-        self.notebook.add(self.tab_settings, text='Настройки')
-        from ui.settings_tab import build_settings_tab
-        build_settings_tab(self)
+        self.tab_repos = tk.Frame(self.notebook, bg='#ecf0f1')
+        self.notebook.add(self.tab_repos, text='Проекты')
+        from ui.repos_tab import ReposTab
+        # Передаем текущий статус лицензии в ReposTab
+        self.repos_ui = ReposTab(self.tab_repos, self.agent, is_pro_status=self.is_pro)
+        self.repos_ui.pack(fill=tk.BOTH, expand=True)
 
-        # При смене вкладки сбрасываем статус-бар в «Готов»,
-        # чтобы надпись редактора («Редактирование: …») не залипала
-        # на других вкладках.
         self.notebook.bind('<<NotebookTabChanged>>', self._on_tab_changed)
 
     def update_layout_indicator(self):
         """Обновить индикатор раскладки клавиатуры."""
         pass
-    def _on_tab_changed(self, event=None):
-        """Сбросить статус-бар при уходе с вкладки «Редактор».
 
-        При входе на «Редактор» не трогаем — редактор сам выставляет
-        «Редактирование: …» при открытии файла. Сбрасываем только
-        когда активная вкладка — не «Редактор», чтобы надпись
-        не залипала на других вкладках.
-        """
+    def _on_tab_changed(self, event=None):
+        """Управление статус-баром при переключении вкладок."""
         try:
-            current = self.notebook.select()
-            if current and current == str(self.tab_editor):
+            current_widget = self.notebook.nametowidget(self.notebook.select())
+            
+            # 1. Если мы в Редакторе — не трогаем статус (редактор сам обновит)
+            if current_widget == self.tab_editor:
                 return
+                
+            # 2. Если мы на Файлах — восстанавливаем статус поиска
+            if current_widget == self.tab_files and hasattr(self, 'files_tree_widget'):
+                results = self.files_tree_widget._last_search_results
+                query = self.files_tree_widget._search_query
+                
+                if not results and query:
+                    self.status_bar.config(text='Не найдено')
+                elif len(results) == 1:
+                    self.status_bar.config(text=f'Найден: {results[0]}')
+                elif len(results) > 1:
+                    self.status_bar.config(text=f'Найдено совпадений: {len(results)}')
+                else:
+                    self.status_bar.config(text='Готов')
+                return
+                
+            # 3. Для всех остальных вкладок — сбрасываем в "Готов"
             self.status_bar.config(text='Готов')
+            
         except tk.TclError:
             pass
 
@@ -347,9 +371,18 @@ class NearlyGitAgentGUI:
 
     def show_about(self):
         """О программе."""
+        try:
+            from core import version_store
+            versions = version_store.load_versions(
+                version_store.get_versions_path(self.project_root)
+            )
+            prog_ver = version_store.get_program_version(versions)
+        except Exception:
+            prog_ver = '—'
+
         messagebox.showinfo(
             'О программе',
-            'NearlyGitAgent v0.2\n\n'
+            f'NearGitAgent v0.2 (внутренняя версия: {prog_ver})\n\n'
             'Русскоязычный ИИ-агент для работы с кодом.\n'
             'Локальная модель через Ollama.\n\n'
             'Индикатор раскладки (слева от поля ввода):\n'
