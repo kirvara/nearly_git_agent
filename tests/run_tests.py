@@ -1,17 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-Запуск всех тестов NearlyGitAgent.
+Универсальный запуск тестов (NGA или текущего проекта).
 """
 
 import unittest
 import sys
 import os
 
-# Добавить корень проекта в sys.path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-
-# Принудительно utf-8 для stdout — иначе русский текст бьётся в cp866
+# Принудительно utf-8 для stdout
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 if hasattr(sys.stderr, 'reconfigure'):
@@ -19,17 +15,42 @@ if hasattr(sys.stderr, 'reconfigure'):
 
 
 def run_all_tests():
-    """Запуск всех тестов в папке tests/."""
+    # 1. Определяем, где мы находимся
+    current_dir = os.getcwd()
+    nga_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    
+    is_nga = os.path.abspath(current_dir) == os.path.abspath(nga_root)
+    
+    if is_nga:
+        # Мы в NGA — запускаем его тесты
+        test_dir = os.path.dirname(os.path.abspath(__file__))
+        top_dir = nga_root
+        project_name = "NEARLYGITAGENT"
+    else:
+        # Мы в другом проекте (например, eng_rus_trainer)
+        test_dir = os.path.join(current_dir, 'tests')
+        top_dir = current_dir
+        project_name = os.path.basename(current_dir).upper()
+        
+        # Если папки tests нет, пробуем запустить тесты из корня
+        if not os.path.isdir(test_dir):
+            test_dir = current_dir
+
+    # Добавляем корень текущего проекта в sys.path
+    if top_dir not in sys.path:
+        sys.path.insert(0, top_dir)
+
     print('=' * 60)
-    print(' ЗАПУСК ТЕСТОВ NEARLYGITAGENT')
+    print(f' ЗАПУСК ТЕСТОВ {project_name}')
+    print(f' Директория: {test_dir}')
     print('=' * 60)
     print()
 
     loader = unittest.TestLoader()
     suite = loader.discover(
-        os.path.dirname(os.path.abspath(__file__)),
+        test_dir,
         pattern='test_*.py',
-        top_level_dir=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        top_level_dir=top_dir,
     )
 
     runner = unittest.TextTestRunner(verbosity=2)
