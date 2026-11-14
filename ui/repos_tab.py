@@ -53,6 +53,11 @@ class ReposTab(ttk.Frame):
         
         self.tree.pack(fill=tk.BOTH, expand=True)
         self.tree.bind("<Double-1>", self._on_double_click)
+        
+        # --- Настройка стилей для подсветки ---
+        self.tree.tag_configure('current', background='#3498db', foreground='white')
+        self.tree.tag_configure('active', background='#2ecc71', foreground='black')
+        self.tree.tag_configure('nga', background='#95a5a6', foreground='white')
 
     def refresh_list(self):
         """Обновляет дерево из текущего загруженного реестра."""
@@ -71,12 +76,19 @@ class ReposTab(ttk.Frame):
             abs_path = os.path.normpath(proj.abs_path(self.nga_root))
             is_current = (abs_path == os.path.normpath(self.current_cwd))
             
-            # Помечаем текущий (где работаем) и добавляем инфу, если это сам NGA
-            status = "текущий" if is_current else "активный"
-            if proj.is_root and not is_current:
+            # Определяем статус и тег для подсветки
+            tags = []
+            if is_current:
+                status = "текущий"
+                tags.append('current')
+            elif proj.is_root:
                 status = "NGA"
+                tags.append('nga')
+            else:
+                status = "активный"
+                tags.append('active')
                 
-            self.tree.insert("", tk.END, values=(proj.name, abs_path, status))
+            self.tree.insert("", tk.END, values=(proj.name, abs_path, status), tags=tuple(tags))
 
     def refresh_registry(self):
         """Автоскан + сохранение в projects.json."""
