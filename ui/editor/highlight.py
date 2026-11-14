@@ -1,8 +1,8 @@
-﻿# -*- coding: utf-8 -*-
-"""РџРѕРґСЃРІРµС‚РєР° СЃРёРЅС‚Р°РєСЃРёСЃР° Python (regex, Р±РµР· Tkinter).
+# -*- coding: utf-8 -*-
+"""Подсветка синтаксиса Python (regex, без Tkinter).
 
-РњРѕРґСѓР»СЊ РІРѕР·РІСЂР°С‰Р°РµС‚ СЃРїРёСЃРѕРє (start, end, tag) РІ СЃРёРјРІРѕР»СЊРЅС‹С… РёРЅРґРµРєСЃР°С….
-РСЃРїРѕР»СЊР·РѕРІР°РЅРёРµ:
+Модуль возвращает список (start, end, tag) в символьных индексах.
+Использование:
     from ui.editor.highlight import highlight_python
     spans = highlight_python(text)  # [(start, end, 'keyword'), ...]
 """
@@ -10,18 +10,18 @@
 import re
 from typing import List, Tuple
 
-# РџР°Р»РёС‚СЂР° (VS Code Dark)
+# Палитра (VS Code Dark)
 COLORS = {
-    'keyword': '#c670e0',
-    'string': '#73c991',
-    'comment': '#9fa8b3',
-    'number': '#f7b45e',
-    'decorator': '#c8c8c8',
-    'function': '#c8c8c8',
+    'keyword': '#c586c0',
+    'string': '#ce9178',
+    'comment': '#6a9955',
+    'number': '#b5cea8',
+    'decorator': '#dcdcaa',
+    'function': '#dcdcaa',
     'class': '#4ec9b0',
 }
 
-# РљР»СЋС‡РµРІС‹Рµ СЃР»РѕРІР° Python
+# Ключевые слова Python
 _KEYWORDS = (
     'def', 'class', 'if', 'else', 'elif', 'for', 'while', 'import', 'from',
     'return', 'try', 'except', 'finally', 'with', 'as', 'in', 'is', 'not',
@@ -30,7 +30,7 @@ _KEYWORDS = (
     'async', 'await', 'match', 'case', 'self',
 )
 
-# Р РµРіСѓР»СЏСЂРЅС‹Рµ РІС‹СЂР°Р¶РµРЅРёСЏ (РїРѕСЂСЏРґРѕРє РІР°Р¶РµРЅ: СЃС‚СЂРѕРєРё/РєРѕРјРјРµРЅС‚Р°СЂРёРё СЂР°РЅСЊС€Рµ СЃР»РѕРІ)
+# Регулярные выражения (порядок важен: строки/комментарии раньше слов)
 _RE_COMMENT = re.compile(r'#[^\n]*')
 _RE_STRING = re.compile(r'(\'\'\'.*?\'\'\'|""".*?"""|\'.*?\'|".*?")', re.DOTALL)
 _RE_DECORATOR = re.compile(r'@[A-Za-z_][A-Za-z0-9_\.]*')
@@ -41,10 +41,10 @@ _RE_CLASS = re.compile(r'\bclass\s+([A-Za-z_][A-Za-z0-9_]*)')
 
 
 def highlight_python(text: str) -> List[Tuple[int, int, str]]:
-    """Р’РµСЂРЅСѓС‚СЊ СЃРїРёСЃРѕРє (start, end, tag) РґР»СЏ РїРѕРґСЃРІРµС‚РєРё.
+    """Вернуть список (start, end, tag) для подсветки.
 
-    РџСЂРёРѕСЂРёС‚РµС‚ С‚РµРіРѕРІ: strings/comments > decorators > numbers > keywords.
-    РџРµСЂРµРєСЂС‹РІР°СЋС‰РёРµСЃСЏ РґРёР°РїР°Р·РѕРЅС‹ РѕС‚Р±СЂР°СЃС‹РІР°СЋС‚СЃСЏ (СЃРЅР°С‡Р°Р»Р° РїРѕР±РµР¶РґР°РµС‚ Р±РѕР»РµРµ СЂР°РЅРЅРёР№).
+    Приоритет тегов: strings/comments > decorators > numbers > keywords.
+    Перекрывающиеся диапазоны отбрасываются (сначала побеждает более ранний).
     """
     spans: List[Tuple[int, int, str]] = []
     occupied = []
@@ -56,31 +56,31 @@ def highlight_python(text: str) -> List[Tuple[int, int, str]]:
         spans.append((start, end, tag))
         occupied.append((start, end))
 
-    # 1. РЎС‚СЂРѕРєРё
+    # 1. Строки
     for m in _RE_STRING.finditer(text):
         _add(m.start(), m.end(), 'string')
 
-    # 2. РљРѕРјРјРµРЅС‚Р°СЂРёРё
+    # 2. Комментарии
     for m in _RE_COMMENT.finditer(text):
         _add(m.start(), m.end(), 'comment')
 
-    # 3. Р”РµРєРѕСЂР°С‚РѕСЂС‹
+    # 3. Декораторы
     for m in _RE_DECORATOR.finditer(text):
         _add(m.start(), m.end(), 'decorator')
 
-    # 4. Р§РёСЃР»Р°
+    # 4. Числа
     for m in _RE_NUMBER.finditer(text):
         _add(m.start(), m.end(), 'number')
 
-    # 5. РРјРµРЅР° С„СѓРЅРєС†РёР№
+    # 5. Имена функций
     for m in _RE_FUNC.finditer(text):
         _add(m.start(1), m.end(1), 'function')
 
-    # 6. РРјРµРЅР° РєР»Р°СЃСЃРѕРІ
+    # 6. Имена классов
     for m in _RE_CLASS.finditer(text):
         _add(m.start(1), m.end(1), 'class')
 
-    # 7. РљР»СЋС‡РµРІС‹Рµ СЃР»РѕРІР°
+    # 7. Ключевые слова
     for m in _RE_KEYWORD.finditer(text):
         _add(m.start(), m.end(), 'keyword')
 
