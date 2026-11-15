@@ -325,8 +325,24 @@ class ReposTab(ttk.Frame):
             
         self._restart_with_cwd(abs_path)
 
+    def _save_last_project(self, target_cwd):
+        """Запомнить последний проект в .last_project (для батника).
+
+        Файл лежит в корне NGA, в git не коммитится (.gitignore).
+        Если записать не удалось — не критично, батник запустит NGA
+        как обычно (без --cwd).
+        """
+        try:
+            path = os.path.join(self.nga_root, '.last_project')
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(target_cwd)
+        except OSError:
+            pass
+
+
     def _restart_with_cwd(self, target_cwd):
         """Запускает новый экземпляр NGA с --cwd и закрывает текущий."""
+        self._save_last_project(target_cwd)
         main_script = os.path.join(self.nga_root, "main.py")
         
         if not os.path.isfile(main_script):
@@ -347,7 +363,6 @@ class ReposTab(ttk.Frame):
 
         root = self.winfo_toplevel()
         root.destroy()
-
 
 def _registry_signature(registry) -> frozenset:
     """Набор (name, path, is_root) — для определения содержательных изменений."""
