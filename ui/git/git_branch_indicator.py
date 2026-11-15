@@ -18,8 +18,10 @@ def refresh_branch_label(gui, cwd=None):
 
     Параметры:
     - gui: объект приложения (нужен gui.git_branch_label);
-    - cwd: рабочая директория репозитория. None — текущий репозиторий.
-      Параметр нужен на будущее для вкладки «Репозитории».
+    - cwd: рабочая директория репозитория. Если None — берётся
+      текущий проект (gui.agent.cwd / gui.project_root), а НЕ
+      os.getcwd() процесса: NGA может быть запущен из своей папки,
+      и тогда ветка бралась бы из NGA, а не из проекта.
 
     Читает ветку синхронно: git rev-parse — быстрое чтение .git/HEAD.
     Если лейбла ещё нет (вкладка не собрана) — тихо выходит.
@@ -27,5 +29,15 @@ def refresh_branch_label(gui, cwd=None):
     label = getattr(gui, 'git_branch_label', None)
     if label is None:
         return
+
+    if cwd is None:
+        # Единый источник правды — активный проект NGA.
+        # gui.project_root выставляется в gui.py как Path(agent.cwd) или Path.cwd().
+        # Приоритет: agent.cwd (строка) -> project_root (Path) -> None.
+        agent = getattr(gui, 'agent', None)
+        agent_cwd = getattr(agent, 'cwd', None) if agent else None
+        project_root = getattr(gui, 'project_root', None)
+        cwd = agent_cwd or (str(project_root) if project_root else None)
+
     branch = git_current_branch(cwd=cwd)
     label.config(text=f'Ветка: {branch}' if branch else 'Ветка: —')

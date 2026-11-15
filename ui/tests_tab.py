@@ -1,20 +1,15 @@
 # -*- coding: utf-8 -*-
 """Вкладка «Тесты» для NearlyGitAgent GUI.
 
-Использование из ui/gui.py:
-
-    from ui.tests_tab import build_tests_tab
-    ...
-    self.tab_tests = tk.Frame(self.notebook, bg='#ecf0f1')
-    self.notebook.add(self.tab_tests, text='Тесты')
-    build_tests_tab(self)
-
 Долгие операции помечаются agent.busy_context('тесты') —
 таймер архивации не дёргает, пока идут тесты.
 
 Список модулей для выпадающего списка строится динамически:
-сканируется папка tests/, берутся файлы test_*.py, в которых
-есть unittest.TestCase. Сверху — пункт «все».
+сканируется папка tests/ активного проекта, берутся файлы
+test_*.py, в которых есть unittest.TestCase. Сверху — пункт «все».
+
+Активный проект берётся из gui.agent.cwd (единый источник правды),
+чтобы вкладка гоняла тесты ТЕКУЩЕГО проекта, а не NGA.
 """
 
 import os
@@ -27,14 +22,29 @@ from tkinter import ttk
 from ui.spinner import start_spinner, stop_spinner
 
 
-def _discover_test_modules():
-    """Найти модули тестов в папке tests/.
+def _active_project_root(gui) -> str:
+    """Корень текущего проекта для запуска тестов.
+
+    Приоритет: gui.agent.cwd (строка) -> gui.project_root -> cwd NGA
+    (через __file__) — как fallback на самый крайний случай.
+    """
+    agent = getattr(gui, 'agent', None)
+    agent_cwd = getattr(agent, 'cwd', None) if agent else None
+    if agent_cwd:
+        return agent_cwd
+    project_root = getattr(gui, 'project_root', None)
+    if project_root:
+        return str(project_root)
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _discover_test_modules(project_root: str):
+    """Найти модули тестов в папке tests/ проекта.
 
     Возвращает отсортированный список имён без расширения .py.
     Файлы без 'TestCase' внутри пропускаются.
     При любой ошибке — пустой список.
     """
-    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     tests_dir = os.path.join(project_root, 'tests')
 
     if not os.path.isdir(tests_dir):
@@ -108,7 +118,7 @@ def build_tests_tab(gui):
         fg='white'
     ).pack(side=tk.LEFT, padx=(10, 5))
 
-    modules = ['все'] + _discover_test_modules()
+    modules = ['все'] + _discover_test_modules(_active_project_root(gui))
 
     module_var = tk.StringVar(value='все')
     combo = ttk.Combobox(
@@ -216,6 +226,24 @@ def build_tests_tab(gui):
     attach_copy_select_bindings(output, gui.root)
 
 
+def refresh_tests_modules(gui):
+    """Перечитать список модулей тестов из текущего проекта.
+
+    Вызывать при смене активного проекта (вкладка «Проекты»),
+    чтобы выпадающий список отражал tests/ нового проекта.
+    """
+    combo = getattr(gui, 'tests_module_combo', None)
+    if combo is None:
+        return
+    root = _active_project_root(gui)
+    modules = ['все'] + _discover_test_modules(root)
+    combo['values'] = modules
+    # Если выбранный модуль исчез — откатиться на «все».
+    var = getattr(gui, 'tests_module_var', None)
+    if var is not None and var.get() not in modules:
+        var.set('все')
+
+
 def _clear_tests_output(gui):
     """Очистить вывод тестов."""
     out = gui.tests_output
@@ -246,9 +274,11 @@ def _run_tests_worker(gui, module):
 
     Помечается agent.busy_context('тесты') — таймер архивации
     не дёргает, пока идут тесты.
+
+    project_root — активный проект (gui.agent.cwd), а не NGA.
     """
     with gui.agent.busy_context('тесты'):
-        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        project_root = _active_project_root(gui)
 
         if module == 'все':
             cmd = ['python', os.path.join('tests', 'run_tests.py')]
