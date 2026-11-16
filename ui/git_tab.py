@@ -17,4 +17,3 @@
     from ui.git_tab import build_git_tab
 """
 
-from ui.git.git_tab import build_git_tab

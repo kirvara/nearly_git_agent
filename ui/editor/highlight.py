@@ -7,7 +7,6 @@
 """
 
 import re
-from typing import List, Tuple
 
 # Палитра (VS Code Dark)
 COLORS = {

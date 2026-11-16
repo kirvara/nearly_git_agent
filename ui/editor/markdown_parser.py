@@ -1,7 +1,6 @@
 """Парсер Markdown для визуального отображения в редакторе."""
 
 import re
-from typing import List, Tuple
 
 # Имена тегов
 TAG_H1 = 'md_h1'
