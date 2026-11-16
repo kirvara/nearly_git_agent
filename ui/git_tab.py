@@ -16,4 +16,5 @@
 Этот файл сохранён, чтобы ui/gui.py не менялся:
     from ui.git_tab import build_git_tab
 """
+from ui.git.git_tab import build_git_tab  # noqa: F401
 
