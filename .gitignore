@@ -58,6 +58,9 @@ htmlcov/
 # IDE
 .spyproject/
 
+# Отчёты линтера (генерируются tools/check_style.py)
+style_report.json
+style_report.md
 
 # IDE
 .spyproject/
