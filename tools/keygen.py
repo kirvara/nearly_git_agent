@@ -65,7 +65,7 @@ def create_license(user_name: str, expires: str):
             private_key = ed25519.Ed25519PrivateKey.from_private_bytes(raw_bytes)
 
     # Формируем данные
-    payload = f"{user_name}|{expires}".encode("utf-8")
+    payload = f"{user_name}|{expires}".encode()
     signature = private_key.sign(payload).hex()
 
     license_data = {
