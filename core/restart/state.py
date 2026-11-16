@@ -33,7 +33,7 @@ class RestartState:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any] | None) -> "RestartState":
+    def from_dict(cls, data: dict[str, Any] | None) -> RestartState:
         """Восстановить из dict. Терпим к лишним/недостающим полям.
 
         При несовпадении schema_version — возвращает дефолт (пустой state).

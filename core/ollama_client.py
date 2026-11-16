@@ -55,7 +55,7 @@ class OllamaStatus:
     already_running: bool
     started_by_us: bool
     model_present: bool
-    reason: Optional[str] = None
+    reason: str | None = None
 
 
 # ==================== Существующие функции ====================

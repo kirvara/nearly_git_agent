@@ -37,7 +37,7 @@ class VerifyIssue:
 @dataclass
 class VerifyReport:
     """Результат одной или нескольких проверок."""
-    issues: List[VerifyIssue] = field(default_factory=list)
+    issues: list[VerifyIssue] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:

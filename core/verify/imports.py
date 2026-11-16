@@ -8,7 +8,8 @@
 import ast
 import os
 import sys
-from typing import Iterable, List, Optional
+from typing import List, Optional
+from collections.abc import Iterable
 
 from .base import LEVEL_ERROR, VerifyIssue, VerifyReport
 
@@ -36,7 +37,7 @@ def _module_exists(project_root: str, dotted: str) -> bool:
     return os.path.exists(pkg) or os.path.exists(mod)
 
 
-def _resolve_relative(file_path: str, project_root: str, level: int, module: Optional[str]) -> Optional[str]:
+def _resolve_relative(file_path: str, project_root: str, level: int, module: str | None) -> str | None:
     """Разрешить относительный импорт (from .x import y) в модуль проекта."""
     pkg_dir = os.path.dirname(file_path)
     for _ in range(max(level - 1, 0)):
@@ -57,7 +58,7 @@ def _is_stdlib(name: str) -> bool:
     return top in {'sys', 'os', 'ast', 're', 'json', 'uuid', 'datetime', 'typing', 'dataclasses', 'unittest', 'tempfile', 'subprocess', 'pathlib'}
 
 
-def check_imports(project_root: str, scope: Optional[List[str]] = None) -> VerifyReport:
+def check_imports(project_root: str, scope: list[str] | None = None) -> VerifyReport:
     """Проверить импорты в проекте.
 
     scope=None — весь проект (core/, ui/, tests/, main.py).

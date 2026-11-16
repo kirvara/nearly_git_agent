@@ -114,7 +114,7 @@ def run_process(root, argv, on_line, on_done, timeout=None):
         )
     except FileNotFoundError as e:
         try:
-            on_line('ОШИБКА ЗАПУСКА: файл не найден: {}'.format(e))
+            on_line(f'ОШИБКА ЗАПУСКА: файл не найден: {e}')
         except Exception:
             pass
         try:
@@ -125,7 +125,7 @@ def run_process(root, argv, on_line, on_done, timeout=None):
         return JobHandle(thread=None, proc_holder={}, done_event=done_event)
     except Exception as e:
         try:
-            on_line('ОШИБКА ЗАПУСКА: {}'.format(e))
+            on_line(f'ОШИБКА ЗАПУСКА: {e}')
         except Exception:
             pass
         try:
@@ -181,7 +181,7 @@ def run_process(root, argv, on_line, on_done, timeout=None):
                 rc = proc.wait()
         except Exception as e:
             try:
-                on_line('ОШИБКА ФОНОВОГО ПРОЦЕССА: {}'.format(e))
+                on_line(f'ОШИБКА ФОНОВОГО ПРОЦЕССА: {e}')
             except Exception:
                 pass
             rc = -1

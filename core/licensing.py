@@ -99,7 +99,7 @@ def _check_license_file(lic_path: Path) -> bool:
                 return False
 
         signature = bytes.fromhex(data.get('signature', ''))
-        payload = f"{data.get('user')}|{data.get('expires')}".encode('utf-8')
+        payload = f"{data.get('user')}|{data.get('expires')}".encode()
         pub_key = ed25519.Ed25519PublicKey.from_public_bytes(bytes.fromhex(PUBLIC_KEY_HEX))
         pub_key.verify(signature, payload)
         

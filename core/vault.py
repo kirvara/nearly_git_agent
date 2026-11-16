@@ -28,7 +28,7 @@ class VaultItem:
     full_path: str
 
 
-def split_front_matter(text: str) -> Tuple[dict, str]:
+def split_front_matter(text: str) -> tuple[dict, str]:
     """Разделить текст на метаданные (front-matter) и тело.
     
     Возвращает (dict_meta, body_str).
@@ -90,7 +90,7 @@ class VaultManager:
         for sd in subdirs:
             os.makedirs(os.path.join(self.vault_root, sd), exist_ok=True)
 
-    def list_items(self, search: str = '', content_type: str = 'Все') -> List[VaultItem]:
+    def list_items(self, search: str = '', content_type: str = 'Все') -> list[VaultItem]:
         """Получить список элементов для таблицы (с фильтрацией)."""
         items = []
         for root, _, files in os.walk(self.vault_root):
@@ -136,7 +136,7 @@ class VaultManager:
         items.sort(key=lambda x: x.modified, reverse=True)
         return items
 
-    def get_types(self) -> List[str]:
+    def get_types(self) -> list[str]:
         """Получить список уникальных типов (для Combobox фильтра)."""
         types = set()
         for root, _, files in os.walk(self.vault_root):

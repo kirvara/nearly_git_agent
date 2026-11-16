@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
+from collections.abc import Iterable
 
 # ---------------------------------------------------------------------------
 # Стандартные размеры заголовков (в пунктах)
@@ -55,7 +55,7 @@ class Paragraph:
     spans: tuple[Span, ...] = field(default_factory=tuple)
 
     @classmethod
-    def from_text(cls, text: str, **style) -> "Paragraph":
+    def from_text(cls, text: str, **style) -> Paragraph:
         """Удобный конструктор: один Span на весь абзац."""
         return cls(spans=(Span(text=text, **style),))
 

@@ -17,7 +17,8 @@
 import ast
 import os
 import re
-from typing import Iterable, List, Optional
+from typing import List, Optional
+from collections.abc import Iterable
 
 from .base import LEVEL_ERROR, LEVEL_WARNING, VerifyIssue, VerifyReport
 
@@ -43,7 +44,7 @@ def _iter_py_files(root: str) -> Iterable[str]:
                 yield os.path.join(base, name)
 
 
-def _read_utf8(path: str) -> Optional[str]:
+def _read_utf8(path: str) -> str | None:
     """Прочитать файл байтово как UTF-8. None — если не читается."""
     try:
         with open(path, 'rb') as f:
@@ -57,7 +58,7 @@ def _is_public(name: str) -> bool:
     return bool(name) and not name.startswith('_')
 
 
-def _check_file(path: str, project_root: str) -> List[VerifyIssue]:
+def _check_file(path: str, project_root: str) -> list[VerifyIssue]:
     """Проверить один файл по правилам стиля."""
     issues = []
     rel = os.path.relpath(path, project_root).replace(os.sep, '/')
@@ -130,7 +131,7 @@ def _check_file(path: str, project_root: str) -> List[VerifyIssue]:
     return issues
 
 
-def check_style(project_root: str, scope: Optional[List[str]] = None) -> VerifyReport:
+def check_style(project_root: str, scope: list[str] | None = None) -> VerifyReport:
     """Проверить стиль/PEP8 в проекте.
 
     scope=None — весь проект (core/, ui/, tests/, main.py).

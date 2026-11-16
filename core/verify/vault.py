@@ -28,7 +28,7 @@ def _is_inside(path: str, root: str) -> bool:
     return path == root or path.startswith(root + os.sep)
 
 
-def _read_text_bytes(path: str) -> Optional[str]:
+def _read_text_bytes(path: str) -> str | None:
     """Прочитать файл побайтово и декодировать UTF-8. None — если битый."""
     try:
         with open(path, 'rb') as f:
@@ -41,7 +41,7 @@ def _read_text_bytes(path: str) -> Optional[str]:
         return None
 
 
-def _parse_fm(text: str) -> Dict[str, str]:
+def _parse_fm(text: str) -> dict[str, str]:
     """Разобрать front-matter (упрощённо, без импорта core.vault)."""
     if not text.startswith('---'):
         return {}
@@ -58,7 +58,7 @@ def _parse_fm(text: str) -> Dict[str, str]:
     return meta
 
 
-def check_vault(project_root: str, scope: Optional[List[str]] = None) -> VerifyReport:
+def check_vault(project_root: str, scope: list[str] | None = None) -> VerifyReport:
     """Проверить целостность vault.
 
     scope=None — весь vault; scope=[пути] — только указанные (dynamic).
@@ -84,7 +84,7 @@ def check_vault(project_root: str, scope: Optional[List[str]] = None) -> VerifyR
     else:
         files = [_norm(p, project_root) for p in scope]
 
-    seen_ids: Dict[str, str] = {}
+    seen_ids: dict[str, str] = {}
 
     for path in files:
         # 3. Escape

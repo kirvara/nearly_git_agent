@@ -2,7 +2,7 @@
 
 import json
 import os
-from typing import Iterable
+from collections.abc import Iterable
 
 from core.projects._base import _abs, _has_git
 from core.projects.archive import archive_registry

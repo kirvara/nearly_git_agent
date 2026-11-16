@@ -49,7 +49,7 @@ def _format_name_with_aliases(cmd):
 def _dynamic_git_name(cmd):
     """Имя для dynamic_git: `git <подкоманда>`."""
     if cmd.dynamic_git:
-        return '{} <подкоманда>'.format(cmd.name)
+        return f'{cmd.name} <подкоманда>'
     return _format_name_with_aliases(cmd)
 
 
@@ -131,10 +131,10 @@ def _format_command_lines(cmd):
 
     if cmd.dynamic_git:
         base_hint = 'проброс read-only git'
-        base = '  {}{}  — {}{}'.format(prefix, name, base_hint, suffix)
+        base = f'  {prefix}{name}  — {base_hint}{suffix}'
         return [base] + _git_dynamic_lines()
 
-    return ['  {}{}  — {}{}'.format(prefix, name, cmd.hint, suffix)]
+    return [f'  {prefix}{name}  — {cmd.hint}{suffix}']
 
 
 def build_help_text(registry=None):

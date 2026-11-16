@@ -8,7 +8,8 @@
 import os
 import subprocess
 import sys
-from typing import Callable, Optional
+from typing import Optional
+from collections.abc import Callable
 
 from .base import LEVEL_ERROR, LEVEL_WARNING, VerifyIssue, VerifyReport
 
@@ -25,7 +26,7 @@ def _tail(text: str, n: int = TAIL_LINES) -> str:
 def run_tests(
     project_root: str,
     timeout: int = 300,
-    on_output: Optional[Callable[[str], None]] = None,
+    on_output: Callable[[str], None] | None = None,
 ) -> VerifyReport:
     """Прогнать tests/run_tests.py и вернуть отчёт.
 
