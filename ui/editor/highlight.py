@@ -39,13 +39,13 @@ _RE_FUNC = re.compile(r'\bdef\s+([A-Za-z_][A-Za-z0-9_]*)')
 _RE_CLASS = re.compile(r'\bclass\s+([A-Za-z_][A-Za-z0-9_]*)')
 
 
-def highlight_python(text: str) -> List[Tuple[int, int, str]]:
+def highlight_python(text: str) -> list[tuple[int, int, str]]:
     """Вернуть список (start, end, tag) для подсветки.
 
     Приоритет тегов: strings/comments > decorators > numbers > keywords.
     Перекрывающиеся диапазоны отбрасываются (сначала побеждает более ранний).
     """
-    spans: List[Tuple[int, int, str]] = []
+    spans: list[tuple[int, int, str]] = []
     occupied = []
 
     def _add(start: int, end: int, tag: str):

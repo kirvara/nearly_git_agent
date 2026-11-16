@@ -21,7 +21,7 @@ _RE_ITALIC = re.compile(r'(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)|(?<!_)_(?!_)(.+?)(
 _RE_LIST = re.compile(r'^(\s*[-*+]\s+.*|\s*\d+\.\s+.*)$', re.MULTILINE)
 
 
-def _find_code_blocks(text: str) -> List[Tuple[int, int]]:
+def _find_code_blocks(text: str) -> list[tuple[int, int]]:
     """Найти блоки кода (открывающие и закрывающие ``` на отдельных строках)."""
     blocks = []
     lines = text.splitlines(keepends=True)
@@ -47,7 +47,7 @@ def _find_code_blocks(text: str) -> List[Tuple[int, int]]:
     return blocks
 
 
-def _find_inline_code(text: str, occupied: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
+def _find_inline_code(text: str, occupied: list[tuple[int, int]]) -> list[tuple[int, int]]:
     """Найти инлайн-код (одиночные бэктики на одной строке)."""
     spans = []
     lines = text.splitlines(keepends=True)
@@ -77,7 +77,7 @@ def _find_inline_code(text: str, occupied: List[Tuple[int, int]]) -> List[Tuple[
     return spans
 
 
-def parse_markdown(text: str) -> List[Tuple[int, int, str]]:
+def parse_markdown(text: str) -> list[tuple[int, int, str]]:
     """Вернуть список (start, end, tag) для подсветки Markdown."""
     spans = []
     occupied = []

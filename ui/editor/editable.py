@@ -240,8 +240,7 @@ class EditableController:
             return
 
         total_lines = int(self._panel.text.index('end-1c').split('.')[0])
-        if line_num > total_lines:
-            line_num = total_lines
+        line_num = min(line_num, total_lines)
 
         target_index = f'{line_num}.0'
         self._panel.text.mark_set(tk.INSERT, target_index)

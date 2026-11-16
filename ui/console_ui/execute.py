@@ -122,7 +122,7 @@ def _run_git_background(gui, cmd, git_args):
     но needs_confirm=True): диалог ⚠/⛔, затем синхронный запуск
     через jobs.run_process.
     """
-    title = 'git {}'.format(cmd.name)
+    title = f'git {cmd.name}'
 
     confirm = None
     confirm_word = None

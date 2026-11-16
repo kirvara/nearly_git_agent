@@ -74,7 +74,7 @@ def _ask_confirm(gui, title, confirm, confirm_word,
         # ⛔: слово-барьер не отключается настройками никогда.
         dlg_title = confirm_title or confirm or title
         dlg_message = confirm_message or (
-            'Выполнить «{}»?\n\nДействие необратимо.'.format(title)
+            f'Выполнить «{title}»?\n\nДействие необратимо.'
         )
         return dialogs.confirm_dangerous(
             parent=gui.root,
@@ -90,7 +90,7 @@ def _ask_confirm(gui, title, confirm, confirm_word,
             return True
         dlg_title = confirm_title or title
         dlg_message = confirm_message or (
-            'Выполнить «{}»?'.format(title)
+            f'Выполнить «{title}»?'
         )
         return dialogs.confirm_changing(
             parent=gui.root,
@@ -173,7 +173,7 @@ def run_job(gui, argv, cwd=None, title='Задание', on_done=None,
             try:
                 on_done(rc)
             except Exception as e:
-                _append(gui, 'ОШИБКА on_done: {}\n'.format(e))
+                _append(gui, f'ОШИБКА on_done: {e}\n')
 
     gui.root.after(POLL_MS, poll)
     return handle

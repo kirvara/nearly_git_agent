@@ -38,13 +38,11 @@ def _center_on_parent(dlg, parent):
 
     x = px + (pw - w) // 2
     y = py + (ph - h) // 2
-    if x < 0:
-        x = 0
-    if y < 0:
-        y = 0
+    x = max(x, 0)
+    y = max(y, 0)
 
     # Явно задаём и размер, и позицию.
-    dlg.geometry('{}x{}+{}+{}'.format(w, h, x, y))
+    dlg.geometry(f'{w}x{h}+{x}+{y}')
 
 
 def _build_dialog(parent, title, message, warning, ok_text,
