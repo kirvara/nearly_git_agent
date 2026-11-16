@@ -18,6 +18,7 @@ from tkinter import messagebox
 
 from core import git_ops
 from ui.git.git_branch_indicator import refresh_branch_label
+from ui.text_helpers import attach_entry_context_menu, attach_entry_copy_bindings
 
 
 # Запрещённые в имени ветки последовательности/символы.
@@ -103,6 +104,11 @@ def ask_branch_name(gui, cwd=None):
     )
     entry.pack(fill=tk.X, padx=10)
     entry.focus_set()
+
+    # --- Хоткеи и контекстное меню для поля ввода ---
+    attach_entry_context_menu(entry, dialog)
+    attach_entry_copy_bindings(entry, dialog)
+    # ------------------------------------------------
 
     result_holder = {'result': None}
 
