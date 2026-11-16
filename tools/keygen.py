@@ -10,15 +10,12 @@
 3. Файл license.json (отдается пользователю)
 """
 
-import sys
-import json
 import argparse
-from datetime import datetime
+import json
 from pathlib import Path
 
-from cryptography.hazmat.primitives.asymmetric import ed25519
 from cryptography.hazmat.primitives import serialization
-
+from cryptography.hazmat.primitives.asymmetric import ed25519
 
 TOOLS_DIR = Path(__file__).parent
 PRIVATE_KEY_PATH = TOOLS_DIR / "private_key.pem"
