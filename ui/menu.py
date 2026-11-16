@@ -100,7 +100,11 @@ def create_menu(gui):
         label='Интерфейс...',
         command=lambda: open_interface_settings_dialog(gui),
     )
-    
+    from ui.settings_linter_dialog import open_linter_settings_dialog
+    settings_menu.add_command(
+        label='Линтер...',
+        command=lambda: open_linter_settings_dialog(gui),
+    )
     settings_menu.add_separator()
     
     from ui.settings_reset_dialog import open_reset_settings_dialog
