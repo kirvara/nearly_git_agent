@@ -85,6 +85,9 @@ DEFAULT_SETTINGS = {
     'editor_read_only': False,
     'console_clear_before_show': True,
 
+    # --- Линтер ---
+    'linter_mode': 'simple',  # 'strict' | 'soft' | 'simple'
+
     # --- Служебное (в UI не показывать) ---
     'last_archive_time': 0,
 }
@@ -252,3 +255,15 @@ def ensure_settings_file(path=None):
         data = dict(DEFAULT_SETTINGS)
         save_settings(data, path)
         return data, True
+
+
+def get_linter_mode() -> str:
+    """Вернуть режим линтера из настроек (strict/soft/simple).
+
+    Если в настройках некорректное значение — возвращает 'simple'.
+    """
+    settings = load_settings()
+    mode = settings.get('linter_mode', 'simple')
+    if mode not in ('strict', 'soft', 'simple'):
+        return 'simple'
+    return mode
