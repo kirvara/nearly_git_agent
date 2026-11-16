@@ -2,9 +2,9 @@
 """Тесты для core.editor_io."""
 
 import os
+import shutil
 import sys
 import tempfile
-import shutil
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

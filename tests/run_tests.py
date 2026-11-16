@@ -3,9 +3,9 @@
 Универсальный запуск тестов (NGA или текущего проекта).
 """
 
-import unittest
-import sys
 import os
+import sys
+import unittest
 
 # Принудительно utf-8 для stdout
 if hasattr(sys.stdout, 'reconfigure'):

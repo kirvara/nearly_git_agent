@@ -13,7 +13,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 from core.syntax_check import collect_editor_errors, ensure_clean, ensure_clean_files
 
 
-
 class TestCollectEditorErrors(unittest.TestCase):
     """Проверка collect_editor_errors на .py и .md."""
 

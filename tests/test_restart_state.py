@@ -2,7 +2,7 @@
 
 import unittest
 
-from core.restart.state import RestartState, SCHEMA_VERSION
+from core.restart.state import SCHEMA_VERSION, RestartState
 
 
 class RestartStateTest(unittest.TestCase):

@@ -9,8 +9,12 @@ fallback на DEFAULT_AREAS, фильтрация не-строк.
 import unittest
 
 from core.commit_areas import (
-    DEFAULT_AREAS, get_areas, is_valid_scope, remember_scope,
+    DEFAULT_AREAS,
+    get_areas,
+    is_valid_scope,
+    remember_scope,
 )
+
 
 class TestGetAreasDefaults(unittest.TestCase):
     """Fallback на DEFAULT_AREAS."""

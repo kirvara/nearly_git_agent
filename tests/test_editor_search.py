@@ -1,5 +1,6 @@
  # -*- coding: utf-8 -*-
 import unittest
+
 from core.editor_search import find_all, get_line_col
 
 

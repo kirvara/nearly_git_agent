@@ -1,22 +1,22 @@
 # -*- coding: utf-8 -*-
 """Тесты для модуля core.settings."""
 
-import unittest
-import os
-import sys
 import json
-import tempfile
+import os
 import shutil
+import sys
+import tempfile
+import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.settings import (
     DEFAULT_SETTINGS,
     SERVICE_KEYS,
+    ensure_settings_file,
     get_settings_path,
     load_settings,
     save_settings,
-    ensure_settings_file,
 )
 
 

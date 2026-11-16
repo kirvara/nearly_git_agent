@@ -7,7 +7,13 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from ui.editor.markdown_parser import parse_markdown, TAG_H1, TAG_BOLD, TAG_CODE, TAG_LIST
+from ui.editor.markdown_parser import (
+    TAG_BOLD,
+    TAG_CODE,
+    TAG_H1,
+    TAG_LIST,
+    parse_markdown,
+)
 
 
 class TestMarkdownParser(unittest.TestCase):

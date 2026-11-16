@@ -4,7 +4,6 @@ import unittest
 
 from core.console import git_jobs
 
-
 READ_ONLY_EXPECTED = [
     'blame', 'branch', 'diff', 'fetch', 'log', 'reflog', 'remote', 'show',
     'status',

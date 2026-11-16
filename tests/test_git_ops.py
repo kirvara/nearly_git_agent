@@ -3,21 +3,21 @@
 Тесты для модуля core.git_ops.
 """
 
-import unittest
 import os
-import sys
-import subprocess
-import tempfile
 import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.git_ops import (
-    has_commits,
-    get_last_commit_message,
     amend_commit_message,
-    git_commit,
     detect_scope,
+    get_last_commit_message,
+    git_commit,
+    has_commits,
 )
 
 

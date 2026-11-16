@@ -2,15 +2,15 @@
 """Тесты L4: проверка стиля (core/verify/style.py)."""
 
 import os
+import shutil
 import sys
 import tempfile
-import shutil
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.verify.style import check_style
 from core.verify.base import LEVEL_ERROR, LEVEL_WARNING
+from core.verify.style import check_style
 
 
 def _write(root, rel, text):

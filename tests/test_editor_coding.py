@@ -10,7 +10,7 @@
 
 import unittest
 
-from ui.editor.coding import decode_bytes, BINARY_CHECK_BYTES
+from ui.editor.coding import BINARY_CHECK_BYTES, decode_bytes
 
 
 class TestConstants(unittest.TestCase):

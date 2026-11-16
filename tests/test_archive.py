@@ -21,8 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core.archive import (  # noqa: E402
     ARCHIVES_DIRNAME,
     MANIFEST_NAME,
-    ArchiveReason,
     Archiver,
+    ArchiveReason,
     collect_changed_files,
     copy_to_cloud,
     should_archive,

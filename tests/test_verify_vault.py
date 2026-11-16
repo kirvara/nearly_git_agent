@@ -2,15 +2,15 @@
 """Тесты L2: проверка целостности vault (core/verify/vault.py)."""
 
 import os
+import shutil
 import sys
 import tempfile
-import shutil
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.verify.vault import check_vault, VAULT_SUBDIRS
 from core.verify.base import LEVEL_ERROR, LEVEL_WARNING
+from core.verify.vault import VAULT_SUBDIRS, check_vault
 
 
 def _write_bytes(root, rel, text):

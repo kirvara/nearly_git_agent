@@ -18,11 +18,11 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.files import (  # noqa: E402
+    IGNORED_DIRS,
+    IGNORED_PATTERNS,
     ChangedFile,
     DirEntry,
     FileSystemExplorer,
-    IGNORED_DIRS,
-    IGNORED_PATTERNS,
     get_changed_files,
     is_ignored_dir,
     is_ignored_path,

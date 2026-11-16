@@ -7,7 +7,7 @@
 import unittest
 from unittest.mock import patch
 
-from core.git_ops import git_ls_files, GIT_PREFIX
+from core.git_ops import GIT_PREFIX, git_ls_files
 
 
 def _ok(stdout=''):

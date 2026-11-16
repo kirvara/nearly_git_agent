@@ -4,10 +4,8 @@
 
 import unittest
 
-from core.console import commands
-from core.console import git_jobs
+from core.console import commands, git_jobs
 from core.console import help as help_mod
-
 
 CANONICAL_NAMES = [
     'помощь',

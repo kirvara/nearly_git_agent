@@ -10,8 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.archive_flow import do_archive_once
 from core.archive import ArchiveReason
+from core.archive_flow import do_archive_once
 
 
 class ArchiveFlowSyntaxTest(unittest.TestCase):

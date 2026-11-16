@@ -9,12 +9,12 @@
 import unittest
 
 from core.versioning import (
+    THRESHOLD_X,
+    THRESHOLD_Y,
     calculate_change_percent,
     compute_new_version,
-    parse_version,
     format_version,
-    THRESHOLD_Y,
-    THRESHOLD_X,
+    parse_version,
 )
 
 

@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.restart.state import RestartState
 from core.restart import store
+from core.restart.state import RestartState
 
 
 class RestartStoreTest(unittest.TestCase):

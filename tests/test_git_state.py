@@ -11,13 +11,13 @@ import shutil
 import tempfile
 import unittest
 
-from core.shell_ops import run_command
 from core.git_state import (
-    is_detached_head,
-    in_progress_operation,
     conflicted_files,
     has_changes,
+    in_progress_operation,
+    is_detached_head,
 )
+from core.shell_ops import run_command
 
 
 def _git(args, cwd):

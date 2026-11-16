@@ -2,17 +2,20 @@
 """Тесты для core.syntax_check."""
 
 import os
+import shutil
 import sys
 import tempfile
-import shutil
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.syntax_check import (
-    check_syntax, SyntaxIssue,
-    check_text, check_json,
+    SyntaxIssue,
+    check_json,
+    check_syntax,
+    check_text,
 )
+
 
 class TestCheckSyntax(unittest.TestCase):
 

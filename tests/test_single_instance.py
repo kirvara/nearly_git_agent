@@ -2,21 +2,21 @@
 """Тесты для core.single_instance."""
 
 import os
+import shutil
 import sys
 import tempfile
-import shutil
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.single_instance import (
-    get_lock_path,
-    acquire_lock,
+    LOCK_FILENAME,
+    _is_process_alive,
     _read_pid,
     _remove_lock,
-    _is_process_alive,
-    LOCK_FILENAME,
+    acquire_lock,
+    get_lock_path,
 )
 
 

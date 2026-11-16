@@ -7,7 +7,13 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.verify.base import VerifyIssue, VerifyReport, LEVEL_ERROR, LEVEL_WARNING, LEVEL_INFO
+from core.verify.base import (
+    LEVEL_ERROR,
+    LEVEL_INFO,
+    LEVEL_WARNING,
+    VerifyIssue,
+    VerifyReport,
+)
 
 
 class TestVerifyIssue(unittest.TestCase):

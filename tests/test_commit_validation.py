@@ -7,10 +7,10 @@
 import unittest
 
 from core.commit_validation import (
-    validate_commit_message,
-    check_infinitive,
-    SUBJECT_MAX,
     BODY_LINE_MAX,
+    SUBJECT_MAX,
+    check_infinitive,
+    validate_commit_message,
 )
 
 

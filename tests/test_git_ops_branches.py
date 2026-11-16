@@ -6,10 +6,10 @@ from unittest.mock import patch
 
 from core.git_ops import (
     GIT_PREFIX,
-    git_current_branch,
-    git_branch_list,
     git_branch_create,
+    git_branch_list,
     git_branch_switch,
+    git_current_branch,
 )
 
 

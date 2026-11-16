@@ -3,15 +3,15 @@
 Тесты для модуля core.file_ops.
 """
 
-import unittest
 import os
-import tempfile
 import shutil
 import sys
+import tempfile
+import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.file_ops import read_file, write_file, file_exists
+from core.file_ops import file_exists, read_file, write_file
 
 
 class TestFileOps(unittest.TestCase):

@@ -12,8 +12,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core import licensing
 from cryptography.hazmat.primitives.asymmetric import ed25519
+
+from core import licensing
 
 
 def _iso(days_from_now: int) -> str:

@@ -20,7 +20,6 @@ import tempfile
 
 from core import settings as _app_settings
 
-
 # Временная папка на весь прогон тестов
 _TESTS_TMPDIR = tempfile.mkdtemp(prefix='nga_tests_settings_')
 _TESTS_SETTINGS_PATH = os.path.join(_TESTS_TMPDIR, 'settings.json')

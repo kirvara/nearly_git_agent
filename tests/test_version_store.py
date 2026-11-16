@@ -7,15 +7,15 @@ import tempfile
 import unittest
 
 from core.version_store import (
-    load_versions,
-    save_versions,
-    get_file_version,
-    set_file_version,
-    get_program_version,
-    set_program_version,
-    get_versions_path,
     DEFAULT_FILE_VERSION,
     DEFAULT_PROGRAM_VERSION,
+    get_file_version,
+    get_program_version,
+    get_versions_path,
+    load_versions,
+    save_versions,
+    set_file_version,
+    set_program_version,
 )
 
 

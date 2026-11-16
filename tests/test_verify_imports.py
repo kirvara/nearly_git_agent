@@ -2,15 +2,15 @@
 """Тесты L3: проверка импортов (core/verify/imports.py)."""
 
 import os
+import shutil
 import sys
 import tempfile
-import shutil
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.verify.imports import check_imports
 from core.verify.base import LEVEL_ERROR
+from core.verify.imports import check_imports
 
 
 def _write(root, rel, text):

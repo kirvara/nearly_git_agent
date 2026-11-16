@@ -10,11 +10,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from core.version_service import (
-    update_versions_after_commit,
-    _read_worktree_file,
-)
 from core import version_store
+from core.version_service import (
+    _read_worktree_file,
+    update_versions_after_commit,
+)
 
 
 def _ok(stdout=''):

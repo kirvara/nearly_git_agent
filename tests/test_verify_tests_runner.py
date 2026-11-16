@@ -5,16 +5,16 @@
 """
 
 import os
+import shutil
 import sys
 import tempfile
-import shutil
 import unittest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.verify.tests_runner import run_tests, SUCCESS_MARKER
 from core.verify.base import LEVEL_ERROR, LEVEL_WARNING
+from core.verify.tests_runner import SUCCESS_MARKER, run_tests
 
 
 def _make_runner(root):

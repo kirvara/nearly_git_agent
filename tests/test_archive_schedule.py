@@ -9,8 +9,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.archive_schedule import (
     MAX_EMPTY_TICKS,
-    should_skip_tick,
     next_empty_ticks,
+    should_skip_tick,
 )
 
 

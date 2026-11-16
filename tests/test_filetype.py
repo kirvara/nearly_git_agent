@@ -8,9 +8,13 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.filetype import (
+    JSON,
+    MARKDOWN,
+    OTHER,
+    PYTHON,
+    TEXT,
     get_file_type,
     is_checked_type,
-    PYTHON, JSON, MARKDOWN, TEXT, OTHER,
 )
 
 
