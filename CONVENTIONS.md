@@ -40,15 +40,15 @@ git-операции. Использует локальную модель че�
   публикации). Не выкладывайте исходники в открытые
   репозитории и не передавайте третьим лицам.
 
-## Архитектура (актуально на 2026-11-07)
+## Архитектура (актуально на 2026-11-16)
 
 core/ — бизнес-логика:
 - agent.py — класс Agent, маршрутизация команд
 - file_ops.py — чтение/запись файлов
 - shell_ops.py — запуск shell-команд (run_command)
 - ollama_client.py — обёртка Ollama API
-- git_ops.py — git-операции (status, log, diff, commit,
-  branch, amend, add, ...)
+- git_ops/ — git-операции (пакет: _base, status, branch,
+  commit, log)
 - git_state.py — диагностика перед коммитом (has_changes,
   detached HEAD, конфликты, in-progress операции)
 - commit_helper.py — разбор ответа модели на поля коммита
@@ -61,25 +61,34 @@ core/ — бизнес-логика:
 - pdf_exporter.py — конвертация .docx в .pdf через LibreOffice
 - settings.py, journal.py, version_store.py — настройки,
   журнал архивации, версии файлов
+- version_service.py — обновление версий после коммита
 - syntax_check.py, syntax/barrier.py — проверка синтаксиса
+- console/ — ядро вкладки «Консоль» (jobs.py)
 - restart/ — мягкая перезагрузка
 
 ui/ — интерфейс (Tkinter):
-- gui.py — главное окно, вкладки
+- gui.py — главное окно, вкладки (единый источник правды —
+  agent.cwd / project_root)
 - menu.py — главное меню
 - console_ui/ — вкладка «Консоль» (tab, execute, find,
   clipboard, scroll)
 - editor/ — вкладка «Редактор» (editable, preview, toolbar)
 - git/ — вкладка «Git» (toolbar, commit_panel, commit,
-  commit_dialog, output, branches, archive)
+  commit_dialog, output, branches, archive,
+  branch_indicator, commit/flow, commit/runner_tests)
 - files_tab.py, tests_tab.py, repos_tab.py — вкладки
-  «Файлы», «Тесты», «Проекты»
+  «Файлы», «Тесты», «Проекты» (берут agent.cwd; repos_tab
+  запоминает .last_project)
+- text_helpers.py — хоткеи и контекстное меню для
+  Entry/Text/Combobox (привязка по keycode)
+- spinner.py — анимация точками (слово + «...», например «Идёт...»,
+  «Выполняется...») для индикации выполнения
 - settings_*_dialog.py — диалоги настроек
 - restart_ui.py, close_ui.py, archive_tick.py — рестарт,
   закрытие, таймер архивации
 
 main.py — точка входа.
-tests/ — тесты (unittest, 874 теста на 2026-11-07).
+tests/ — тесты (unittest, 875+ тестов на 2026-11-16).
 
 ## Зависимости
 - python-docx>=1.0 — экспорт в Word (.docx).
@@ -89,7 +98,7 @@ tests/ — тесты (unittest, 874 теста на 2026-11-07).
 - LibreOffice (системная, не Python) — требуется для
   экспорта в PDF (soffice --headless --convert-to pdf).
 
-В проекте нет requirements.txt (на 2026-11-07). Зависимости
+В проекте нет requirements.txt (на 2026-11-16). Зависимости
 ставятся вручную. Зафиксировать их в requirements.txt —
 отдельная задача.
 
@@ -97,42 +106,3 @@ tests/ — тесты (unittest, 874 теста на 2026-11-07).
 Все тесты (через основной раннер):
 ```cmd
 python tests\run_tests.py
-
-Тесты пишутся на unittest (классы, наследующиеся от
-unittest.TestCase, методы test_*). Для временных файлов
-используется tempfile.TemporaryDirectory() или
-tempfile.mkstemp(). Тесты не должны оставлять артефактов
-в рабочей директории проекта.
-
-Запуск конкретного файла:
-
-cmd
-python -m unittest tests.test_pdf_exporter -v
-Коммиты
-Строго по областям (Conventional Commits). Title в инфинитиве,
-≤ 50 символов. 11 типов коммитов: feat, fix, docs, test, chore,
-refactor, style, perf, build, ci, revert.
-Тип выбирается в GUI вручную (по умолчанию feat — не забывать
-переключать на docs/fix/test/chore).
-
-После правок ui/* или core/* — перезапускать приложение.
-Untracked-файлы в GUI-коммит попадают через диалог выбора файлов.
-
-Текущие задачи (актуально на 2026-11-07)
-Актуализация ARCHITECTURE.md.
-
-Добавление пункта «Установите Git» в README.
-
-Roadmap: кнопка «Индекс» в GUI (человеческий обзор
-staged/unstaged/untracked), requirements.txt.
-
-text
-
-**Что изменилось:**
-- В блоке «Зависимости» LibreOffice теперь описан как *требуемый* для PDF.
-- Добавлен `pdf_exporter.py` в дерево `core/`.
-- Количество тестов обновлено: **874**.
-- Добавлен раздел «Безопасность и сеть» (по плану: «сетевые API нет, библиотеки можно», «публикация запрещена, проект не дошёл до стадии публикации»).
-- Добавлен раздел «Коммиты» (11 типов).
-- Добавлен раздел «Текущие задачи».
-- Уточнены правила тестов (`TemporaryDirectory`).

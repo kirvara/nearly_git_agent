@@ -6,20 +6,17 @@ source: NGA
 status: active
 ---
 
-# ТестАрхитектура
-Архитектура NearlyGitAgent
+# Архитектура NearlyGitAgent
 
 Этот документ — карта памяти для разработчиков и для самого автора.
-Здесь описано как устроен проект, где лежит логика и как связаны части системы.
+Здесь описано, как устроен проект, где лежит логика и как связаны части системы.
 
 Главный принцип: Ядро отдельно, UI отдельно
 
 Логика (бизнес-правила) находится в папке core/. Интерфейс (кнопки, окна) — в
 папке ui/. UI никогда не содержит логики, он только вызывает функции из core и
 показывает результат.
-
 ### Структура проекта (актуально на 2026-11-07)
-
 ```
 nearly_git_agent/
 ├── core/ # Логика (не зависит от tkinter)
@@ -28,8 +25,12 @@ nearly_git_agent/
 │ ├── file_ops.py # Чтение/запись файлов
 │ ├── shell_ops.py # Запуск shell-команд (run_command)
 │ ├── ollama_client.py # Обёртка Ollama API
-│ ├── git_ops.py # git-операции (status, log, diff, commit,
-│ │ # branch, amend, add, ls-files, show, ...)
+│ ├── git_ops/ # git-операции (пакет)
+│ │ ├── _base.py # git (обёртка subprocess)
+│ │ ├── status.py # git_status, git_status_porcelain, git_diff, detect_scope
+│ │ ├── branch.py # git_current_branch, git_branch_list, git_branch_create, git_branch_switch
+│ │ ├── commit.py # git_commit, git_commit_files, git_ls_files, git_show_file, amend_commit_message
+│ │ └── log.py # git_log, has_commits
 │ ├── git_state.py # Диагностика перед коммитом (has_changes,
 │ │ # detached HEAD, конфликты, in-progress)
 │ ├── commit_helper.py # Разбор ответа модели на поля коммита
@@ -43,10 +44,13 @@ nearly_git_agent/
 │ ├── settings.py # Настройки
 │ ├── journal.py # Журнал архивации
 │ ├── version_store.py # Версии файлов
+│ ├── version_service.py # Обновление версий после коммита
 │ ├── syntax_check.py # Проверка синтаксиса (collect, ensure_clean)
 │ ├── syntax/ # Пакет проверки (barrier.py и др.)
 │ ├── archive_flow.py # Оркестрация архивации (если есть)
 │ ├── editor_search.py # Поиск по тексту (если используется)
+│ ├── console/ # Ядро вкладки «Консоль»
+│ │ └── jobs.py # Запуск процессов, JobHandle
 │ └── restart/ # Мягкая перезагрузка
 │
 ├── ui/ # Интерфейс (Tkinter)
@@ -67,22 +71,27 @@ nearly_git_agent/
 │ │ ├── git_toolbar.py # Кнопки Статус/Лог/Диф + ветка
 │ │ ├── git_commit_panel.py # Панель коммита (Тип/Область/...)
 │ │ ├── git_commit.py # Логика коммита (do_commit, generate)
-│ │ ├── git_commit_dialog.py# Диалог выбора файлов
+│ │ ├── git_commit_dialog.py # Диалог выбора файлов
 │ │ ├── git_output.py # Область вывода
-│ │ ├── git_branches.py # Ветки (создание/переключение)
+│ │ ├── git_branches.py # Ветки (создание/переключение), хоткеи в поле имени
+│ │ ├── git_branch_indicator.py # Лейбл ветки (берёт agent.cwd)
 │ │ ├── git_archive.py # Архивация
-│ │ ├── git_branch_indicator.py
-│ │ └── git_ops_actions.py # Проброс операций
+│ │ ├── git_ops_actions.py # Проброс операций
+│ │ └── commit/ # Подпакет коммита
+│ │ ├── flow.py # continue_commit
+│ │ └── runner_tests.py # Прогон тестов перед коммитом (берёт agent.cwd)
 │ ├── files_tab.py # Вкладка «Файлы» (Проект/Vault)
-│ ├── tests_tab.py # Вкладка «Тесты»
-│ ├── repos_tab.py # Вкладка «Проекты»
+│ ├── tests_tab.py # Вкладка «Тесты» (берёт agent.cwd)
+│ ├── repos_tab.py # Вкладка «Проекты» (запоминает .last_project)
 │ ├── editor_tab.py # Сборка вкладки «Редактор»
+│ ├── text_helpers.py # Хоткеи и контекстное меню для Entry/Text/Combobox
+│ ├── spinner.py # Анимация «⏳»
 │ ├── settings_*_dialog.py # Диалоги настроек
 │ ├── restart_ui.py # Мягкий перезапуск
 │ ├── close_ui.py # Закрытие
 │ └── archive_tick.py # Таймер архивации
 │
-├── tests/ # Юнит-тесты (unittest, 874 теста)
+├── tests/ # Юнит-тесты (unittest, 875+ тестов)
 ├── vault/ # Хранилище (вне Git, в .gitignore)
 │ ├── instructions/ # Инструкции
 │ ├── schemas/ # Схемы
@@ -91,55 +100,97 @@ nearly_git_agent/
 │ └── capsules/ # Капсулы сессий
 ├── main.py # Точка входа
 └── README.md, USER_GUIDE.md, CONVENTIONS.md, ARCHITECTURE.md
-
 ```
 ## Ключевые модули
 
-### Ядро: 
+### Ядро:
 
 core/files.py — собирает список изменённых файлов через git status --porcelain.
 Игнорирует .git, pycache, archives, vault. get_vault_files — для дельта-архива
 (Git не видит vault/).
-git_ops.py — все git-операции: has_commits, amend_commit_message, git_status,
-git_status_porcelain, git_log, git_diff, git_current_branch, git_head_hash,
-git_branch_list, git_branch_create, git_branch_switch, git_commit, git_ls_files,
-git_show_file, git_commit_files, detect_scope, run_git_args. Префикс GIT_PREFIX
-отключает экранирование не-ASCII путей (core.quotepath=false).
-git_state.py — диагностика перед коммитом: has_changes, is_detached_head,
+
+core/git_ops/ — все git-операции (пакет):
+- status.py — has_commits, git_status, git_status_porcelain, git_log,
+  git_diff, detect_scope.
+- branch.py — git_current_branch, git_branch_list, git_branch_create,
+  git_branch_switch.
+- commit.py — git_commit, git_commit_files, git_ls_files, git_show_file,
+  amend_commit_message.
+- log.py — git_log, has_commits.
+Префикс GIT_PREFIX (в _base.py) отключает экранирование не-ASCII путей
+(core.quotepath=false).
+
+core/git_state.py — диагностика перед коммитом: has_changes, is_detached_head,
 in_progress_operation (merge/rebase/cherry-pick/revert/am/bisect),
 conflicted_files.
-licensing.py — Free/Pro. Dev-режим (NGA_DEV=1 или dev.mode), проверка
-Ed25519-подписи, срок действия (до конца дня expires), get_license_info.
-projects.py — реестр проектов (projects.json), корзина (projects_trash.json),
-архивация реестра, merge/scan/trash/restore/purge.
-vault.py — Хранилище: split_front_matter, merge_front_matter, VaultManager
+
+core/licensing.py — Free/Pro. Dev-режим (NGA_DEV=1 или dev.mode), проверка
+Ed25519-подписи, срок действия, get_license_info.
+
+core/projects.py — реестр проектов (projects.json), корзина
+(projects_trash.json), архивация реестра, merge/scan/trash/restore/purge.
+
+core/vault.py — Хранилище: split_front_matter, merge_front_matter, VaultManager
 (list_items, get_types, create_file, create_empty, save_content).
-word_exporter.py — export_to_docx(py_text, docx_path, title) через python-docx.
+
+core/word_exporter.py — export_to_docx через python-docx.
 Страницы по заголовкам-разделителям или каждые 60 строк.
-pdf_exporter.py — export_docx_to_pdf(docx_path, pdf_path) через LibreOffice
+
+core/pdf_exporter.py — export_docx_to_pdf(docx_path, pdf_path) через LibreOffice
 (soffice --headless --convert-to pdf). Возвращает (ok, message).
-syntax_check.py + syntax/barrier.py — проверка синтаксиса
+
+core/syntax_check.py + syntax/barrier.py — проверка синтаксиса
 (collect_editor_errors, ensure_clean, check_changed_files). Барьер блокирует
 сохранение/коммит/архивацию при ошибках.
 
-### Интерфейс: 
+core/version_service.py — update_versions_after_commit (обновляет версии
+файлов после коммита).
+
+### Интерфейс:
 
 ui/gui.py — главное окно, вкладки (Консоль, Тесты, Git, Файлы, Редактор,
-Проекты), делегаты в модули (console_ui/, editor/, git/, menu.py, restart_ui.py,
-close_ui.py, archive_tick.py).
-menu.py — главное меню: Файл (Выход, Перезапуск, Экспорт в Word, Экспорт в PDF),
-Правка (Вырезать/Копировать/Вставить, Выделить всё, Найти, Разбить по 80
-символов, Корзина), Настройки (Коммит, Архивация, Интерфейс, Сброс), Архивация
-(дельта/полная), Помощь.
-editor/editable.py — контроллер редактора: сохранение, поиск, проверка
+Проекты), делегаты в модули. Единый источник правды для пути проекта:
+self.project_root = Path(self.agent.cwd). Все вкладки берут контекст
+проекта из agent.cwd.
+
+ui/menu.py — главное меню: Файл (Выход, Перезапуск, Экспорт в Word, Экспорт в
+PDF), Правка (Вырезать/Копировать/Вставить, Выделить всё, Найти, Разбить по 80
+символов, Корзина), Настройки (Коммит, Архивация, Интерфейс, Сброс),
+Архивация (дельта/полная), Помощь.
+
+ui/editor/editable.py — контроллер редактора: сохранение, поиск, проверка
 синтаксиса, переход на строку, форматирование (Markdown/визуальные теги),
 «Разбить по 80», экспорт в Word (export_to_word), экспорт в PDF (export_to_pdf),
 кнопка «Код» (apply_code_block).
-git/git_commit.py — логика коммита: do_commit, check_git_state_before_commit,
+
+ui/git/git_commit.py — логика коммита: do_commit, check_git_state_before_commit,
 continue_commit, run_tests_for_commit (тесты перед коммитом),
 ask_files_for_commit (выборочный staging через диалог).
-editor/preview.py — tk.Text с методом _extract_body() (отрезает служебную шапку
-пути/кодировки).
+
+ui/git/git_branch_indicator.py — лейбл текущей ветки. При cwd=None берёт
+gui.agent.cwd / gui.project_root (а не os.getcwd()), поэтому показывает
+ветку текущего проекта, а не NGA.
+
+ui/git/git_branches.py — диалоги создания/переключения веток. Поле ввода
+имени ветки использует ui/text_helpers.py (хоткеи Ctrl+C/V/X/A и контекстное
+меню по правому клику).
+
+ui/tests_tab.py — вкладка «Тесты». _active_project_root(gui) берёт
+agent.cwd, поэтому запускает тесты текущего проекта, а не NGA.
+
+ui/repos_tab.py — вкладка «Проекты». При переключении проекта
+_save_last_project пишет путь в .last_project (для батника). Переключение
+происходит через рестарт NGA с --cwd.
+
+ui/text_helpers.py — утилиты для полей ввода:
+- attach_entry_context_menu / attach_entry_copy_bindings — для tk.Entry.
+- attach_context_menu / attach_copy_select_bindings — для tk.Text.
+- attach_combobox_context_menu — для ttk.Combobox.
+Хоткеи привязаны к keycode (86=V, 67=C, 88=X, 65=A), поэтому работают
+в любой раскладке (русской и английской).
+
+ui/editor/preview.py — tk.Text с методом _extract_body() (отрезает служебную
+шапку пути/кодировки).
 
 ### Как это работает вместе (Пример: коммит через GUI)
 
@@ -148,50 +199,39 @@ editor/preview.py — tk.Text с методом _extract_body() (отрезае�
 
 do_commit (в git_commit.py) собирает CC-сообщение, проверяет scope и форму.
 
-Если включён tests_before_commit — run_tests_for_commit запускает python
-tests/run_tests.py в фоне. При падении тестов коммит отменяется.
+Если включён tests_before_commit — run_tests_for_commit (в
+ui/git/commit/runner_tests.py) запускает python tests/run_tests.py
+в папке текущего проекта (gui.agent.cwd). При падении тестов коммит
+отменяется.
 
 continue_commit:
-
-check_git_state_before_commit (если git_status_check): блокирует при
-merge/rebase/конфликтах, спрашивает про detached HEAD, блокирует при
-has_changes=False;
-
-ask_files_for_commit (если confirm_before_commit): диалог выбора файлов
-(выборочный staging);
-
-барьер синтаксиса (check_changed_files);
-
-git_ops.git_commit(header, body, files=...): git add -A (или git add -- <files>)
-+ git commit.
+- check_git_state_before_commit (если git_status_check): блокирует при
+  merge/rebase/конфликтах, спрашивает про detached HEAD, блокирует при
+  has_changes=False;
+- ask_files_for_commit (если confirm_before_commit): диалог выбора файлов
+  (выборочный staging);
+- барьер синтаксиса (check_changed_files);
+- git_ops.git_commit(header, body, files=...): git add -A (или
+  git add -- <files>) + git commit.
 
 on_commit_result: вывод в git_output, обновление версий
 (version_service.update_versions_after_commit).
 
 ### Работа с Vault
 
-Папка vault/ — хранилище инструкций и капсул. Она не в Git (добавлена в .gitignore).
-Файлы в Vault имеют YAML-заголовок:
+Папка vault/ — хранилище инструкций и капсул. Она не в Git (добавлена в
+.gitignore). Файлы в Vault имеют YAML-заголовок (id, title, category).
+split_front_matter в core/vault.py отрезает YAML, чтобы редактор показывал
+только текст.
 
+### Как добавить новую функцию (Алгоритм)
 
-id: 123
-title: Название
-category: capsules
-
-
-split_front_matter в core/vault.py отрезает YAML, чтобы редактор показывал только текст.
-
-Как добавить новую функцию (Алгоритм)
-
-Ядро (core/) — чистая функция/класс, без tkinter.
-
-Тесты (tests/) — юнит-тест (unittest, tempfile). Убедиться, что проходит.
-
-Контроллер (ui/.../editable.py или аналог) — метод, который берёт данные из UI, передаёт в ядро, обновляет UI.
-
-Интерфейс (ui/..._toolbar.py или ..._tab.py) — кнопка или поле.
-
-Связка — в файле сборки (editor_tab.py) связать кнопку с методом через wire() или лямбду.
+1. Ядро (core/) — чистая функция/класс, без tkinter.
+2. Тесты (tests/) — юнит-тест (unittest, tempfile). Убедиться, что проходит.
+3. Контроллер (ui/.../editable.py или аналог) — метод, который берёт данные
+   из UI, передаёт в ядро, обновляет UI.
+4. Интерфейс (ui/..._toolbar.py или ..._tab.py) — кнопка или поле.
+5. Связка — в файле сборки (editor_tab.py) связать кнопку с методом.
 
 ## Как работают тесты
 
@@ -200,35 +240,30 @@ split_front_matter в core/vault.py отрезает YAML, чтобы редак
 ### Основной запуск:
 
 python tests\run_tests.py
-(кастомный раннер, 874 теста на 2026-11-07).
+
+(кастомный раннер, 875+ тестов на 2026-11-16).
 
 ### Точечный запуск модуля:
 
-
 python -m unittest tests.test_licensing -v
-
 
 ### Альтернатива:
 
 python -m unittest discover -s tests -p "test_*.py" -q
 
-
-Если тесты падают — коммит делать запрещено. В GUI есть чекбокс «Прогонять тесты
-перед коммитом»: при падении коммит не создаётся (автоматический барьер).
-Консоль — альтернатива, не «единственная истина».
+Если тесты падают — коммит делать запрещено. В GUI есть чекбокс «Прогонять
+тесты перед коммитом»: при падении коммит не создаётся (автоматический
+барьер). Вкладка «Тесты» (ui/tests_tab.py) тоже запускает тесты текущего
+проекта (через agent.cwd).
 
 ### Соглашения по коду
 
-Логика — в core: если функция не рисует пиксели и не обрабатывает клики — она в
-core/
-
-Один файл — одна ответственность: не пихать всё в gui.py.
-
-Чистые функции: принимать данные, возвращать результат, не менять глобальное
-состояние.
-
-Docstrings: краткие для всех функций в core/.
-
-Коммиты — Conventional Commits: feat, fix, docs, style, refactor, test, chore,
-perf, build, ci, revert. Title в инфинитиве ≤ 50 символов, тело 300-350 символов
-при нетривиальном изменении.
+- Логика — в core: если функция не рисует пиксели и не обрабатывает клики —
+  она в core/.
+- Один файл — одна ответственность: не пихать всё в gui.py.
+- Чистые функции: принимать данные, возвращать результат, не менять
+  глобальное состояние.
+- Docstrings: краткие для всех функций в core/.
+- Коммиты — Conventional Commits: 11 типов (feat, fix, docs, style, refactor,
+  test, chore, perf, build, ci, revert). Title в инфинитиве ≤ 50 символов,
+  тело ≤ 72 символа в строке (300–350 символов при нетривиальном изменении).
