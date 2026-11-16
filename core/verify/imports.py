@@ -11,7 +11,7 @@ import os
 import sys
 from typing import Iterable, List, Optional
 
-from .base import VerifyIssue, VerifyReport, LEVEL_ERROR, LEVEL_WARNING
+from .base import LEVEL_ERROR, LEVEL_WARNING, VerifyIssue, VerifyReport
 
 # Внешние (не stdlib) пакеты, которые разрешены. Дополнять по мере надобности.
 _EXTERNAL_ALLOW = set()

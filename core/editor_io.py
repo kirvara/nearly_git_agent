@@ -11,11 +11,12 @@
 import os
 
 from core.filetype import (
-    get_file_type, is_checked_type,
-    PYTHON, JSON,
+    JSON,
+    PYTHON,
+    get_file_type,
+    is_checked_type,
 )
-from core.syntax_check import check_text, check_json
-
+from core.syntax_check import check_json, check_text
 
 # ---------------------------------------------------------------------------
 # Публичная функция

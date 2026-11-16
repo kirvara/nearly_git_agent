@@ -7,9 +7,9 @@ Vault лежит вне git (в .gitignore), поэтому проверяем �
 """
 
 import os
-from typing import List, Optional, Dict
+from typing import Dict, List, Optional
 
-from .base import VerifyIssue, VerifyReport, LEVEL_ERROR, LEVEL_WARNING
+from .base import LEVEL_ERROR, LEVEL_WARNING, VerifyIssue, VerifyReport
 
 VAULT_SUBDIRS = ('instructions', 'schemas', 'plans', 'commands', 'capsules')
 ALLOWED_EXTS = ('.md', '.json', '.txt')

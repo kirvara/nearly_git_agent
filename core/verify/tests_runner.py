@@ -11,7 +11,7 @@ import subprocess
 import sys
 from typing import Callable, Optional
 
-from .base import VerifyIssue, VerifyReport, LEVEL_ERROR, LEVEL_WARNING
+from .base import LEVEL_ERROR, LEVEL_WARNING, VerifyIssue, VerifyReport
 
 SUCCESS_MARKER = 'ВСЕ ТЕСТЫ ПРОЙДЕНЫ УСПЕШНО!'
 TAIL_LINES = 40

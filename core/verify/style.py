@@ -20,7 +20,7 @@ import os
 import re
 from typing import Iterable, List, Optional
 
-from .base import VerifyIssue, VerifyReport, LEVEL_ERROR, LEVEL_WARNING
+from .base import LEVEL_ERROR, LEVEL_WARNING, VerifyIssue, VerifyReport
 
 _SKIP_DIRS = {'.git', '__pycache__', 'vault', 'backups', 'dist', 'build', '.venv', 'venv', 'htmlcov'}
 _MAX_LINE = 100

@@ -3,7 +3,7 @@
 
 import os
 
-from core.projects._base import _abs, PROJECTS_DIRNAME, PROJECTS_FILENAME
+from core.projects._base import PROJECTS_DIRNAME, PROJECTS_FILENAME, _abs
 
 
 def projects_dir(root: str) -> str:

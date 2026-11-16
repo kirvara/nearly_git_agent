@@ -18,7 +18,6 @@ import json
 import os
 import subprocess
 
-
 # Коды, которые считаются критическими (error).
 _ERROR_CODES = {
     'F821',  # undefined name

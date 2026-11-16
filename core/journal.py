@@ -33,7 +33,6 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-
 JOURNAL_FILENAME = ".journal.json"
 JOURNAL_LOG_FILENAME = ".journal.log"
 ARCHIVES_DIRNAME = "archives"

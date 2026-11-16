@@ -20,7 +20,6 @@
 
 from difflib import SequenceMatcher
 
-
 # Пороги объёма изменений (доля 0.0 .. 1.0).
 THRESHOLD_Y = 0.25   # 25% — повышает Y (и сбрасывает Z)
 THRESHOLD_X = 0.75   # 75% — повышает X (и сбрасывает Y, Z)

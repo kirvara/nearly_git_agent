@@ -5,8 +5,8 @@ import json
 import os
 
 from core.projects._base import PROJECTS_TRASH_FILENAME
-from core.projects.workspace import workspace_root
 from core.projects.model import TrashedProject
+from core.projects.workspace import workspace_root
 
 
 def trash_file_path(root: str) -> str:

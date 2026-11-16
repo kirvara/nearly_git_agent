@@ -19,11 +19,7 @@
 import subprocess
 from contextlib import contextmanager
 
-from core import file_ops
-from core import shell_ops
-from core import ollama_client
-from core import git_ops
-from core import commit_helper
+from core import commit_helper, file_ops, git_ops, ollama_client, shell_ops
 
 
 class Agent:

@@ -14,11 +14,10 @@ Lock снимается автоматически при выходе (atexit).
 Модуль не зависит от tkinter.
 """
 
-import os
 import atexit
 import ctypes
+import os
 import sys
-
 
 LOCK_FILENAME = 'nga.lock'
 

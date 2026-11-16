@@ -32,15 +32,13 @@ from datetime import datetime
 from pathlib import Path
 
 from core.archive import (
-    ArchiveReason,
     Archiver,
+    ArchiveReason,
     copy_to_cloud,
 )
-
 from core.archive_full import FullArchiver
 from core.files import ChangedFile
 from core.journal import JournalEntry, append_failure, mark_resolved
-
 
 # ---------------------------------------------------------------------------
 # Результат
@@ -273,8 +271,8 @@ def do_archive_once(
     Не делает: не показывает диалогов, не пишет в панель GUI,
     не дёргает спиннеры. Только работа и сохранение времени.
     """
-    from core.files import get_changed_files
     from core import settings as app_settings
+    from core.files import get_changed_files
 
     now = now or datetime.now()
 

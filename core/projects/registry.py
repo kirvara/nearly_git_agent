@@ -6,12 +6,13 @@ import os
 from typing import Iterable
 
 from core.projects._base import _abs, _has_git
-from core.projects.workspace import workspace_root, projects_file_path
+from core.projects.archive import archive_registry
 from core.projects.model import Project, ProjectsFile
 
 # Импорт из legacy временный: load_trash переедет в trash_io на шаге 6
 from core.projects.trash_io import load_trash
-from core.projects.archive import archive_registry
+from core.projects.workspace import projects_file_path, workspace_root
+
 
 class ProjectNoGitError(ValueError):
     """В каталоге проекта нет .git."""

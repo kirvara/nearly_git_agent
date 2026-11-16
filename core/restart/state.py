@@ -11,9 +11,8 @@ state-файл игнорируется, приложение стартует �
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from typing import Any
-
 
 SCHEMA_VERSION = 1
 

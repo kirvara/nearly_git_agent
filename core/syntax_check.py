@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 # Реэкспорт из нового пакета
-from core.syntax.checks import SyntaxIssue, check_text, check_json
+from core.syntax.checks import SyntaxIssue, check_json, check_text
 from core.syntax.editor import (
     collect_editor_errors,
     ensure_clean,

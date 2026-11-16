@@ -20,7 +20,6 @@ from pathlib import Path
 
 from core.restart.state import RestartState
 
-
 BOM_UTF8 = b"\xef\xbb\xbf"
 STATE_FILENAME = "restart_state.json"
 

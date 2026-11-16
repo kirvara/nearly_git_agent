@@ -24,8 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.files import ChangedFile
-from core.syntax.checks import SyntaxIssue, check_text, check_json
-
+from core.syntax.checks import SyntaxIssue, check_json, check_text
 
 BOM_UTF8 = b"\xef\xbb\xbf"
 

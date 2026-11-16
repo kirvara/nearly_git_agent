@@ -3,9 +3,9 @@
 
 import os
 
-from core.projects._base import _abs, _SKIP_DIRS, _has_git
-from core.projects.workspace import projects_dir, workspace_root
+from core.projects._base import _SKIP_DIRS, _abs, _has_git
 from core.projects.model import Project
+from core.projects.workspace import projects_dir, workspace_root
 
 
 def ensure_git_dir(abs_path: str) -> bool:

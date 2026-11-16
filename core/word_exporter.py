@@ -3,9 +3,10 @@
 
 import os
 import re
+
 from docx import Document
+from docx.enum.text import WD_BREAK, WD_COLOR_INDEX
 from docx.shared import Pt, RGBColor
-from docx.enum.text import WD_COLOR_INDEX, WD_BREAK
 
 # Строки, которые считаются заголовками-разделителями для новой страницы
 _HEADER_PATTERN = re.compile(r'^#\s*(={3,}|-{3,}|class\s+\w+|def\s+\w+)')

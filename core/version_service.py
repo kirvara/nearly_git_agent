@@ -17,13 +17,12 @@
 
 import os
 
-from core import git_ops
-from core import version_store
+from core import git_ops, version_store
+from core.git_ops import git_commit_files
 from core.versioning import (
     calculate_change_percent,
     compute_new_version,
 )
-from core.git_ops import git_commit_files
 
 
 def _read_worktree_file(project_root, rel_path):

@@ -4,9 +4,9 @@
 import os
 from datetime import datetime
 
+from core.projects.archive import archive_registry
 from core.projects.model import Project, TrashedProject
 from core.projects.registry import find, remove, save
-from core.projects.archive import archive_registry
 from core.projects.trash_io import load_trash, save_trash
 
 

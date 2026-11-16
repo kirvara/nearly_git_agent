@@ -7,6 +7,7 @@ import os
 import py_compile
 
 from core.files import FileSystemExplorer
+
 from .checks import SyntaxIssue
 
 

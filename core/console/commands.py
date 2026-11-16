@@ -24,7 +24,6 @@
 
 from core.console import git_jobs
 
-
 SAFE = git_jobs.SAFE
 CHANGING = git_jobs.CHANGING
 DANGEROUS = git_jobs.DANGEROUS

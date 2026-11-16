@@ -4,11 +4,11 @@
 Фасад: единый тип VerifyIssue/VerifyReport и точки входа проверок.
 """
 
-from .base import VerifyIssue, VerifyReport, LEVEL_ERROR, LEVEL_WARNING, LEVEL_INFO
+from .base import LEVEL_ERROR, LEVEL_INFO, LEVEL_WARNING, VerifyIssue, VerifyReport
 from .imports import check_imports
-from .vault import check_vault
-from .tests_runner import run_tests
 from .style import check_style
+from .tests_runner import run_tests
+from .vault import check_vault
 
 __all__ = [
     'VerifyIssue',

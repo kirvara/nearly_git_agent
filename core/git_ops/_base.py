@@ -11,7 +11,6 @@ API пакета и не реэкспортируется через core/git_op
 
 from core.shell_ops import run_command
 
-
 # Общий префикс для всех git-вызовов: отключаем экранирование
 # не-ASCII путей (кириллица приходит как есть, без \320\277...).
 GIT_PREFIX = ['git', '-c', 'core.quotepath=false']

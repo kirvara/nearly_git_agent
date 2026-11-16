@@ -16,7 +16,7 @@ import os
 import py_compile
 import tempfile
 
-from core.linter import run_linter, get_summary, should_block
+from core.linter import get_summary, run_linter, should_block
 
 
 def _fallback_syntax_check(file_path: str) -> list[dict]:

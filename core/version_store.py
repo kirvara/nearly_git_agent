@@ -19,9 +19,7 @@
 import json
 import os
 import tempfile
-
 from pathlib import Path
-
 
 VERSIONS_FILENAME = '.nga_versions.json'
 DEFAULT_FILE_VERSION = '0.0.0'
