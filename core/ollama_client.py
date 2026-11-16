@@ -19,7 +19,6 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import Optional
 
 OLLAMA_URL = 'http://localhost:11434'
 DEFAULT_MODEL = 'qwen2.5-coder:7b'

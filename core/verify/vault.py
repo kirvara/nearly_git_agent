@@ -6,7 +6,6 @@ Vault лежит вне git (в .gitignore), поэтому проверяем �
 """
 
 import os
-from typing import Dict, List, Optional
 
 from .base import LEVEL_ERROR, LEVEL_WARNING, VerifyIssue, VerifyReport
 

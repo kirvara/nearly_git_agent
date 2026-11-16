@@ -17,7 +17,6 @@
 import ast
 import os
 import re
-from typing import List, Optional
 from collections.abc import Iterable
 
 from .base import LEVEL_ERROR, LEVEL_WARNING, VerifyIssue, VerifyReport

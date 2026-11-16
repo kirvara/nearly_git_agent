@@ -5,7 +5,6 @@
 """
 
 from dataclasses import dataclass, field
-from typing import List
 
 LEVEL_ERROR = 'error'
 LEVEL_WARNING = 'warning'

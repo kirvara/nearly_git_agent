@@ -8,7 +8,6 @@
 import os
 import subprocess
 import sys
-from typing import Optional
 from collections.abc import Callable
 
 from .base import LEVEL_ERROR, LEVEL_WARNING, VerifyIssue, VerifyReport

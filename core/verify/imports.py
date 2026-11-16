@@ -8,7 +8,6 @@
 import ast
 import os
 import sys
-from typing import List, Optional
 from collections.abc import Iterable
 
 from .base import LEVEL_ERROR, VerifyIssue, VerifyReport

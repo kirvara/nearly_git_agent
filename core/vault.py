@@ -9,7 +9,6 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Tuple
 
 # Регулярка для поиска front-matter (между --- и ---)
 _FM_PATTERN = re.compile(r'^---\s*\n(.*?)\n---\s*\n', re.DOTALL)
