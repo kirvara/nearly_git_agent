@@ -267,7 +267,6 @@ class EditorToolbar:
 
     def set_format_enabled(self, enabled):
         """Включить/выключить все элементы форматирования (комбобоксы, Ж, К, ЖК, Код)."""
-        state = tk.NORMAL if enabled else tk.DISABLED
         self.style_combo.config(state='readonly' if enabled else tk.DISABLED)
         self.size_combo.config(state='readonly' if enabled else tk.DISABLED)
         for btn in self._format_buttons:
