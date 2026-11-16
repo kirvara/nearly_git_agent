@@ -2,10 +2,10 @@
 """Вкладка «Проекты» — переключение между репозиториями NGA."""
 
 import os
-import sys
 import subprocess
+import sys
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import filedialog, messagebox, ttk
 
 from core import projects as P
 

@@ -8,9 +8,8 @@ import os
 import tempfile
 from tkinter import filedialog, messagebox
 
-from core.word_exporter import export_to_docx
 from core.pdf_exporter import export_docx_to_pdf
-
+from core.word_exporter import export_to_docx
 from ui.editor.export.word import _ensure_exportable
 
 

@@ -27,10 +27,11 @@ def schedule_archive_tick(gui):
 def archive_tick(gui):
     """Тик таймера: проверить, не пора ли предложить архивацию."""
     from datetime import datetime
-    from core.files import get_changed_files
-    from core.archive import should_archive
-    from core.archive_schedule import should_skip_tick, next_empty_ticks
+
     from core import settings as app_settings
+    from core.archive import should_archive
+    from core.archive_schedule import next_empty_ticks, should_skip_tick
+    from core.files import get_changed_files
 
     try:
         if not gui.settings_data.get('archive_enabled', False):
@@ -76,8 +77,8 @@ def archive_tick(gui):
         answer = show_archive_timer_dialog(gui, minutes_since)
 
         if answer == 'do':
-            from core.archive_flow import do_archive_once
             from core.archive import ArchiveReason
+            from core.archive_flow import do_archive_once
             project_root = gui.agent.cwd or ""
             settings_snapshot = dict(gui.settings_data)
             try:
@@ -98,9 +99,9 @@ def archive_tick(gui):
                     gui.settings_data['last_archive_time'] = time.time()
 
                 from ui.git.git_archive import (
-                    show_syntax_block,
-                    show_pc_cloud_error,
                     on_archive_result,
+                    show_pc_cloud_error,
+                    show_syntax_block,
                 )
                 if result.stage == 'syntax':
                     show_syntax_block(gui, result)

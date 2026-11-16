@@ -20,13 +20,16 @@ import tkinter as tk
 from tkinter import ttk
 
 from core.commit_areas import get_areas
-from ui.layout import attach_layout_indicator
 from ui.git.git_commit import do_commit, generate_commit
+from ui.layout import attach_layout_indicator
 from ui.text_helpers import (
-    attach_context_menu, attach_copy_select_bindings,
-    attach_entry_context_menu, attach_entry_copy_bindings,
     attach_combobox_context_menu,
+    attach_context_menu,
+    attach_copy_select_bindings,
+    attach_entry_context_menu,
+    attach_entry_copy_bindings,
 )
+
 
 def build_commit_panel(gui):
     """Собрать панель коммита внутри gui.tab_git."""

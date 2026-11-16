@@ -1,19 +1,18 @@
 # -*- coding: utf-8 -*-
 """Основной поток коммита (создание, продолжение, результат)."""
 
+import threading
 import tkinter as tk
 from tkinter import messagebox
 
-import threading
-from ui.spinner import start_spinner, stop_spinner
-from ui.git.git_output import clear_git_output
-from ui.git.git_commit_dialog import ask_files_for_commit
-from core.commit_areas import is_valid_scope, remember_scope, get_areas
-from core.commit_validation import validate_commit_message, check_infinitive
 from core import settings as app_settings
-
+from core.commit_areas import get_areas, is_valid_scope, remember_scope
+from core.commit_validation import check_infinitive, validate_commit_message
 from ui.git.commit.preconditions import check_git_state_before_commit
 from ui.git.commit.runner_tests import run_tests_for_commit
+from ui.git.git_commit_dialog import ask_files_for_commit
+from ui.git.git_output import clear_git_output
+from ui.spinner import start_spinner, stop_spinner
 
 
 def do_commit(gui):

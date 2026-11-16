@@ -15,7 +15,6 @@
 
 import tkinter as tk
 
-
 BG = '#ecf0f1'
 FG = '#2c3e50'
 BTN_OK = '#27ae60'

@@ -2,6 +2,7 @@
 """Вспомогательные функции форматирования (размер, код, 80 символов)."""
 
 import tkinter as tk
+
 from ui.editor.markdown_parser import TAG_CODE
 
 

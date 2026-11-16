@@ -7,17 +7,14 @@ from tkinter import messagebox
 
 from core.files import FileSystemExplorer
 from core.vault import VaultManager
-
+from ui.editor.preview import PreviewPanel
 from ui.files_toolbar import FilesToolbar
 from ui.files_tree import FilesTree
-from ui.vault_table import VaultTable
-from ui.editor.preview import PreviewPanel
-
 from ui.text_helpers import (
     attach_entry_context_menu,
     attach_entry_copy_bindings,
 )
-
+from ui.vault_table import VaultTable
 
 # ---------------------------------------------------------------------------
 # Публичная функция

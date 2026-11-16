@@ -6,18 +6,25 @@ import tkinter as tk
 from tkinter import messagebox
 
 from core.editor_io import write_text
+from core.vault import merge_front_matter, split_front_matter
 from ui.editor.coding import decode_bytes
-from ui.editor.highlight import highlight_python, COLORS
+from ui.editor.highlight import COLORS, highlight_python
 from ui.editor.markdown_parser import (
-    parse_markdown, TAG_H1, TAG_H2, TAG_H3, TAG_BOLD, TAG_ITALIC, TAG_CODE, TAG_LIST
+    TAG_BOLD,
+    TAG_CODE,
+    TAG_H1,
+    TAG_H2,
+    TAG_H3,
+    TAG_ITALIC,
+    TAG_LIST,
+    parse_markdown,
 )
 from ui.text_helpers import attach_context_menu, attach_copy_select_bindings
-from core.vault import split_front_matter, merge_front_matter
 
 from .builders import build_editor_widgets
-from .theme import apply_theme, SIZE_PTS
 from .line_numbers import LineNumberMixin
 from .ruler import RulerMixin
+from .theme import SIZE_PTS, apply_theme
 
 PREVIEW_MAX_BYTES = 1024 * 1024
 PREVIEW_MAX_LINES = 10_000

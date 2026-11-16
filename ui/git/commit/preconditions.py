@@ -11,10 +11,10 @@ def check_git_state_before_commit(gui):
     Возвращает True — можно продолжать коммит; False — блокировать.
     """
     from core.git_state import (
-        in_progress_operation,
         conflicted_files,
-        is_detached_head,
         has_changes,
+        in_progress_operation,
+        is_detached_head,
     )
 
     cwd = gui.agent.cwd

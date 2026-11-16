@@ -15,8 +15,8 @@
 Сохраняет ссылки в gui.layout_dot и gui.layout_label (для отладки).
 """
 
-import tkinter as tk
 import ctypes
+import tkinter as tk
 
 
 def get_keyboard_layout():

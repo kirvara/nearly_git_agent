@@ -6,8 +6,8 @@ import subprocess
 import threading
 import tkinter as tk
 
-from ui.spinner import start_spinner, stop_spinner
 from ui.git.git_output import clear_git_output
+from ui.spinner import start_spinner, stop_spinner
 
 
 def run_tests_for_commit(gui, cc_message):

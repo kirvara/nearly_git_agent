@@ -23,12 +23,12 @@
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import ttk, messagebox, filedialog
+from tkinter import filedialog, messagebox, ttk
 
-from ui.layout import get_keyboard_layout, attach_layout_indicator
-from core import settings as app_settings
 from core import journal as app_journal
+from core import settings as app_settings
 from core.licensing import is_pro
+from ui.layout import attach_layout_indicator, get_keyboard_layout
 
 
 class NearlyGitAgentGUI:
@@ -318,6 +318,7 @@ class NearlyGitAgentGUI:
     def _edit_action(self, action):
         """Применить действие к активному виджету (поле ввода, вывод или редактор)."""
         import tkinter as tk
+
         from ui.text_helpers import _copy_selection, _paste, _select_all
 
         focused = self.root.focus_get()

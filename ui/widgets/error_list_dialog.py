@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import tkinter as tk
 
-
 INTRO_ARCHIVE_SYNTAX = (
     'Создание архива в данный момент невозможно, в файле/файлах '
     'обнаружены ошибки синтаксиса/кодировки. Исправьте ошибки '

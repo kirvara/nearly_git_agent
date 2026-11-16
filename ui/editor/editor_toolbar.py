@@ -13,6 +13,7 @@
 
 import tkinter as tk
 from tkinter import ttk
+
 from ui.layout import attach_layout_indicator
 from ui.text_helpers import attach_entry_context_menu, attach_entry_copy_bindings
 

@@ -11,7 +11,6 @@ import tkinter as tk
 
 from ui.layout import attach_layout_indicator
 
-
 # Высота панели.
 HEIGHT = 50
 

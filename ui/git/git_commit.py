@@ -9,12 +9,12 @@
 Всё остальное (проверки, тесты, поток) вынесено в пакет ui/git/commit/.
 """
 
+import threading
 import tkinter as tk
 from tkinter import messagebox
-import threading
 
-from ui.spinner import start_spinner, stop_spinner
 from ui.git.git_output import clear_git_output
+from ui.spinner import start_spinner, stop_spinner
 
 
 def generate_commit(gui):
@@ -32,8 +32,7 @@ def generate_commit(gui):
 
     def worker():
         with gui.agent.busy_context('ollama'):
-            from core import git_ops
-            from core import commit_helper
+            from core import commit_helper, git_ops
             try:
                 status = git_ops.run_command(
                     ['git', 'status', '--porcelain'],

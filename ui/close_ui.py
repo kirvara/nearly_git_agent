@@ -65,6 +65,7 @@ def archive_on_close_now(gui) -> bool:
     закрытия (F-диалог: пользователь выбрал «Исправить»/«Отмена»).
     """
     from tkinter import messagebox
+
     from core.archive import ArchiveReason
     from core.archive_flow import do_archive_once
 
@@ -120,6 +121,7 @@ def show_close_syntax_dialog(gui, issues) -> str:
     Возвращает 'exit' (выйти без архива) или 'fix' (отмена закрытия).
     """
     from tkinter import messagebox
+
     from ui.widgets.error_list_format import format_issues_for_dialog
 
     root = gui.agent.cwd or ''

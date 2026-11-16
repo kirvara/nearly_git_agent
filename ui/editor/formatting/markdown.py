@@ -59,7 +59,13 @@ def apply_format(controller, fmt_type):
         
         # --- ФИКС: Перерисовка Markdown-тегов вручную ---
         try:
-            from ui.editor.markdown_parser import TAG_H1, TAG_H2, TAG_H3, TAG_BOLD, TAG_ITALIC
+            from ui.editor.markdown_parser import (
+                TAG_BOLD,
+                TAG_H1,
+                TAG_H2,
+                TAG_H3,
+                TAG_ITALIC,
+            )
         except ImportError:
             return # Если парсер не найден, выходим (теги останутся как есть)
 

@@ -18,8 +18,9 @@
 import threading
 import tkinter as tk
 
-from ui.spinner import start_spinner
 from ui.git.git_output import clear_git_output, show_git_result
+from ui.spinner import start_spinner
+
 
 def log_n(gui):
     """Получить N для команды git-лог."""

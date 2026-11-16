@@ -20,7 +20,6 @@ from core import git_ops
 from ui.git.git_branch_indicator import refresh_branch_label
 from ui.text_helpers import attach_entry_context_menu, attach_entry_copy_bindings
 
-
 # Запрещённые в имени ветки последовательности/символы.
 # Окончательную проверку всё равно делает git; это лишь ранний фильтр.
 _BAD_BRANCH_CHARS = re.compile(r'[\s~^:?*\[\\]|\.\.')

@@ -4,7 +4,7 @@
 import os
 from tkinter import filedialog, messagebox
 
-from core.rtf_saver import Span, Paragraph, save_rtf
+from core.rtf_saver import Paragraph, Span, save_rtf
 
 
 def save_widget_as_rtf(panel):

@@ -19,10 +19,10 @@
 
 import tkinter as tk
 
-from ui.text_helpers import attach_context_menu, attach_copy_select_bindings
-from ui.git.git_toolbar import build_toolbar
 from ui.git.git_commit_panel import build_commit_panel
 from ui.git.git_output import build_output_area, clear_git_output
+from ui.git.git_toolbar import build_toolbar
+from ui.text_helpers import attach_context_menu, attach_copy_select_bindings
 
 
 def build_git_tab(gui):

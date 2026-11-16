@@ -32,7 +32,6 @@ from tkinter import ttk
 
 from core import version_store
 
-
 PLACEHOLDER = '__placeholder__'      # маркер неразвёрнутого узла
 
 # Путь к ресурсам относительно корня проекта (не хардкод D:\...).

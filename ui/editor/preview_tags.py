@@ -3,7 +3,13 @@
 
 from ui.editor.highlight import COLORS
 from ui.editor.markdown_parser import (
-    TAG_H1, TAG_H2, TAG_H3, TAG_BOLD, TAG_ITALIC, TAG_CODE, TAG_LIST
+    TAG_BOLD,
+    TAG_CODE,
+    TAG_H1,
+    TAG_H2,
+    TAG_H3,
+    TAG_ITALIC,
+    TAG_LIST,
 )
 
 

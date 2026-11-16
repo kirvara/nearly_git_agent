@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """Сборщик режима редактирования для вкладки «Редактор»."""
 
+import re
 import tkinter as tk
 from tkinter import messagebox
-import re
 
 
 class EditableController:

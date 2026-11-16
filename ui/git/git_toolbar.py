@@ -7,9 +7,9 @@
 import tkinter as tk
 from tkinter import ttk
 
-from ui.git.git_ops_actions import run_git_op, log_n
 from ui.git.git_branch_indicator import refresh_branch_label
 from ui.git.git_branches import ask_branch_name, ask_branch_switch
+from ui.git.git_ops_actions import log_n, run_git_op
 
 
 def build_toolbar(gui):

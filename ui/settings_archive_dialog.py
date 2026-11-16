@@ -3,10 +3,9 @@
 
 import os
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import filedialog, messagebox, ttk
 
 from core import settings as app_settings
-
 
 JOURNAL_ENTRIES_CHOICES = [20, 10, 5, 0]
 

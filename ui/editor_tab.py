@@ -9,7 +9,6 @@ from ui.editor.editor_toolbar import EditorToolbar
 from ui.editor.preview import PreviewPanel
 from ui.editor.status_edit import StatusEdit
 
-
 # ---------------------------------------------------------------------------
 # Публичная функция
 # ---------------------------------------------------------------------------

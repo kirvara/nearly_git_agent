@@ -47,9 +47,8 @@ import queue
 import tkinter as tk
 
 from core.console import jobs
-from ui.spinner import start_spinner, stop_spinner
 from ui.console_ui import dialogs
-
+from ui.spinner import start_spinner, stop_spinner
 
 POLL_MS = 50
 

@@ -21,7 +21,6 @@ do_full_archive_once) и core.archive / core.archive_full.
 import tkinter as tk
 from tkinter import messagebox
 
-
 # ---------------------------------------------------------------------------
 # Delta-архив
 # ---------------------------------------------------------------------------
@@ -32,8 +31,9 @@ def run_archive(gui):
 
     start_spinner(gui.git_status, 'Архив', color='#27ae60')
 
-    import threading
     import os
+    import threading
+
     from core.archive import ArchiveReason
     from core.archive_flow import do_archive_once
 
@@ -112,8 +112,8 @@ def show_syntax_block(gui, result):
     и текст не разъезжались.
     """
     from ui.widgets.error_list_dialog import (
-        show_error_list,
         INTRO_ARCHIVE_SYNTAX,
+        show_error_list,
     )
     from ui.widgets.error_list_format import format_issues_for_dialog
 
@@ -163,8 +163,9 @@ def run_full_archive(gui):
 
     start_spinner(gui.git_status, 'Полный архив', color='#16a085')
 
-    import threading
     import os
+    import threading
+
     from core.archive_flow import do_full_archive_once
 
     project_root = gui.agent.cwd or os.getcwd()
