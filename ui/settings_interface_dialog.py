@@ -2,7 +2,6 @@
 """Диалог настроек интерфейса (Файлы, Редактор, Уведомления)."""
 
 import tkinter as tk
-from tkinter import ttk
 
 from core import settings as app_settings
 

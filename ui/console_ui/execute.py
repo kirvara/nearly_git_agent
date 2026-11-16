@@ -20,12 +20,10 @@
 - on_closing, если агент завершился.
 """
 
-import os
 import sys
 import tkinter as tk
 
 from core import git_ops
-from core.console import commands as cmd_registry
 from core.console import git_jobs
 from core.console import help as help_mod
 from ui.console_ui import background, clipboard

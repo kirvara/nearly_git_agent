@@ -20,15 +20,13 @@
 Рестарт (вынесен в ui/restart_ui.py).
 """
 
-import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 
 from core import journal as app_journal
 from core import settings as app_settings
 from core.licensing import is_pro
-from ui.layout import attach_layout_indicator, get_keyboard_layout
 
 
 class NearlyGitAgentGUI:

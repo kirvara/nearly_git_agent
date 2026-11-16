@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """Настройка визуальной темы (Spyder Dark) для панели предпросмотра."""
 
-import tkinter as tk
 
 SIZE_PTS = tuple(range(10, 19))
 

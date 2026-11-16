@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """Диалог сброса всех настроек к значениям по умолчанию."""
 
-import tkinter as tk
 from tkinter import messagebox
 
 from core import settings as app_settings
@@ -29,7 +28,6 @@ def open_reset_settings_dialog(gui):
             pass
 
     # Обновляем старую вкладку "Настройки" (пока она существует)
-    from ui.settings_tab import _reset_to_defaults
     # _reset_to_defaults внутри тоже спрашивает подтверждение, 
     # поэтому мы не можем его вызвать напрямую. 
     # Вместо этого просто пересоздадим данные, как это делал старый код.

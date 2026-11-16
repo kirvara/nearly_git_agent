@@ -17,7 +17,6 @@
     build_git_tab(self)
 """
 
-import tkinter as tk
 
 from ui.git.git_commit_panel import build_commit_panel
 from ui.git.git_output import build_output_area, clear_git_output

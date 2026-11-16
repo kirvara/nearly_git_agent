@@ -11,7 +11,6 @@
 
 import threading
 import tkinter as tk
-from tkinter import messagebox
 
 from ui.git.git_output import clear_git_output
 from ui.spinner import start_spinner, stop_spinner
