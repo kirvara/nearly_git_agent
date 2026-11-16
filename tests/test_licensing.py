@@ -47,7 +47,7 @@ class _CryptoBase(unittest.TestCase):
                       corrupt_signature: bool = False) -> Path:
         """Записать license.json с корректной/битой подписью."""
         exp = expires if expires is not None else _iso(30)
-        payload = f"{user}|{exp}".encode('utf-8')
+        payload = f"{user}|{exp}".encode()
         if valid:
             sig = self._private.sign(payload)
         else:
@@ -171,7 +171,7 @@ class TestLicenseFile(_CryptoBase):
         """Нет поля expires — срок не проверяется, решает подпись."""
         with tempfile.TemporaryDirectory() as tmp:
             user = "testuser"
-            payload = f"{user}|None".encode('utf-8')
+            payload = f"{user}|None".encode()
             sig = self._private.sign(payload).hex()
             path = Path(tmp) / 'license.json'
             path.write_text(json.dumps({"user": user, "signature": sig}),

@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core.archive import (  # noqa: E402
+from core.archive import (
     ARCHIVES_DIRNAME,
     MANIFEST_NAME,
     Archiver,
@@ -27,7 +27,7 @@ from core.archive import (  # noqa: E402
     copy_to_cloud,
     should_archive,
 )
-from core.files import ChangedFile  # noqa: E402
+from core.files import ChangedFile
 
 
 class TestArchiveReason(unittest.TestCase):

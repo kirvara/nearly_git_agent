@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core.journal import (  # noqa: E402
+from core.journal import (
     ARCHIVES_DIRNAME,
     ERROR_LABELS,
     JOURNAL_FILENAME,

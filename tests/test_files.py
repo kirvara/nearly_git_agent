@@ -17,7 +17,7 @@ from unittest import mock
 # делаем core импортируемым при запуске из корня проекта
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core.files import (  # noqa: E402
+from core.files import (
     IGNORED_DIRS,
     IGNORED_PATTERNS,
     ChangedFile,

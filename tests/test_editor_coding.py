@@ -38,7 +38,7 @@ class TestDecodeBytes(unittest.TestCase):
 
     def test_utf8_cyrillic(self):
         """Русский текст в utf-8."""
-        raw = 'Привет, мир'.encode('utf-8')
+        raw = 'Привет, мир'.encode()
         text, enc = decode_bytes(raw)
         self.assertEqual(text, 'Привет, мир')
         self.assertEqual(enc, 'utf-8')
