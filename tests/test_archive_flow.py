@@ -17,7 +17,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.archive import ArchiveReason, ArchiveResult, CloudCopyResult  # noqa: E402
-from core.archive_flow import ArchiveFlowResult, run_archive_flow  # noqa: E402
+from core.archive_flow import run_archive_flow  # noqa: E402
 from core.files import ChangedFile  # noqa: E402
 
 

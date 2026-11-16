@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.verify.base import LEVEL_ERROR, LEVEL_WARNING
+from core.verify.base import LEVEL_ERROR
 from core.verify.vault import VAULT_SUBDIRS, check_vault
 
 
