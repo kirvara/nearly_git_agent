@@ -9,16 +9,16 @@ NearlyGitAgent — точка входа.
 - python main.py --gui    — графический режим (Tkinter)
 """
 
-import sys
 import os
+import sys
 
 # Добавить корень проекта в sys.path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core.agent import Agent
-from core.ollama_client import ensure_ollama, DEFAULT_MODEL
-from ui.console import run_console
+from core.ollama_client import DEFAULT_MODEL, ensure_ollama
 from core.single_instance import acquire_lock
+from ui.console import run_console
 
 
 def check_ollama(model=DEFAULT_MODEL):
