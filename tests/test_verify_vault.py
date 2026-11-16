@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты L2: проверка целостности vault (core/verify/vault.py)."""
 
 import os

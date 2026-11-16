@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты базовых типов версификации (core/verify/base.py)."""
 
 import os

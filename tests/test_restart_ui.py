@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты ui/restart_ui.py: collect/apply RestartState.
 
 Проверяем главное для P-WinError3: active_file_rel в state ВСЕГДА

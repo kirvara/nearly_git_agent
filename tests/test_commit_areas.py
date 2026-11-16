@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты для core/commit_areas.py.
 
 Проверяется get_areas: приоритет settings['commit_areas'],

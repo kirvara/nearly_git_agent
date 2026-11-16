@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты core.version_store — хранилище .nga_versions.json."""
 
 import json

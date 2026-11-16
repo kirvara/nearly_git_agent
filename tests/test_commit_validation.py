@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты валидации формы коммита (core.commit_validation).
 
 Чистые функции, без tkinter и без git.

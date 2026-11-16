@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты core.version_service — оркестратор версионирования.
 
 Моки git_ops (head/commit_files/show_file), временный каталог

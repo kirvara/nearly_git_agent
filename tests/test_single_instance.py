@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты для core.single_instance."""
 
 import os

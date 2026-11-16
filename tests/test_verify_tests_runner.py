@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты L5: прогон тестов подпроцессом (core/verify/tests_runner.py).
 
 Реальный прогон 431 теста не делаем — подменяем subprocess.run через mock.

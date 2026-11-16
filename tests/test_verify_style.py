@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты L4: проверка стиля (core/verify/style.py)."""
 
 import os

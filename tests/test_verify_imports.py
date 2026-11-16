@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты L3: проверка импортов (core/verify/imports.py)."""
 
 import os

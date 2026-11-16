@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты для ui/editor/coding.py.
 
 Проверяется decode_bytes: определение кодировки и признака

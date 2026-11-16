@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты для core.syntax_check."""
 
 import os

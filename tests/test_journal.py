@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты для core/journal.py."""
 
 from __future__ import annotations
