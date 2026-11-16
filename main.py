@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 NearlyGitAgent — точка входа.
 
