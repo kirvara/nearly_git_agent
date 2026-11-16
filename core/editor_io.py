@@ -8,7 +8,6 @@
 Логика чистая, tkinter не зависит.
 """
 
-import os
 
 from core.filetype import (
     JSON,
