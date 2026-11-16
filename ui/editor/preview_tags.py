@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Настройка визуальных тегов для панели превью (Tkinter Text)."""
 
 from ui.editor.highlight import COLORS

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тонкая вертикальная линия на 80-м символе: Canvas-оверлей поверх Text."""
 
 import tkinter as tk

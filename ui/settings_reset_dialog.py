@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Диалог сброса всех настроек к значениям по умолчанию."""
 
 from tkinter import messagebox

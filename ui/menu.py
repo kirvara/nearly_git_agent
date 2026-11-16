@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Главное меню NearlyGitAgent GUI."""
 
 import tkinter as tk

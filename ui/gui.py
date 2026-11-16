@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Графический интерфейс NearlyGitAgent (Tkinter).
 

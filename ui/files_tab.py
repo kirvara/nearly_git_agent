@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Вкладка «Файлы» для NearlyGitAgent GUI."""
 
 import os

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Индикатор раскладки клавиатуры (Windows) для GUI NearlyGitAgent.
 
 Использование:

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Вкладка «Редактор» для NearlyGitAgent GUI."""
 
 import tkinter as tk

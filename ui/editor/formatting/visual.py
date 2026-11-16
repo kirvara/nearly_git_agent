@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Визуальное форматирование для .txt/.im файлов (Tkinter-теги)."""
 
 import tkinter as tk

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Экспорт текущего файла редактора в PDF (.pdf).
 
 Схема: текст → временный .docx → LibreOffice headless → .pdf.

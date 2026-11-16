@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Основной класс панели предпросмотра (PreviewPanel)."""
 
 import os

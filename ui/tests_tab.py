@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Вкладка «Тесты» для NearlyGitAgent GUI.
 
 Долгие операции помечаются agent.busy_context('тесты') —
