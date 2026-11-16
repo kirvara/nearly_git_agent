@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Архивация реестра проектов (projects.json)."""
 
 import json

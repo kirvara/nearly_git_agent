@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Модуль работы с Ollama API для NearlyGitAgent.
 

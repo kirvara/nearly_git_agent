@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Модуль запуска shell-команд для NearlyGitAgent.
 

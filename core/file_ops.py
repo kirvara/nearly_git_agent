@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Модуль операций с файлами для NearlyGitAgent.
 

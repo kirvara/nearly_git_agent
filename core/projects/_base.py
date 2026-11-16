@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Базовые константы и утилиты пакета projects."""# -*- coding: utf-8 -*-
 
 import os

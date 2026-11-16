@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Чтение, сохранение и управление реестром projects.json."""
 
 import json

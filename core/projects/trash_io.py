@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Ввод/вывод файла корзины projects_trash.json."""
 
 import json

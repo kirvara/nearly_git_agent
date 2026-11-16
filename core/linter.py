@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Линтер для проверки Python-файлов (на базе ruff).
 
 Запускает `ruff check --output-format json`, парсит результат

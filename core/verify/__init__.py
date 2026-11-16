@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Пакет версификации NearlyGitAgent (L2-L5).
 
 Фасад: единый тип VerifyIssue/VerifyReport и точки входа проверок.

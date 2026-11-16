@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Базовые типы версификации: VerifyIssue и VerifyReport.
 
 Не зависят от конкретной проверки (vault/imports/style/tests),

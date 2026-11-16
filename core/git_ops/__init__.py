@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Пакет git-операций для NearlyGitAgent.
 
