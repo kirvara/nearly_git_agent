@@ -39,7 +39,11 @@ def build_files_tab(gui):
         on_copy_path=lambda: _copy_selected_path(gui),
         on_editor_toggle=lambda: _open_in_editor(gui),
         on_mode_switch=lambda m: _switch_mode(m),
-        on_new=lambda: _create_new_vault_file(gui, vault_mgr, vault_table),
+        on_new=lambda: (
+            _create_new_vault_file(gui, vault_mgr, vault_table)
+            if state['mode'] == 'vault'
+            else _create_new_project_file(gui, explorer, gui.files_tree_widget)
+        ),
         on_search=lambda q: _on_search_changed(q),
     )
     toolbar.frame.pack(fill=tk.X)
@@ -117,10 +121,10 @@ def build_files_tab(gui):
         if new_mode == state['mode']:
             return
 
-        if hasattr(gui, 'editor_controller'):
-            if not gui.editor_controller.try_close_for_mode_switch():
-                toolbar.set_mode(state['mode'])
-                return
+        if (hasattr(gui, 'editor_controller') 
+                and not gui.editor_controller.try_close_for_mode_switch()):
+            toolbar.set_mode(state['mode'])
+            return
 
         if new_mode == 'project':
             search_frame.pack(fill=tk.X, padx=10, pady=(5, 0), before=paned)
@@ -252,7 +256,7 @@ def _create_new_vault_file(gui, vault_mgr, vault_table):
     # 3. Создаем файл
     try:
         item = vault_mgr.create_empty(category=category, title=title)
-    except Exception as e:
+    except (OSError, ValueError) as e:
         messagebox.showerror("Ошибка", f"Не удалось создать файл:\n{e}", parent=gui.root)
         return
 
@@ -261,8 +265,85 @@ def _create_new_vault_file(gui, vault_mgr, vault_table):
     gui.editor_controller.enter(item.full_path, item.rel_path)
     try:
         gui.notebook.select(gui.tab_editor)
-    except Exception:
-        pass
+    except tk.TclError as e:
+        print(f"Не удалось переключить вкладку: {e}")
+
+
+def _create_new_project_file(gui, explorer, files_tree):
+    """Диалог создания нового пустого файла в проекте.
+
+    Создаёт в выбранной папке (папка → в неё, файл → в его папке,
+    ничего не выбрано → корень проекта), обновляет дерево
+    и открывает файл в редакторе.
+    """
+    # 1. Запоминаем «адрес»: куда создавать
+    sel_rel = files_tree.get_selected_rel()
+    sel_full = files_tree.get_selected_full()
+
+    if sel_rel and sel_full:
+        if os.path.isdir(sel_full):
+            base_rel = sel_rel                      # выбрана папка — в неё
+        elif os.path.isfile(sel_full):
+            base_rel = os.path.dirname(sel_rel)     # выбран файл — в его папке
+        else:
+            base_rel = ''
+    else:
+        base_rel = ''                               # ничего — в корень
+
+    # 2. Спрашиваем имя
+    name = _ask_new_filename(
+        gui.root,
+        "Новый файл",
+        "Имя файла (например, notes.md или script.py):",
+    )
+    if not name:
+        return  # Отмена или пустое имя
+
+    # 3. Валидация имени: только имя файла, без пути
+    if name in ('.', '..') or '/' in name or '\\' in name:
+        messagebox.showerror(
+            "Ошибка",
+            "Имя файла не должно содержать путь ('/', '\\', '..').",
+            parent=gui.root,
+        )
+        return
+
+    # 4. Склеиваем rel_path с «адресом»
+    rel_path = f"{base_rel}/{name}" if base_rel else name
+    root = explorer.root
+    full_path = root / rel_path
+
+    # 5. Не перезаписываем существующий файл
+    if full_path.exists():
+        messagebox.showerror(
+            "Ошибка",
+            f"Файл уже существует:\n{rel_path}",
+            parent=gui.root,
+        )
+        return
+
+    # 6. Создаём пустой файл (B: точечный except, S: логируем ошибку)
+    try:
+        full_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(full_path, 'x', encoding='utf-8'):
+            pass
+    except OSError as e:
+        messagebox.showerror(
+            "Ошибка",
+            f"Не удалось создать файл:\n{e}",
+            parent=gui.root,
+        )
+        return
+
+    # 7. Обновляем дерево (refresh сам сбрасывает кэш explorer)
+    files_tree.refresh()
+
+    # 8. Переходим в Редактор и открываем созданный файл
+    gui.editor_controller.enter(str(full_path), rel_path)
+    try:
+        gui.notebook.select(gui.tab_editor)
+    except tk.TclError as e:
+        print(f"Не удалось переключить на вкладку Редактор: {e}")
 
 
 def _get_active_tree(gui):
@@ -291,8 +372,8 @@ def _copy_selected_path(gui):
         gui.root.clipboard_clear()
         gui.root.clipboard_append(rel)
         gui.status_bar.config(text=f'Скопирован путь: {rel}')
-    except tk.TclError:
-        pass
+    except tk.TclError as e:
+        print(f"Не удалось скопировать путь: {e}")
 
 
 def _open_in_editor(gui):
@@ -307,8 +388,8 @@ def _open_in_editor(gui):
     gui.editor_controller.enter(full, rel)
     try:
         gui.notebook.select(gui.tab_editor)
-    except Exception:
-        pass
+    except tk.TclError as e:
+        print(f"Не удалось переключить вкладку: {e}")
 
 
 def _show_tree_menu(gui, event):
