@@ -64,3 +64,5 @@ style_report.md
 
 # IDE
 .spyproject/
+# licensing / protection - never commit, never ship
+tools/keygen.py
