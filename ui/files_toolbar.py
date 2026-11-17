@@ -72,7 +72,7 @@ class FilesToolbar:
             lambda: self._on_new() if self._on_new else None,
         )
         self.btn_new.pack(side=tk.LEFT, padx=(0, 15), pady=8)
-        self.set_new_enabled(False)  # По умолчанию выключена (режим Проект)
+        # Убрали set_new_enabled(False) — кнопка будет включена в обоих режимах
 
         self.btn_refresh = self._make_btn(
             self.row1, 'Обновить',
@@ -108,15 +108,17 @@ class FilesToolbar:
     def set_mode(self, mode):
         """Подсветить активную кнопку переключателя.
         НЕ отключает кнопки (state=NORMAL), а только меняет цвет.
+        «Новый» доступен в обоих режимах (Проект и Vault).
         """
         if mode == 'project':
             self._style_btn_active(self.btn_mode_project)
             self._style_btn_inactive(self.btn_mode_vault)
-            self.set_new_enabled(False)
         else:
             self._style_btn_active(self.btn_mode_vault)
             self._style_btn_inactive(self.btn_mode_project)
-            self.set_new_enabled(True)
+        
+        # Кнопка «Новый» всегда включена
+        self.set_new_enabled(True)
 
     def set_mode_enabled(self, enabled):
         """Включить/выключить переключатель режимов (когда в редакторе)."""
