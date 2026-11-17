@@ -66,3 +66,5 @@ style_report.md
 .spyproject/
 # licensing / protection - never commit, never ship
 tools/keygen.py
+tools/check_lint.py
+tools/test_lint.py
