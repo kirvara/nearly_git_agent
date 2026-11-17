@@ -115,8 +115,8 @@ class EditableController:
             if hasattr(self._gui, 'vault_table'):
                 try:
                     self._gui.vault_table.refresh()
-                except Exception:
-                    pass
+                except tk.TclError as e:
+                    print(f"Не удалось обновить таблицу: {e}")
         else:
             self._status.show_error(error or 'Не удалось сохранить')
 
@@ -222,8 +222,8 @@ class EditableController:
             text = self._panel.text
             text.tag_remove('find_all', '1.0', tk.END)
             text.tag_remove('find_current', '1.0', tk.END)
-        except tk.TclError:
-            pass
+        except tk.TclError as e:
+            print(f"Не удалось снять подсветку поиска: {e}")
 
     def go_to_line(self):
         """Перейти на указанную строку."""
@@ -265,7 +265,7 @@ class EditableController:
             # Простой режим: syntax_check (быстро), но единое сообщение
             try:
                 issues = self._syntax_errors()
-            except Exception as e:
+            except (OSError, ValueError, SyntaxError) as e:
                 self._status.show_error(f'Ошибка проверки: {e}')
                 messagebox.showerror(
                     'Ошибка',
@@ -284,7 +284,7 @@ class EditableController:
                 )
             else:
                 self._status.show_error(f'Ошибок: {len(issues)}')
-                msg = 'Style: 0  Warning: 0  Error: %d\n\n' % len(issues)
+                msg = f'Style: 0  Warning: 0  Error: {len(issues)}\n\n'
                 msg += '\n'.join(issues[:10])
                 if len(issues) > 10:
                     msg += f'\n...и ещё {len(issues) - 10}'
@@ -303,9 +303,10 @@ class EditableController:
                 return
 
             try:
-                from core.linter_barrier import check_file
-                ok, errors, summary = check_file(full_path, mode)
-            except Exception as e:
+                from core.linter_barrier import check_text
+                text = self._panel._extract_body()
+                _, errors, summary = check_text(text, full_path, mode)
+            except (OSError, ValueError, SyntaxError) as e:
                 self._status.show_error(f'Ошибка проверки: {e}')
                 messagebox.showerror(
                     'Ошибка',
@@ -368,8 +369,8 @@ class EditableController:
             if hasattr(self._gui, 'vault_table'):
                 try:
                     self._gui.vault_table.refresh()
-                except Exception:
-                    pass
+                except tk.TclError as e:
+                    print(f"Не удалось обновить таблицу: {e}")
             self.close_without_save()
             return
 
@@ -416,8 +417,8 @@ class EditableController:
             if hasattr(self._gui, 'vault_table'):
                 try:
                     self._gui.vault_table.refresh()
-                except Exception:
-                    pass
+                except tk.TclError as e:
+                    print(f"Не удалось обновить таблицу: {e}")
 
         self._panel.close_file()
         self._update_buttons()
@@ -436,8 +437,8 @@ class EditableController:
     def _format_linter_message(self, errors, summary) -> str:
         """Сформировать текст сообщения для messagebox."""
         lines = [
-            f"Style: {summary.get('style', 0)}  "
-            f"Warning: {summary.get('warning', 0)}  "
+            f"Style: {summary.get('style', 0)}  " +
+            f"Warning: {summary.get('warning', 0)}  " +
             f"Error: {summary.get('error', 0)}",
             ''
         ]
@@ -466,7 +467,6 @@ class EditableController:
             return None
 
         mode = get_linter_mode()
-
         if mode == 'simple':
             from core.syntax_check import ensure_clean
             text = self._panel._extract_body()
@@ -475,17 +475,18 @@ class EditableController:
         else:
             if not full_path.endswith('.py'):
                 return None
-            from core.linter_barrier import check_file
-            ok, errors, summary = check_file(full_path, mode)
-            if ok:
+            from core.linter_barrier import check_text
+            text = self._panel._extract_body()
+            _, errors, summary = check_text(text, full_path, mode)
+            if not errors:
                 return None
             return self._format_linter_message(errors, summary)
-
+      
     def _return_to_files(self):
         try:
             self._gui.notebook.select(self._gui.tab_files)
-        except Exception:
-            pass
+        except tk.TclError as e:
+            print(f"Не удалось вернуться к файлам: {e}")
 
     def _on_modified_change(self, changed):
         self._update_buttons()
@@ -496,8 +497,8 @@ class EditableController:
             idx = self._panel.text.index(tk.INSERT)
             line, col = idx.split('.')
             self._toolbar.set_position(int(line), int(col) + 1)
-        except Exception:
-            pass
+        except (ValueError, tk.TclError) as e:
+            print(f"Не удалось обновить позицию: {e}")
 
     def _update_buttons(self):
         modified = self._panel.is_modified()
@@ -528,7 +529,8 @@ class EditableController:
         """Есть ли выделенный текст в редакторе."""
         try:
             return bool(self._panel.text.tag_ranges(tk.SEL))
-        except tk.TclError:
+        except tk.TclError as e:
+            print(f"Не удалось проверить выделение: {e}")
             return False
 
     def _on_selection_changed(self, event=None):
