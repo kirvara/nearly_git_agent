@@ -1,4 +1,4 @@
-"""Единый барьер проверки кода: линтер (ruff) + fallback на py_compile.
+"""Единый барьер проверки кода: линтер (ruff) + fallback на compile().
 
 Используется:
 - при сохранении файла в Редакторе;
@@ -11,60 +11,76 @@
 - "simple" — блокирует только при error (style + warning игнорируются).
 """
 
-import os
-import py_compile
-import tempfile
-
-from core.linter import get_summary, run_linter, should_block
+from core.linter import get_summary, run_linter, run_linter_text, should_block
 
 
-def _fallback_syntax_check(file_path: str) -> list[dict]:
-    """Fallback: проверка синтаксиса через py_compile.
+def _fallback_syntax_text(text: str, file_path: str) -> list[dict]:
+    """Fallback: проверка ТЕКСТА через compile() (когда ruff недоступен).
 
-    Возвращает список ошибок в том же формате, что run_linter:
-    [{"code": "E999", "message": "...", "line": N, "col": 0, "severity": "error"}]
+    Возвращает список ошибок в том же формате, что run_linter.
     """
     try:
-        with tempfile.NamedTemporaryFile(suffix='.pyc', delete=False) as tmp:
-            tmp_path = tmp.name
-        py_compile.compile(file_path, cfile=tmp_path, doraise=True)
-        os.unlink(tmp_path)
+        compile(text, file_path, 'exec')
         return []
-    except py_compile.PyCompileError as e:
-        msg = str(e)
-        # Пытаемся вытащить номер строки из сообщения
-        line = 0
-        for part in msg.split():
-            if part.isdigit():
-                line = int(part)
-                break
+    except SyntaxError as e:
         return [{
             'code': 'E999',
-            'message': msg,
-            'line': line,
+            'message': str(e),
+            'line': e.lineno or 0,
+            'col': e.offset or 0,
+            'severity': 'error',
+        }]
+    except ValueError:
+        # Например, нулевой байт в исходнике
+        return [{
+            'code': 'E999',
+            'message': f'Не удалось скомпилировать: {file_path}',
+            'line': 0,
             'col': 0,
             'severity': 'error',
         }]
-    except Exception:
-        return []
+
 
 
 def check_file(file_path: str, mode: str = 'simple') -> tuple[bool, list[dict], dict]:
-    """Проверить один файл.
+    """Проверить файл на диске (для коммита/архивации).
 
-    Возвращает (ok, errors, summary):
-    - ok: True, если нет блокирующих ошибок (по mode);
-    - errors: список ошибок (code, message, line, severity);
-    - summary: {'style': N, 'warning': N, 'error': N}.
+    Возвращает (ok, errors, summary).
     """
     if not file_path.endswith('.py'):
         return True, [], {'style': 0, 'warning': 0, 'error': 0}
 
     errors = run_linter(file_path)
 
-    # Fallback на py_compile, если ruff не установлен
+    # Fallback на compile(), если ruff не установлен и ошибок нет
     if not errors and not _ruff_available():
-        errors = _fallback_syntax_check(file_path)
+        try:
+            with open(file_path, encoding='utf-8') as fh:
+                errors = _fallback_syntax_text(fh.read(), file_path)
+        except OSError:
+            errors = []
+
+    summary = get_summary(errors)
+    ok = not should_block(errors, mode)
+    return ok, errors, summary
+
+
+def check_text(text: str, file_path: str, mode: str = 'simple') -> tuple[bool, list[dict], dict]:
+    """Проверить СОДЕРЖИМОЕ буфера редактора (до записи на диск).
+
+    Возвращает тот же формат, что check_file:
+    - ok: True, если нет блокирующих ошибок (по mode);
+    - errors: список ошибок (code, message, line, col, severity);
+    - summary: {'style': N, 'warning': N, 'error': N}.
+    """
+    if not file_path.endswith('.py'):
+        return True, [], {'style': 0, 'warning': 0, 'error': 0}
+
+    errors = run_linter_text(text, file_path)
+
+    # Fallback на compile(), если ruff не установлен
+    if not errors and not _ruff_available():
+        errors = _fallback_syntax_text(text, file_path)
 
     summary = get_summary(errors)
     ok = not should_block(errors, mode)
@@ -72,12 +88,9 @@ def check_file(file_path: str, mode: str = 'simple') -> tuple[bool, list[dict], 
 
 
 def check_files(files: list[str], mode: str = 'simple') -> tuple[bool, dict[str, list[dict]], dict]:
-    """Проверить список файлов.
+    """Проверить список файлов (для коммита/архивации).
 
-    Возвращает (ok, errors_by_file, summary):
-    - ok: True, если все файлы прошли (по mode);
-    - errors_by_file: {file_path: [errors]};
-    - summary: общий {'style': N, 'warning': N, 'error': N}.
+    Возвращает (ok, errors_by_file, summary).
     """
     all_ok = True
     errors_by_file = {}

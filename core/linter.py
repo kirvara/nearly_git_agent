@@ -52,47 +52,11 @@ def _classify(code: str) -> str:
     return 'style'
 
 
-def run_linter(file_path: str) -> list[dict]:
-    """Запустить ruff для файла и вернуть список ошибок.
-
-    Возвращает список словарей:
-        {
-            "code": "E501",
-            "message": "line too long",
-            "line": 15,
-            "col": 80,
-            "severity": "style" | "warning" | "error",
-        }
-
-    Если ruff не установлен или файл не .py — возвращает [].
-    """
-    if not file_path.endswith('.py'):
-        return []
-    if not os.path.isfile(file_path):
-        return []
-
-    try:
-        result = subprocess.run(
-            ['ruff', 'check', '--output-format', 'json', file_path],
-            capture_output=True,
-            text=True,
-            encoding='utf-8',
-            errors='replace',
-            timeout=30,
-        )
-    except FileNotFoundError:
-        # ruff не установлен — тихо возвращаем пусто
-        return []
-    except subprocess.TimeoutExpired:
-        return []
-
-    # ruff может писать JSON в stdout или stderr
-    raw = (result.stdout or '').strip()
-    if not raw:
-        raw = (result.stderr or '').strip()
+def _parse_ruff_output(raw: str) -> list[dict]:
+    """Распарсить JSON-вывод ruff в список ошибок."""
+    raw = (raw or '').strip()
     if not raw:
         return []
-
     # Убираем BOM, если есть
     raw = raw.lstrip('\ufeff')
 
@@ -119,6 +83,72 @@ def run_linter(file_path: str) -> list[dict]:
             'severity': _classify(code),
         })
     return errors
+
+
+def _run_ruff(args: list[str], input_text: str | None = None) -> list[dict]:
+    """Запустить ruff с указанными аргументами и распарсить вывод.
+
+    ruff может писать JSON в stdout или stderr.
+    """
+    try:
+        result = subprocess.run(
+            args,
+            input=input_text,
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            errors='replace',
+            timeout=30,
+            check=False,  # код возврата ruff не анализируем: ошибки парсим из JSON
+        )
+    except FileNotFoundError:
+        # ruff не установлен — тихо возвращаем пусто
+        return []
+    except subprocess.TimeoutExpired:
+        return []
+
+    raw = (result.stdout or '').strip()
+    if not raw:
+        raw = (result.stderr or '').strip()
+    return _parse_ruff_output(raw)
+
+
+def run_linter(file_path: str) -> list[dict]:
+    """Запустить ruff для файла и вернуть список ошибок.
+
+    Возвращает список словарей:
+        {
+            "code": "E501",
+            "message": "line too long",
+            "line": 15,
+            "col": 80,
+            "severity": "style" | "warning" | "error",
+        }
+
+    Если ruff не установлен или файл не .py — возвращает [].
+    """
+    if not file_path.endswith('.py'):
+        return []
+    if not os.path.isfile(file_path):
+        return []
+
+    return _run_ruff(['ruff', 'check', '--output-format', 'json', file_path])
+
+
+def run_linter_text(text: str, file_path: str = 'buffer.py') -> list[dict]:
+    """Прогнать линтер по ТЕКСТУ из буфера редактора (не по файлу на диске).
+
+    `--stdin-filename` нужен, чтобы ruff применил конфиг проекта
+    (пер-файловые игноры и т.п.) и показывал пути файла, а не '-'.
+    """
+    if not file_path.endswith('.py'):
+        return []
+
+    return _run_ruff(
+        ['ruff', 'check', '--stdin-filename', file_path,
+         '--output-format', 'json', '-'],
+        input_text=text,
+    )
 
 
 def get_summary(errors: list[dict]) -> dict:
