@@ -9,9 +9,27 @@
 - "strict" — блокирует при любых ошибках (style + warning + error).
 - "soft"   — блокирует при warning + error (style игнорируется).
 - "simple" — блокирует только при error (style + warning игнорируются).
+
+Типы файлов:
+- .py         — ruff (с fallback на compile(), если ruff недоступен);
+- .md/.markdown — pymarkdown (fallback не нужен: при отсутствии
+  пакета проверка тихо возвращает пусто).
 """
 
 from core.linter import get_summary, run_linter, run_linter_text, should_block
+
+_PY_EXTENSIONS = ('.py',)
+_MD_EXTENSIONS = ('.md', '.markdown')
+
+
+def _is_python(path: str) -> bool:
+    """Проверить, является ли файл Python-файлом."""
+    return path.lower().endswith(_PY_EXTENSIONS)
+
+
+def _is_markdown(path: str) -> bool:
+    """Проверить, является ли файл Markdown-файлом."""
+    return path.lower().endswith(_MD_EXTENSIONS)
 
 
 def _fallback_syntax_text(text: str, file_path: str) -> list[dict]:
@@ -41,19 +59,18 @@ def _fallback_syntax_text(text: str, file_path: str) -> list[dict]:
         }]
 
 
-
 def check_file(file_path: str, mode: str = 'simple') -> tuple[bool, list[dict], dict]:
     """Проверить файл на диске (для коммита/архивации).
 
     Возвращает (ok, errors, summary).
     """
-    if not file_path.endswith('.py'):
+    if not (_is_python(file_path) or _is_markdown(file_path)):
         return True, [], {'style': 0, 'warning': 0, 'error': 0}
 
     errors = run_linter(file_path)
 
-    # Fallback на compile(), если ruff не установлен и ошибок нет
-    if not errors and not _ruff_available():
+    # Fallback на compile(), если ruff не установлен (только для Python)
+    if _is_python(file_path) and not errors and not _ruff_available():
         try:
             with open(file_path, encoding='utf-8') as fh:
                 errors = _fallback_syntax_text(fh.read(), file_path)
@@ -73,13 +90,13 @@ def check_text(text: str, file_path: str, mode: str = 'simple') -> tuple[bool, l
     - errors: список ошибок (code, message, line, col, severity);
     - summary: {'style': N, 'warning': N, 'error': N}.
     """
-    if not file_path.endswith('.py'):
+    if not (_is_python(file_path) or _is_markdown(file_path)):
         return True, [], {'style': 0, 'warning': 0, 'error': 0}
 
     errors = run_linter_text(text, file_path)
 
-    # Fallback на compile(), если ruff не установлен
-    if not errors and not _ruff_available():
+    # Fallback на compile(), если ruff не установлен (только для Python)
+    if _is_python(file_path) and not errors and not _ruff_available():
         errors = _fallback_syntax_text(text, file_path)
 
     summary = get_summary(errors)
