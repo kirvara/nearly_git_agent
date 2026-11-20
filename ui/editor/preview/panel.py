@@ -29,7 +29,9 @@ PREVIEW_MAX_BYTES = 1024 * 1024
 PREVIEW_MAX_LINES = 10_000
 HIGHLIGHT_MAX_CHARS = 100_000
 
-VISUAL_TAGS = ('fmt_bold', 'fmt_italic', 'fmt_h1', 'fmt_h2', 'fmt_h3', 'fmt_h4')
+VISUAL_TAGS = (
+    'fmt_bold', 'fmt_italic', 'fmt_h1', 'fmt_h2', 'fmt_h3', 'fmt_h4',
+)
 VISUAL_SIZE_TAGS = tuple(f'fmt_size_{s}' for s in SIZE_PTS)
 
 
@@ -52,8 +54,10 @@ class PreviewPanel(LineNumberMixin, RulerMixin):
         self.frame = tk.Frame(parent, bg='#19232d')
 
         # Получаем все виджеты, включая ruler_canvas
-        self.line_numbers, self.text, self.scroll_y, self.ruler_canvas = build_editor_widgets(self.frame)
-        
+        (self.line_numbers, self.text,
+         self.scroll_y, self.ruler_canvas) = build_editor_widgets(
+             self.frame)
+
         self._init_ruler()
         apply_theme(self.text, self.line_numbers)
 
@@ -61,17 +65,19 @@ class PreviewPanel(LineNumberMixin, RulerMixin):
         def on_text_scroll(*args):
             self.scroll_y.set(*args)
             self._update_ruler()
-            
+
         self.text.config(yscrollcommand=on_text_scroll)
         self.line_numbers.config(yscrollcommand=self.scroll_y.set)
 
         self.text.bind('<<Modified>>', self._on_text_modified)
         attach_copy_select_bindings(self.text, root)
-        attach_context_menu(self.text, root, readonly_check=lambda: not self._editable)
+        attach_context_menu(
+            self.text, root,
+            readonly_check=lambda: not self._editable)
 
         self.text.bind('<KeyRelease>', self._on_text_changed)
         self.text.bind('<ButtonRelease-1>', self._on_text_changed)
-        
+
         # Обновление номеров строк
         self.text.bind('<KeyRelease>', self._update_line_numbers, add='+')
         self.text.bind('<MouseWheel>', self._update_line_numbers, add='+')
@@ -90,10 +96,17 @@ class PreviewPanel(LineNumberMixin, RulerMixin):
     def widget(self):
         return self.frame
 
-    def get_full_path(self): return self._full_path
-    def get_rel_path(self): return self._rel_path
-    def get_encoding(self): return self._encoding
-    def get_yaml_meta(self): return self._yaml_meta
+    def get_full_path(self):
+        return self._full_path
+
+    def get_rel_path(self):
+        return self._rel_path
+
+    def get_encoding(self):
+        return self._encoding
+
+    def get_yaml_meta(self):
+        return self._yaml_meta
 
     def mark_yaml_changed(self):
         if self.get_full_path():
@@ -140,11 +153,14 @@ class PreviewPanel(LineNumberMixin, RulerMixin):
         try:
             size = os.path.getsize(full_path)
         except OSError as e:
-            self.set_text(f'Не удалось получить размер файла:\n{e}\n', tag='warn')
+            self.set_text(
+                f'Не удалось получить размер файла:\n{e}\n', tag='warn')
             return
 
         if size > PREVIEW_MAX_BYTES:
-            self.set_text(f'Файл слишком большой: {size / 1024 / 1024:.1f} МБ\n', tag='warn')
+            mb = size / 1024 / 1024
+            self.set_text(
+                f'Файл слишком большой: {mb:.1f} МБ\n', tag='warn')
             return
 
         try:
@@ -156,7 +172,8 @@ class PreviewPanel(LineNumberMixin, RulerMixin):
 
         text, encoding = decode_bytes(raw)
         if text is None:
-            self.set_text('Не удалось определить кодировку файла.\n', tag='warn')
+            self.set_text('Не удалось определить кодировку файла.\n',
+                          tag='warn')
             return
 
         self._yaml_meta = {}
@@ -212,11 +229,15 @@ class PreviewPanel(LineNumberMixin, RulerMixin):
         return self._editable
 
     def is_modified(self):
-        if not self._original_text: return False
+        if self._full_path is None:
+            return False
         current = self._extract_body()
-        return (current != self._original_text) or self._form_dirty or self._visual_dirty
+        return ((current != self._original_text)
+                or self._form_dirty
+                or self._visual_dirty)
 
-    def can_undo(self): return self.is_modified()
+    def can_undo(self):
+        return self.is_modified()
 
     def undo(self):
         try:
@@ -226,7 +247,8 @@ class PreviewPanel(LineNumberMixin, RulerMixin):
         self._notify_modified()
 
     def reset_to_original(self):
-        if not self._original_text: return
+        if self._full_path is None:
+            return
         self.text.delete('1.0', tk.END)
         self.text.insert(tk.END, self._original_text)
         self._reset_undo()
@@ -238,25 +260,31 @@ class PreviewPanel(LineNumberMixin, RulerMixin):
         self._update_ruler()
 
     def save_to_disk(self):
-        if not self._full_path: return False, 'Файл не открыт'
+        if not self._full_path:
+            return False, 'Файл не открыт'
 
         if self.has_visual_formatting():
-            ans = messagebox.askyesno('Формат', 'Сохранить в RTF?', parent=self._root)
+            ans = messagebox.askyesno(
+                'Формат', 'Сохранить в RTF?', parent=self._root)
             if ans:
-                ok, err = self._save_as_rtf()
+                ok, _ = self._save_as_rtf()
                 if ok:
-                    self._visual_dirty = False 
+                    self._visual_dirty = False
                     self._original_text = self._extract_body()
                     self._reset_undo()
                     self._form_dirty = False
                     self._notify_modified()
                 return True, None
-            
+
         text = self._extract_body()
-        final_text = merge_front_matter(self._yaml_meta, text) if self._yaml_meta else text
+        if self._yaml_meta:
+            final_text = merge_front_matter(self._yaml_meta, text)
+        else:
+            final_text = text
 
         ok, error = write_text(self._full_path, final_text, self._encoding)
-        if not ok: return False, error
+        if not ok:
+            return False, error
 
         self._original_text = text
         self._reset_undo()
@@ -306,10 +334,11 @@ class PreviewPanel(LineNumberMixin, RulerMixin):
             pass
 
     def _on_text_changed(self, event=None):
-        if not self._editable: return
+        if not self._editable:
+            return
         self._notify_modified()
         self._apply_syntax_highlight()
-        
+
     def _on_text_modified(self, event=None):
         if self.text.edit_modified():
             self._notify_modified()
@@ -324,33 +353,43 @@ class PreviewPanel(LineNumberMixin, RulerMixin):
                 pass
 
     def _apply_syntax_highlight(self):
-        if not self._full_path: return
+        if not self._full_path:
+            return
 
         for tag in COLORS:
             self.text.tag_remove(f'syntax_{tag}', '1.0', tk.END)
-        for tag in [TAG_H1, TAG_H2, TAG_H3, TAG_BOLD, TAG_ITALIC, TAG_CODE, TAG_LIST]:
+        fmt_tags = (TAG_H1, TAG_H2, TAG_H3, TAG_BOLD,
+                    TAG_ITALIC, TAG_CODE, TAG_LIST)
+        for tag in fmt_tags:
             self.text.tag_remove(tag, '1.0', tk.END)
 
         body = self.text.get('3.0', tk.END)
-        if len(body) > HIGHLIGHT_MAX_CHARS: return
+        if len(body) > HIGHLIGHT_MAX_CHARS:
+            return
 
         if self._full_path.endswith('.py'):
             for (start, end, tag) in highlight_python(body):
-                self.text.tag_add(f'syntax_{tag}', self.text.index(f'3.0+{start}c'), self.text.index(f'3.0+{end}c'))
+                start_idx = self.text.index(f'3.0+{start}c')
+                end_idx = self.text.index(f'3.0+{end}c')
+                self.text.tag_add(f'syntax_{tag}', start_idx, end_idx)
         elif self._full_path.endswith('.md'):
             for (start, end, tag) in parse_markdown(body):
-                self.text.tag_add(tag, self.text.index(f'3.0+{start}c'), self.text.index(f'3.0+{end}c'))
+                start_idx = self.text.index(f'3.0+{start}c')
+                end_idx = self.text.index(f'3.0+{end}c')
+                self.text.tag_add(tag, start_idx, end_idx)
 
         self.text.tag_raise('find_current')
         self.text.tag_raise('find_all')
 
     def has_visual_formatting(self):
         for tag in VISUAL_TAGS + VISUAL_SIZE_TAGS:
-            if self.text.tag_ranges(tag): return True
+            if self.text.tag_ranges(tag):
+                return True
         return False
 
     def apply_size(self, start, end, pt):
-        if pt not in SIZE_PTS: return
+        if pt not in SIZE_PTS:
+            return
         for s in SIZE_PTS:
             self.text.tag_remove(f'fmt_size_{s}', start, end)
         self.text.tag_add(f'fmt_size_{pt}', start, end)
