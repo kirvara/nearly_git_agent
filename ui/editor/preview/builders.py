@@ -3,10 +3,12 @@
 import tkinter as tk
 from tkinter import ttk
 
+from ui.h_scroll import attach_horizontal_scroll
+
 
 def build_editor_widgets(parent_frame):
     """Создает и упаковывает виджеты: номера строк, текст и скроллбар."""
-    
+
     # --- Номера строк ---
     line_numbers = tk.Text(
         parent_frame, width=4, padx=4, takefocus=0, border=0,
@@ -21,14 +23,15 @@ def build_editor_widgets(parent_frame):
 
     # --- Canvas для вертикальной линии (накладываем через place) ---
     ruler_canvas = tk.Canvas(
-        text_container, 
-        bg='#19232d', 
-        highlightthickness=0, 
+        text_container,
+        bg='#19232d',
+        highlightthickness=0,
         bd=0
     )
     ruler_canvas.place(x=0, y=0, relwidth=1, relheight=1)
 
-    # --- Text (накладываем поверх Canvas через place) ---
+    # --- Text (накладываем поверх Canvas; pack вместо place,
+    #     чтобы h_scroll мог добавить полосу снизу) ---
     text = tk.Text(
         text_container,
         font=('Consolas', 10),
@@ -43,12 +46,15 @@ def build_editor_widgets(parent_frame):
         autoseparators=True,
         maxundo=-1,
     )
-    text.place(x=0, y=0, relwidth=1, relheight=1)
+    text.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
     # --- Скролл ---
     scroll_y = ttk.Scrollbar(parent_frame, orient=tk.VERTICAL, command=text.yview)
     scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
-    
+
     line_numbers.config(yscrollcommand=scroll_y.set)
+
+    # --- Горизонтальный скролл NGA ---
+    attach_horizontal_scroll(text, text_container)
 
     return line_numbers, text, scroll_y, ruler_canvas
