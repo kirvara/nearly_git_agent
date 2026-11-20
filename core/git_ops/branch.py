@@ -4,7 +4,7 @@ Git-операции работы с ветками.
 Содержит функции:
 - git_current_branch() — имя текущей ветки
 - git_branch_list() — список локальных веток
-- git_branch_create() — создать ветку
+- git_branch_create() — создать ветку и переключиться на неё
 - git_branch_switch() — переключиться на ветку
 """
 
@@ -65,9 +65,12 @@ def git_branch_list(cwd=None):
 
 def git_branch_create(name, cwd=None):
     """
-    Создать новую локальную ветку (без переключения на неё).
+    Создать новую локальную ветку и сразу переключиться на неё.
 
-    Использует `git branch <name>`.
+    Использует `git switch -c <name>`: ветка не только создаётся,
+    но и становится текущей. Диалог создания (ask_branch_name)
+    после успеха уже вызывает refresh_branch_label — и теперь
+    индикатор сразу показывает новое имя ветки.
 
     Параметры:
     - name: имя новой ветки
@@ -76,7 +79,7 @@ def git_branch_create(name, cwd=None):
     Возвращает:
     - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
     """
-    return _git(['branch', name], cwd=cwd)
+    return _git(['switch', '-c', name], cwd=cwd)
 
 
 def git_branch_switch(name, cwd=None):
