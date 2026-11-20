@@ -1,5 +1,4 @@
-﻿# -*- coding: utf-8 -*-
-"""Тесты для функций работы с ветками в core.git_ops."""
+﻿"""Тесты для функций работы с ветками в core.git_ops."""
 
 import unittest
 from unittest.mock import patch
@@ -118,7 +117,7 @@ class TestGitBranchCreate(unittest.TestCase):
         with patch('core.git_ops._base.run_command', return_value=_ok()) as m:
             result = git_branch_create('feat/new')
         self.assertTrue(result['success'])
-        self.assertEqual(m.call_args[0][0], GIT_PREFIX + ['branch', 'feat/new'])
+        self.assertEqual(m.call_args[0][0], GIT_PREFIX + ['switch', '-c', 'feat/new'])
 
     def test_failure_propagated(self):
         """Ошибка git пробрасывается без искажений."""
