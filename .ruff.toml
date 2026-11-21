@@ -1,0 +1,9 @@
+target-version = "py310"
+
+[lint]
+select = ["E", "F", "I", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[lint.per-file-ignores]
+"__init__.py" = ["F401"]
+"ui/editor/editable.py" = ["F401"]
