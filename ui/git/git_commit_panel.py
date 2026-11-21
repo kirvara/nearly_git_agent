@@ -55,7 +55,7 @@ def build_commit_panel(gui):
         font=('Consolas', 10),
         values=(
             'feat', 'fix', 'docs', 'chore', 'refactor', 'test',
-            'style', 'perf', 'build', 'ci', 'revert'
+            'style', 'perf', 'build', 'ci', 'revert', 'merge'
         )
     )
     commit_type_combo.pack(side=tk.LEFT, padx=(5, 15))
