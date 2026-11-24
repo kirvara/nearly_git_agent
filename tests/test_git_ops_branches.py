@@ -1,4 +1,4 @@
-﻿"""Тесты для функций работы с ветками в core.git_ops."""
+"""Тесты для функций работы с ветками в core.git_ops."""
 
 import unittest
 from unittest.mock import patch

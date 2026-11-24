@@ -1,4 +1,4 @@
-﻿"""Тесты git-команд консоли (core/console/git_jobs.py)."""
+"""Тесты git-команд консоли (core/console/git_jobs.py)."""
 
 import unittest
 

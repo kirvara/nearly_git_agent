@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """Проверки для редактора и барьер (collect_editor_errors, ensure_clean)."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-﻿# ui/console_ui/execute.py
+# ui/console_ui/execute.py
 
 """Выполнение команд консоли: разбор, подтверждение, вызов ядра.
 

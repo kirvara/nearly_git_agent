@@ -1,4 +1,4 @@
-﻿"""Поиск и подсветка в выводе консоли.
+"""Поиск и подсветка в выводе консоли.
 
 Перенос из ui/console_tab.py (1:1): show_find_panel, hide_find_panel,
 highlight_all, find_next, find_prev.

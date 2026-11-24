@@ -1,4 +1,4 @@
-﻿# ui/console_ui/background.py
+# ui/console_ui/background.py
 
 """Мост фоновых заданий ядра в Tk: очередь, after-поллинг, спиннер.
 

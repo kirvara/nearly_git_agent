@@ -1,4 +1,4 @@
-﻿"""Тесты фонового запуска процессов (core/console/jobs.py)."""
+"""Тесты фонового запуска процессов (core/console/jobs.py)."""
 
 import os
 import sys

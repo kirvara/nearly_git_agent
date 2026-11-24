@@ -1,4 +1,4 @@
-﻿# tests/test_console_commands.py
+# tests/test_console_commands.py
 
 """Тесты реестра команд консоли (core/console/commands.py)."""
 
