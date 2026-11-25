@@ -19,7 +19,7 @@ def create_menu(gui):
         accelerator='Ctrl+F5',
     )
     file_menu.add_separator()
-    
+
     # Экспорт — Pro-функция
     if gui.is_pro:
         file_menu.add_command(
@@ -61,7 +61,7 @@ def create_menu(gui):
         command=lambda: _call_editor(gui, 'format_80_chars'),
         state=tk.DISABLED,
     )
-    
+
     old_postcommand = edit_menu.cget('postcommand')
     def combined_postcommand():
         if old_postcommand:
@@ -81,19 +81,19 @@ def create_menu(gui):
     # ==================== Настройки ====================
     settings_menu = tk.Menu(menubar, tearoff=0)
     menubar.add_cascade(label='Настройки', menu=settings_menu)
-    
+
     from ui.settings_commit_dialog import open_commit_settings_dialog
     settings_menu.add_command(
         label='Коммит...',
         command=lambda: open_commit_settings_dialog(gui),
     )
-    
+
     from ui.settings_archive_dialog import open_archive_settings_dialog
     settings_menu.add_command(
         label='Архивация...',
         command=lambda: open_archive_settings_dialog(gui),
     )
-    
+
     from ui.settings_interface_dialog import open_interface_settings_dialog
     settings_menu.add_command(
         label='Интерфейс...',
@@ -105,7 +105,7 @@ def create_menu(gui):
         command=lambda: open_linter_settings_dialog(gui),
     )
     settings_menu.add_separator()
-    
+
     from ui.settings_reset_dialog import open_reset_settings_dialog
     settings_menu.add_command(
         label='Сбросить всё к умолчанию...',
@@ -125,8 +125,31 @@ def create_menu(gui):
     )
 
     # ==================== Помощь ====================
+    from ui.help_window import HelpWindow
+
     help_menu = tk.Menu(menubar, tearoff=0)
     menubar.add_cascade(label='Помощь', menu=help_menu)
+
+    help_cascade = tk.Menu(help_menu, tearoff=0)
+    help_cascade.add_command(
+        label='Вкладка Консоль',
+        command=lambda: HelpWindow.open_section(gui.root, 'console.md'),
+    )
+    help_cascade.add_command(
+        label='Безопасные команды (SAFE)',
+        command=lambda: HelpWindow.open_section(gui.root, 'console_safe.md'),
+    )
+    help_cascade.add_command(
+        label='Меняющие команды (CHANGING)',
+        command=lambda: HelpWindow.open_section(gui.root, 'console_changing.md'),
+    )
+    help_cascade.add_command(
+        label='Необратимые команды (DANGEROUS)',
+        command=lambda: HelpWindow.open_section(gui.root, 'console_dangerous.md'),
+    )
+
+    help_menu.add_cascade(label='Справка', menu=help_cascade)
+    help_menu.add_separator()
     help_menu.add_command(label='О программе', command=gui.show_about)
 
     gui._edit_menu = edit_menu
@@ -161,7 +184,7 @@ def _update_edit_menu_state(gui, edit_menu):
     controller = getattr(gui, 'editor_controller', None)
     has_file = False
     has_selection = False
-    
+
     if is_editor and controller:
         has_file = bool(controller._panel.get_full_path())
         has_selection = controller.has_selection()
@@ -176,7 +199,7 @@ def _update_edit_menu_state(gui, edit_menu):
         file_menu_index = menubar.index('Файл')
         if file_menu_index is not None:
             file_menu = menubar.nametowidget(menubar.entrycget(file_menu_index, 'menu'))
-            
+
             # Проверяем, существует ли кнопка экспорта (в Free версии она с замком)
             if gui.is_pro:
                 if is_editor and has_file:
