@@ -1,11 +1,3 @@
----
-id: 3260031d
-title: ТестАрхитектура
-category: plans
-source: NGA
-status: active
----
-
 # Архитектура NearlyGitAgent
 
 Этот документ — карта памяти для разработчиков и для самого автора.
@@ -16,91 +8,133 @@ status: active
 Логика (бизнес-правила) находится в папке core/. Интерфейс (кнопки, окна) — в
 папке ui/. UI никогда не содержит логики, он только вызывает функции из core и
 показывает результат.
-### Структура проекта (актуально на 2026-11-07)
+
+### Структура проекта (актуально на 2026-11-26)
+
 ```
 nearly_git_agent/
-├── core/ # Логика (не зависит от tkinter)
-│ ├── agent.py # Главный класс Agent, маршрутизация команд
-│ ├── files.py # Изменённые файлы (git status --porcelain)
-│ ├── file_ops.py # Чтение/запись файлов
-│ ├── shell_ops.py # Запуск shell-команд (run_command)
-│ ├── ollama_client.py # Обёртка Ollama API
-│ ├── git_ops/ # git-операции (пакет)
-│ │ ├── _base.py # git (обёртка subprocess)
-│ │ ├── status.py # git_status, git_status_porcelain, git_diff, detect_scope
-│ │ ├── branch.py # git_current_branch, git_branch_list, git_branch_create, git_branch_switch
-│ │ ├── commit.py # git_commit, git_commit_files, git_ls_files, git_show_file, amend_commit_message
-│ │ └── log.py # git_log, has_commits
-│ ├── git_state.py # Диагностика перед коммитом (has_changes,
-│ │ # detached HEAD, конфликты, in-progress)
-│ ├── commit_helper.py # Разбор ответа модели на поля коммита
-│ ├── commit_areas.py # Области коммита (scope)
-│ ├── commit_validation.py # Валидация CC-сообщений
-│ ├── licensing.py # Лицензии Free/Pro (Ed25519)
-│ ├── projects.py # Реестр проектов, корзина, архивация
-│ ├── vault.py # Хранилище (YAML front-matter)
-│ ├── word_exporter.py # Генерация .docx из текста
-│ ├── pdf_exporter.py # Генерация .pdf через LibreOffice
-│ ├── settings.py # Настройки
-│ ├── journal.py # Журнал архивации
-│ ├── version_store.py # Версии файлов
-│ ├── version_service.py # Обновление версий после коммита
-│ ├── syntax_check.py # Проверка синтаксиса (collect, ensure_clean)
-│ ├── syntax/ # Пакет проверки (barrier.py и др.)
-│ ├── archive_flow.py # Оркестрация архивации (если есть)
-│ ├── editor_search.py # Поиск по тексту (если используется)
-│ ├── console/ # Ядро вкладки «Консоль»
-│ │ └── jobs.py # Запуск процессов, JobHandle
-│ └── restart/ # Мягкая перезагрузка
+├── core/                     # Логика (не зависит от tkinter)
+│   ├── agent.py              # Главный класс Agent, маршрутизация команд
+│   ├── files.py              # Изменённые файлы (git status --porcelain)
+│   ├── file_ops.py           # Чтение/запись файлов
+│   ├── shell_ops.py          # Запуск shell-команд (run_command)
+│   ├── ollama_client.py      # Обёртка Ollama API
+│   ├── git_ops/              # git-операции (пакет)
+│   │   ├── _base.py          # git (обёртка subprocess)
+│   │   ├── status.py         # git_status, git_status_porcelain, git_diff, detect_scope
+│   │   ├── branch.py         # git_current_branch, git_branch_list, git_branch_create, git_branch_switch
+│   │   ├── commit.py         # git_commit, git_commit_files, git_ls_files, git_show_file, amend_commit_message
+│   │   └── log.py            # git_log, has_commits
+│   ├── git_state.py          # Диагностика перед коммитом (has_changes, detached HEAD, конфликты, in-progress)
+│   ├── commit_helper.py      # Разбор ответа модели на поля коммита
+│   ├── commit_areas.py       # Области коммита (scope)
+│   ├── commit_validation.py  # Валидация CC-сообщений
+│   ├── licensing.py          # Лицензии Free/Pro (Ed25519)
+│   ├── projects.py           # Реестр проектов, корзина, архивация
+│   ├── vault.py              # Хранилище (YAML front-matter)
+│   ├── word_exporter.py      # Генерация .docx из текста
+│   ├── pdf_exporter.py       # Генерация .pdf через LibreOffice
+│   ├── settings.py           # Настройки
+│   ├── journal.py            # Журнал архивации
+│   ├── version_store.py      # Версии файлов
+│   ├── version_service.py    # Обновление версий после коммита
+│   ├── syntax_check.py       # Проверка синтаксиса (collect, ensure_clean)
+│   ├── syntax/               # Пакет проверки (barrier.py и др.)
+│   ├── archive_flow.py       # Оркестрация архивации (если есть)
+│   ├── editor_search.py      # Поиск по тексту (если используется)
+│   ├── console/              # Ядро вкладки «Консоль»
+│   │   └── jobs.py           # Запуск процессов, JobHandle
+│   └── restart/              # Мягкая перезагрузка
 │
-├── ui/ # Интерфейс (Tkinter)
-│ ├── gui.py # Главное окно, вкладки
-│ ├── menu.py # Главное меню
-│ ├── console_ui/ # Вкладка «Консоль»
-│ │ ├── tab.py # Сборка
-│ │ ├── execute.py # Выполнение команд
-│ │ ├── find.py # Поиск в выводе
-│ │ ├── clipboard.py # Контекстные меню
-│ │ └── scroll.py # Прокрутка
-│ ├── editor/ # Вкладка «Редактор»
-│ │ ├── editable.py # Контроллер (связка тулбара и текста)
-│ │ ├── preview.py # tk.Text (отображение)
-│ │ ├── editor_toolbar.py # Кнопки (Сохранить/Поиск/Проверить)
-│ │ └── status_edit.py # Статус-бар
-│ ├── git/ # Вкладка «Git»
-│ │ ├── git_toolbar.py # Кнопки Статус/Лог/Диф + ветка
-│ │ ├── git_commit_panel.py # Панель коммита (Тип/Область/...)
-│ │ ├── git_commit.py # Логика коммита (do_commit, generate)
-│ │ ├── git_commit_dialog.py # Диалог выбора файлов
-│ │ ├── git_output.py # Область вывода
-│ │ ├── git_branches.py # Ветки (создание/переключение), хоткеи в поле имени
-│ │ ├── git_branch_indicator.py # Лейбл ветки (берёт agent.cwd)
-│ │ ├── git_archive.py # Архивация
-│ │ ├── git_ops_actions.py # Проброс операций
-│ │ └── commit/ # Подпакет коммита
-│ │ ├── flow.py # continue_commit
-│ │ └── runner_tests.py # Прогон тестов перед коммитом (берёт agent.cwd)
-│ ├── files_tab.py # Вкладка «Файлы» (Проект/Vault)
-│ ├── tests_tab.py # Вкладка «Тесты» (берёт agent.cwd)
-│ ├── repos_tab.py # Вкладка «Проекты» (запоминает .last_project)
-│ ├── editor_tab.py # Сборка вкладки «Редактор»
-│ ├── text_helpers.py # Хоткеи и контекстное меню для Entry/Text/Combobox
-│ ├── spinner.py # Анимация «⏳»
-│ ├── settings_*_dialog.py # Диалоги настроек
-│ ├── restart_ui.py # Мягкий перезапуск
-│ ├── close_ui.py # Закрытие
-│ └── archive_tick.py # Таймер архивации
+├── ui/                       # Интерфейс (Tkinter)
+│   ├── gui.py                # Главное окно, вкладки
+│   ├── menu.py               # Главное меню
+│   ├── console_ui/           # Вкладка «Консоль»
+│   │   ├── tab.py            # Сборка
+│   │   ├── execute.py        # Выполнение команд
+│   │   ├── find.py           # Поиск в выводе
+│   │   ├── clipboard.py      # Контекстные меню
+│   │   └── scroll.py         # Прокрутка
+│   ├── editor/               # Вкладка «Редактор»
+│   │   ├── editable.py       # Контроллер (связка тулбара и текста)
+│   │   ├── preview.py        # tk.Text (отображение)
+│   │   ├── editor_toolbar.py # Кнопки (Сохранить/Поиск/Проверить)
+│   │   └── status_edit.py    # Статус-бар
+│   ├── git/                  # Вкладка «Git»
+│   │   ├── git_toolbar.py    # Кнопки Статус/Лог/Диф + ветка
+│   │   ├── git_commit_panel.py # Панель коммита (Тип/Область/...)
+│   │   ├── git_commit.py     # Логика коммита (do_commit, generate)
+│   │   ├── git_commit_dialog.py # Диалог выбора файлов
+│   │   ├── git_output.py     # Область вывода
+│   │   ├── git_branches.py   # Ветки (создание/переключение), хоткеи в поле имени
+│   │   ├── git_branch_indicator.py # Лейбл ветки (берёт agent.cwd)
+│   │   ├── git_archive.py    # Архивация
+│   │   ├── git_ops_actions.py # Проброс операций
+│   │   └── commit/           # Подпакет коммита
+│   │       ├── flow.py       # continue_commit
+│   │       └── runner_tests.py # Прогон тестов перед коммитом (берёт agent.cwd)
+│   ├── files_tab.py          # Вкладка «Файлы» (Проект/Vault)
+│   ├── tests_tab.py          # Вкладка «Тесты» (берёт agent.cwd)
+│   ├── repos_tab.py          # Вкладка «Проекты» (запоминает .last_project)
+│   ├── editor_tab.py         # Сборка вкладки «Редактор»
+│   ├── text_helpers.py       # Хоткеи и контекстное меню для Entry/Text/Combobox
+│   ├── spinner.py            # Анимация «⏳»
+│   ├── settings_*_dialog.py  # Диалоги настроек
+│   ├── restart_ui.py         # Мягкий перезапуск
+│   ├── close_ui.py           # Закрытие
+│   ├── archive_tick.py       # Таймер архивации
+│   └── help_window.py        # Окно справки (HelpWindow, показывает docs/help)
 │
-├── tests/ # Юнит-тесты (unittest, 875+ тестов)
-├── vault/ # Хранилище (вне Git, в .gitignore)
-│ ├── instructions/ # Инструкции
-│ ├── schemas/ # Схемы
-│ ├── plans/ # Планы, капсулы
-│ ├── commands/ # Команды
-│ └── capsules/ # Капсулы сессий
-├── main.py # Точка входа
+├── docs/help/                # Система справки (Markdown)
+│   ├── index.md              # Главная страница справки
+│   ├── console.md            # Обзор консоли (переходы на разделы)
+│   ├── console_safe.md       # Раздел «Безопасные команды»
+│   ├── console_changing.md   # Раздел «Заменяющие команды»
+│   ├── console_dangerous.md  # Раздел «Опасные команды»
+│   ├── console_utility.md    # Раздел «Служебные команды»
+│   ├── console_branches.md   # Раздел «Ветви»
+│   └── commands/             # Страницы команд
+│       ├── clean.md          # git clean
+│       ├── exit.md           # exit
+│       ├── git-blame.md      # git blame
+│       ├── git-branch.md     # git branch
+│       ├── git-checkout.md   # git checkout
+│       ├── git-commit.md     # git commit
+│       ├── git-diff.md       # git diff
+│       ├── git-fetch.md      # git fetch
+│       ├── git-log.md        # git log
+│       ├── git-merge.md      # git merge
+│       ├── git-pull.md       # git pull
+│       ├── git-push.md       # git push
+│       ├── git-push-force.md # git push --force
+│       ├── git-rebase.md     # git rebase
+│       ├── git-reflog.md     # git reflog
+│       ├── git-remote.md     # git remote
+│       ├── git-reset-hard.md # git reset --hard
+│       ├── git-restore.md    # git restore
+│       ├── git-show.md       # git show
+│       ├── git-stash.md      # git stash
+│       ├── git-status.md     # git status
+│       ├── git-switch.md     # git switch
+│       ├── pokazhi.md        # русская команда «покажи»
+│       ├── pomosh.md         # русская команда «помощь»
+│       ├── predlozhi-kommit.md # предложение коммита
+│       └── testy.md          # русская команда «тесты»
+│
+├── tests/                    # Юнит-тесты (unittest, 875+ тестов)
+├── vault/                    # Хранилище (вне Git, в .gitignore)
+│   ├── instructions/         # Инструкции
+│   ├── schemas/              # Схемы
+│   ├── plans/                # Планы, капсулы
+│   ├── commands/             # Команды
+│   └── capsules/             # Капсулы сессий
+├── main.py                   # Точка входа
+├── check_links.py            # Проверка ссылок в справке (формат, сбор ссылок)
+├── fix_links.py              # Приведение ссылок справки к стандарту (разовая утилита)
+├── check_targets.py          # Проверка существования целей ссылок
 └── README.md, USER_GUIDE.md, CONVENTIONS.md, ARCHITECTURE.md
 ```
+
 ## Ключевые модули
 
 ### Ядро:
@@ -192,6 +226,14 @@ ui/text_helpers.py — утилиты для полей ввода:
 ui/editor/preview.py — tk.Text с методом _extract_body() (отрезает служебную
 шапку пути/кодировки).
 
+ui/help_window.py — окно справки: HelpWindow.open_section(root, section_name)
+открывает страницу docs/help в отдельном Toplevel-окне (одно окно на раздел,
+повторный вызов переиспользует существующее). Заголовок окна берётся из первой
+строки файла.
+
+Падение с AttributeError при клике по „Безопасные команды (SAFE)“» — исправлено:
+в HelpWindow.open_section уже стоит правильный win._win.winfo_exists()
+
 ### Как это работает вместе (Пример: коммит через GUI)
 
 Пользователь заполняет Тип/Область/Заголовок/Тело в панели git_commit_panel.py,
@@ -223,6 +265,54 @@ on_commit_result: вывод в git_output, обновление версий
 .gitignore). Файлы в Vault имеют YAML-заголовок (id, title, category).
 split_front_matter в core/vault.py отрезает YAML, чтобы редактор показывал
 только текст.
+
+## Система справки (docs/help)
+
+Справка — набор Markdown-страниц, которые открываются из меню «Помощь»
+через ui/help_window.py. Состоит из обзорных страниц разделов в корне
+(index.md, console.md, console_safe.md, console_changing.md,
+console_dangerous.md, console_utility.md, console_branches.md) и страниц
+команд в папке commands/.
+
+Стандарт ссылок — путь от корня docs/help, в любом файле:
+- страница команды — commands/<имя>.md;
+- обзорная страница раздела — console_<тема>.md;
+- префиксы ../ запрещены.
+
+История: в ноябре 2026 утилитой fix_links.py приведены к стандарту 11 файлов
+в commands/ (всего 154 ссылки). fix_links.py — разовая утилита, не часть
+проекта; после стабилизации структуры справки её можно удалить.
+
+Инструменты проверки (запуск из корня проекта):
+- python check_links.py — собирает все ссылки в docs/help, печатает пары
+  «файл -> цель» с итоговым числом;
+- python check_targets.py — проверяет, что каждая цель ссылки существует;
+  недостающие выводит строками «НЕТ ФАЙЛА: <путь>».
+
+Известные ограничения:
+- окно справки показывает Markdown как простой текст: заголовки, жирный
+  шрифт и блоки кода не рендерятся (решётки, звёздочки и бэктики видны как есть);
+
+### Справка, ссылки (решения 2026-11-27):
+- Самоссылки в строке 2 страниц git-diff/git-log/git-status —
+  поле «Синонимы», это норма. Ожидаемое значение сканера — 3.
+- Дубликаты ссылок в console_*.md (15 шт.) — осознанная навигация:
+  сводная таблица + повтор в разделах. Не исправлять.
+- Терминология: «сетевая ветка/репозиторий» вместо «удалённой»
+  — слово «удалённый» двусмысленно в русском языке.
+- Сканер tools/find_help_links.py — регуляторная проверка справки;
+  референс нормы самоссылок и дубликатов — в его докстринге.
+- Резервное решение (не реализовано): при росте числа самоссылок —
+  пропускать строки с «Синонимы:» в сканере. Не подходит сейчас:
+  поле «Синонимы» есть не на всех страницах с синонимичными командами.
+- путь страницы в подвале окна справки (ui/help_window.py) — временная
+  мера разработки: SHOW_PATH_IN_HELP = True. После отладки страниц
+  выключить флагом. В .md-файлах ничего не хранится;
+
+#### Справка закрывается тремя способами 
+крестик, ссылка «Закрыть» в футере (внизу справа, над строкой пути) и Esc.
+Все три ведут в HelpWindow._on_close — единая уборка. Ссылка в футере, а не в
+навигационной строке: та прокручивается и отсутствует на index.md.
 
 ### Как добавить новую функцию (Алгоритм)
 

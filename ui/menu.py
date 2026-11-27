@@ -130,25 +130,51 @@ def create_menu(gui):
     help_menu = tk.Menu(menubar, tearoff=0)
     menubar.add_cascade(label='Помощь', menu=help_menu)
 
-    help_cascade = tk.Menu(help_menu, tearoff=0)
-    help_cascade.add_command(
+    # Содержание и руководство — на верхнем уровне меню.
+    help_menu.add_command(
+        label='Содержание',
+        command=lambda: HelpWindow.open_section(gui.root, 'index.md'),
+    )
+    help_menu.add_command(
+        label='Руководство пользователя',
+        command=lambda: HelpWindow.open_section(gui.root, 'USER_GUIDE.md'),
+    )
+
+    # Разделы справки — каскад со страницами docs/help.
+    sections_menu = tk.Menu(help_menu, tearoff=0)
+    sections_menu.add_command(
         label='Вкладка Консоль',
         command=lambda: HelpWindow.open_section(gui.root, 'console.md'),
     )
-    help_cascade.add_command(
+    sections_menu.add_command(
         label='Безопасные команды (SAFE)',
         command=lambda: HelpWindow.open_section(gui.root, 'console_safe.md'),
     )
-    help_cascade.add_command(
+    sections_menu.add_command(
         label='Меняющие команды (CHANGING)',
         command=lambda: HelpWindow.open_section(gui.root, 'console_changing.md'),
     )
-    help_cascade.add_command(
+    sections_menu.add_command(
         label='Необратимые команды (DANGEROUS)',
         command=lambda: HelpWindow.open_section(gui.root, 'console_dangerous.md'),
     )
+    help_menu.add_cascade(label='Разделы справки', menu=sections_menu)
 
-    help_menu.add_cascade(label='Справка', menu=help_cascade)
+    # Документация уровня проекта — читается из корня проекта через
+    # HelpWindow._resolve, копий в docs/help нет. ARCHITECTURE.md —
+    # документ разработчика: пометка в метке; убрав — удалите один
+    # блок docs_menu.add_command.
+    docs_menu = tk.Menu(help_menu, tearoff=0)
+    docs_menu.add_command(
+        label='README',
+        command=lambda: HelpWindow.open_section(gui.root, 'README.md'),
+    )
+    docs_menu.add_command(
+        label='Архитектура (для разработчиков)',
+        command=lambda: HelpWindow.open_section(gui.root, 'ARCHITECTURE.md'),
+    )
+    help_menu.add_cascade(label='Документация проекта', menu=docs_menu)
+
     help_menu.add_separator()
     help_menu.add_command(label='О программе', command=gui.show_about)
 

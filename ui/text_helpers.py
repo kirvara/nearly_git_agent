@@ -25,9 +25,33 @@
 Функции для tk.Entry используют selection/icursor (Entry API).
 Функции для ttk.Combobox — аналогичный Entry API, но без «Вырезать».
 Это разные виджеты, дублировать реализацию нельзя.
+
+Внимание: порядок аргументов всех attach_* — (виджет, корень).
+Перепутанный вызов не падает сразу: привязки тихо уходят не на тот
+виджет и стреляют позже (случай help_window, исправлен 2026-11-27).
 """
 
 import tkinter as tk
+
+
+def _popup_menu(menu, event):
+    """Показать контекстное меню с защитой от уничтоженного.
+
+    Если меню уже уничтожено (окно-владелец закрыто), правый клик
+    молча ничего не покажет — вместо TclError «invalid command name».
+    """
+    try:
+        if not menu.winfo_exists():
+            return
+        menu.tk_popup(event.x_root, event.y_root)
+    except tk.TclError:
+        pass
+    finally:
+        try:
+            menu.grab_release()
+        except tk.TclError:
+            pass
+
 
 # ---------------------------------------------------------------------------
 # tk.Text
@@ -102,9 +126,9 @@ def attach_context_menu(text_widget, root, clear_callback=None,
                 # Переключаем доступность «Вставить» под текущий режим
                 state = tk.DISABLED if readonly_check() else tk.NORMAL
                 menu.entryconfigure('Вставить', state=state)
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        except tk.TclError:
+            return
+        _popup_menu(menu, event)
 
     text_widget.bind('<Button-3>', show)
     # Заметное выделение в тёмной теме
@@ -219,10 +243,7 @@ def attach_entry_context_menu(entry_widget, root):
     )
 
     def show(event):
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        _popup_menu(menu, event)
 
     entry_widget.bind('<Button-3>', show)
     # Возвращаем menu, чтобы tkinter не удалил его сборщиком мусора
@@ -304,10 +325,7 @@ def attach_combobox_context_menu(combo, root):
                      command=lambda: _combo_select_all(combo))
 
     def show(event):
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        _popup_menu(menu, event)
 
     combo.bind('<Button-3>', show)
     combo._context_menu = menu
