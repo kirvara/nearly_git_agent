@@ -17,6 +17,7 @@
 
 import subprocess
 from contextlib import contextmanager
+from datetime import datetime
 
 from core import commit_helper, file_ops, git_ops, ollama_client, shell_ops
 
@@ -126,7 +127,10 @@ class Agent:
             self.running = False
             return 'До встречи!'
         else:
-            return f'Неизвестная команда: {command}\nВведите "помощь" для списка команд.'
+            return (
+                f'Неизвестная команда: {command}\n'
+                'Введите "помощь" для списка команд.'
+            )
 
     def cmd_help(self):
         """Список команд, сгруппированный по степени опасности."""
@@ -138,16 +142,21 @@ class Agent:
             '  git-статус  (git-status)     — что изменено в рабочей копии\n'
             '  git-диф     (git-diff)       — текущие изменения\n'
             '  git-лог [N] (git-log)        — последние N коммитов (по умолчанию 10)\n'
-            '  git <подкоманда>             — проброс read-only git (status, log, diff, branch, show, blame, reflog, remote -v)\n'
+            '  git <подкоманда>             — проброс read-only git\n'
+            '                                 (status, log, diff, branch, show,\n'
+            '                                 blame, reflog, remote -v)\n'
             '  предложи-коммит              — предложение CC-сообщения (Ollama)\n\n'
             'Меняющие (с предупреждением, можно отменить)\n'
-            '  ⚠ открой <файл>              — открыть в Блокноте (создаст пустой, если нет)\n'
-            '                                 ВНИМАНИЕ: барьер синтаксиса не действует!\n\n'
+            '  ⚠ открой <файл>              — открыть в Блокноте\n'
+            '                                 (создаст пустой, если нет)\n'
+            '                                 ВНИМАНИЕ: барьер синтаксиса\n'
+            '                                 не действует!\n\n'
             'Необратимые (отменить нельзя)\n'
             '  ⛔ измени <файл> <что>         — перезаписать файл через Ollama\n'
             '  ⛔ запусти <команда>           — выполнить любую shell-команду\n'
             '  ⛔ коммит <текст>              — создать коммит со всеми изменениями\n'
-            '  ⛔ обнови-коммит <текст>       — изменить сообщение последнего коммита\n\n'
+            '  ⛔ обнови-коммит <текст>       — изменить сообщение\n'
+            '                                 последнего коммита\n\n'
             'Прочее\n'
             '  выход                        — выйти из агента'
         )
@@ -233,7 +242,11 @@ class Agent:
         parts = argument.split(maxsplit=1)
         subcmd = parts[0].lower()
         
-        allowed = {'status', 'log', 'diff', 'branch', 'show', 'blame', 'reflog', 'remote'}
+        allowed = {
+            'status', 'log', 'diff', 'branch', 'show', 'blame', 'reflog',
+            'remote',
+        }
+
         if subcmd not in allowed:
             return (f"Команда `git {subcmd}` пока не поддерживается в Консоли "
                     f"(во избежание случайных изменений).\n"
@@ -253,12 +266,19 @@ class Agent:
             return output if output else '(пусто)'
         return f"Ошибка: {result['stderr']}"
 
+    def _now_stamp(self):
+        """Текущие дата-время с поясом: 2026-11-28 09:27 +06:00."""
+        now = datetime.now().astimezone()
+        tz = now.strftime('%z')          # +0600
+        tz = tz[:3] + ':' + tz[3:]       # +06:00
+        return now.strftime('%Y-%m-%d %H:%M ') + tz
+
     def cmd_git_status(self):
         """Показать git status."""
         result = git_ops.git_status(cwd=self.cwd)
         if result['success']:
             output = result['stdout'].strip()
-            return output if output else 'Изменений нет'
+            return output if output else f'Изменений нет · {self._now_stamp()}'
         return f"Ошибка: {result['stderr']}"
 
     def cmd_git_log(self, argument):
@@ -281,7 +301,7 @@ class Agent:
         result = git_ops.git_diff(cwd=self.cwd)
         if result['success']:
             output = result['stdout'].strip()
-            return output if output else 'Изменений нет'
+            return output if output else f'Изменений нет · {self._now_stamp()}'
         return f"Ошибка: {result['stderr']}"
 
     def cmd_commit(self, argument):
