@@ -1,0 +1,9 @@
+[
+  { "file": "docs/help/console.md",             "old": "[Меняющие команды (CHANGING)](console_changing.md)",   "new": "[Изменяющие команды (CHANGING)](console_changing.md)", "expected": 1 },
+  { "file": "docs/help/index.md",               "old": "[Меняющие команды (CHANGING)](console_changing.md)",   "new": "[Изменяющие команды (CHANGING)](console_changing.md)", "expected": 1 },
+  { "file": "docs/help/console_branches.md",    "old": "[Заменяющие команды](console_changing.md)",            "new": "[Изменяющие команды](console_changing.md)",            "expected": 1 },
+  { "file": "docs/help/commands/git-commit.md", "old": "[Заменяющие команды](console_changing.md)",            "new": "[Изменяющие команды](console_changing.md)",            "expected": 2 },
+  { "file": "docs/help/commands/git-rebase.md", "old": "[Заменяющие команды](console_changing.md)",            "new": "[Изменяющие команды](console_changing.md)",            "expected": 2 },
+  { "file": "docs/help/commands/git-reflog.md", "old": "[Изменяющие](console_changing.md)",                    "new": "[Изменяющие команды](console_changing.md)",            "expected": 1 },
+  { "file": "core/agent.py",                    "old": "'Меняющие (с предупреждением, можно отменить)\\n'",    "new": "'Изменяющие (с предупреждением, можно отменить)\\n'",  "expected": 1 }
+]
