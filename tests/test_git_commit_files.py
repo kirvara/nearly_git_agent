@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """Тесты core.git_ops.git_commit_files.
 
 Мок run_command, без реального репозитория.

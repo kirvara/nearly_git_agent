@@ -1,4 +1,4 @@
-﻿# ui/console_ui/execute.py
+# ui/console_ui/execute.py
 
 """Выполнение команд консоли: разбор, подтверждение, вызов ядра.
 
@@ -8,11 +8,15 @@
   read-only (status/log/diff/...) — синхронно, как раньше в agent.cmd_git;
   background=True (fetch/push/pull/push --force) — фоново через
   background.run_job, с подтверждением (⚠/⛔) или без (fetch);
-  needs_confirm=True, background=False (restore, checkout, stash) —
+  needs_confirm=True, background=False (restore, checkout, stash, switch) —
   через background.run_job синхронно (с диалогом, без спиннера);
 - тесты — фоновый запуск через ui.console_ui.background.run_job;
 - очистить — clipboard.clear_output;
 - остальное — gui.agent.execute (команды агента).
+
+Политика переключения веток: при незакоммиченных изменениях switch и
+checkout блокируются без диалога подтверждения (строже, чем поведение
+самого git). Восстановление файлов — команда restore.
 
 Поведение 1:1 с ui/console_tab.py:
 - console_clear_before_show для `покажи`;
@@ -41,6 +45,10 @@ _GIT_CONFIRM_MESSAGES = {
     ),
     'checkout': (
         'Произойдёт переключение ветки или восстановление файлов.\n\n'
+        'Убедитесь, что вы переключаетесь на нужную ветку.'
+    ),
+    'switch': (
+        'Произойдёт переключение ветки.\n\n'
         'Убедитесь, что вы переключаетесь на нужную ветку.'
     ),
     'stash': (
@@ -118,9 +126,12 @@ def _run_git_readonly(gui, git_args):
 def _run_git_background(gui, cmd, git_args):
     """Фоновый git (fetch/push/pull/push --force) с подтверждением.
 
-    Также используется для restore, checkout и stash (background=False,
-    но needs_confirm=True): диалог ⚠/⛔, затем синхронный запуск
-    через jobs.run_process.
+    Также используется для restore, checkout, stash и switch
+    (background=False, но needs_confirm=True): диалог ⚠/⛔, затем
+    синхронный запуск через jobs.run_process.
+
+    Проверка незакоммиченных изменений для switch/checkout выполняется
+    раньше, в _run_git: при грязной рабочей копии сюда попадать не должны.
     """
     title = f'git {cmd.name}'
 
@@ -134,22 +145,6 @@ def _run_git_background(gui, cmd, git_args):
 
     message = _GIT_CONFIRM_MESSAGES.get(cmd.name)
     warning = _GIT_CONFIRM_WARNINGS.get(cmd.name)
-
-    # Для checkout: проверка незакоммиченных изменений.
-    if cmd.name == 'checkout':
-        status_res = git_ops.run_git_args(
-            ['status', '--porcelain'],
-            cwd=getattr(gui, 'project_root', None)
-        )
-        if status_res['success'] and status_res['stdout'].strip():
-            changed = status_res['stdout'].strip()
-            if message is None:
-                message = 'Произойдёт переключение ветки или восстановление файлов.'
-            message += (
-                '\n\n⚠ Есть незакоммиченные изменения:\n'
-                f'{changed}\n\n'
-                'Переключение может их перезаписать или создать конфликт.'
-            )
 
     background.run_job(
         gui,
@@ -182,9 +177,28 @@ def _run_git(gui, argument):
         _append(gui, argv_or_msg + '\n\n')
         return
 
+    # Политика проекта: при незакоммиченных изменениях переключение
+    # ветки (switch/checkout) заблокировано без диалога подтверждения —
+    # строже, чем поведение самого git. Восстановление файлов — restore.
+    if cmd is not None and cmd.name in ('switch', 'checkout'):
+        status_res = git_ops.run_git_args(
+            ['status', '--porcelain'],
+            cwd=getattr(gui, 'project_root', None),
+        )
+        if status_res['success'] and status_res['stdout'].strip():
+            changed = status_res['stdout'].strip()
+            _append(gui, (
+                'ОТКАЗАНО: есть незакоммиченные изменения — '
+                'переключение ветки заблокировано.\n\n'
+                f'{changed}\n\n'
+                'Сначала закоммитьте изменения (`коммит <текст>`) '
+                'или спрячьте их (`git stash`).\n\n'
+            ))
+            return
+
     # Любая команда с подтверждением (⚠/⛔) идёт через run_job —
-    # даже если синхронная (restore, checkout, stash). Без подтверждения
-    # не выполняется.
+    # даже если синхронная (restore, checkout, stash, switch).
+    # Без подтверждения не выполняется.
     if cmd is not None and (cmd.background or cmd.needs_confirm):
         _run_git_background(gui, cmd, argv_or_msg)
         return

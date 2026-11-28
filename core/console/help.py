@@ -1,4 +1,4 @@
-﻿# core/console/help.py
+# core/console/help.py
 
 """Формирование текста команды «помощь» из реестра команд.
 

@@ -1,4 +1,4 @@
-﻿# core/console/git_jobs.py
+# core/console/git_jobs.py
 
 """Git-команды для консоли: whitelist, уровни опасности, сборка argv.
 

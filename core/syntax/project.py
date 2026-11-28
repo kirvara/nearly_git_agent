@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """Обход проекта и проверка синтаксиса всех .py файлов."""
 
 from __future__ import annotations

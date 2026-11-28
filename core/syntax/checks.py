@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """Проверки синтаксиса: текст и JSON."""
 
 from __future__ import annotations
