@@ -17,5 +17,5 @@
 ## Навигация
 
 - [Безопасные команды (SAFE)](console_safe.md)
-- [Меняющие команды (CHANGING)](console_changing.md)
+- [Изменяющие команды (CHANGING)](console_changing.md)
 - [Необратимые команды (DANGEROUS)](console_dangerous.md)

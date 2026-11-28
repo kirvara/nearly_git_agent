@@ -1,6 +1,6 @@
 # git rebase
 
-Категория: [Заменяющие команды](console_changing.md)
+Категория: [Изменяющие команды](console_changing.md)
 
 ## Что делает
 
@@ -31,4 +31,4 @@ git rebase origin/main
 - Альтернатива с сохранением истории: [git merge](commands/git-merge.md)
 - Перед rebase стоит синхронизироваться: [git fetch](commands/git-fetch.md)
 - Отправка после rebase — с осторожностью: [git push](commands/git-push.md)
-- Раздел целиком: [Заменяющие команды](console_changing.md)
+- Раздел целиком: [Изменяющие команды](console_changing.md)

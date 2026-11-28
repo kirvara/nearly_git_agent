@@ -1,6 +1,6 @@
 # git commit
 
-Категория: [Заменяющие команды](console_changing.md)
+Категория: [Изменяющие команды](console_changing.md)
 
 ## Что делает
 
@@ -32,4 +32,4 @@ git commit -am "Исправил расчёт итогов"
 - Как посмотреть, что готово к коммиту: [git status](commands/git-status.md)
 - Как отменить последний коммит или вернуть файлы: [git restore](commands/git-restore.md)
 - Как отложить изменения в сторону: [git stash](commands/git-stash.md)
-- Раздел целиком: [Заменяющие команды](console_changing.md)
+- Раздел целиком: [Изменяющие команды](console_changing.md)
