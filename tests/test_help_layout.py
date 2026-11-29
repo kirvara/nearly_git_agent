@@ -1,14 +1,21 @@
 """Тесты раскладки справки: каждый класс закрывает подтверждённый баг."""
 import unittest
 
-from core.help_layout import (Segment, parse_blocks, wrap_segments, list_prefix,
-                              parse_table, table_widths, cell_segments,
-                              chars_for_width, should_rerender)
+from core.help_layout import (
+    Segment,
+    cell_segments,
+    chars_for_width,
+    list_prefix,
+    parse_blocks,
+    parse_table,
+    should_rerender,
+    table_widths,
+    wrap_segments,
+)
 
 
 def plain(lines):
     return [''.join(s.text for s in ln) for ln in lines]
-
 
 class TestBug1_InlineLinks(unittest.TestCase):
     def test_link_stays_inline(self):
@@ -32,7 +39,7 @@ class TestBug2_BulletPrefix(unittest.TestCase):
 
 class TestBug6_BlockJoining(unittest.TestCase):
     def test_paragraph_joined(self):
-        b = parse_blocks(['Эти команды только читают информацию. Проект они не меняют,',
+        b = parse_blocks(['Эти команды только читают информацию. Проект не меняют,',
                           'их можно выполнять свободно в любой момент.'])
         self.assertEqual(len(b), 1)
         self.assertEqual(b[0].kind, 'paragraph')
@@ -75,7 +82,7 @@ class TestBug5_WrapContract(unittest.TestCase):
             self.assertTrue(all('\n' not in s.text for s in ln))
 
     def test_hanging_indent(self):
-        lines = wrap_segments('довольно длинный текст пункта списка который переносится',
+        lines = wrap_segments('довольно длинный текст пункта списка переносится',
                               20, prefix='  \u2022  ', indent='     ')
         self.assertGreater(len(lines), 1)
         self.assertTrue(plain(lines)[1].startswith('     '))
@@ -102,16 +109,78 @@ class TestTable(unittest.TestCase):
         self.assertEqual(table_widths(parse_table(['| [метка](x.md) | zz |'])), [5, 2])
 
     def test_index_compact_fits(self):
-        rows = [['Раздел', 'О чём', 'Когда заглядывать'],
-                ['[Вкладка Консоль](c.md)', 'Git-команды и уровни опасности', 'Чем команды отличаются'],
-                ['[Безопасные команды (SAFE)](s.md)', 'Только чтение, ничего не меняют', 'Сомневаешься в безопасности'],
-                ['[Меняющие команды (CHANGING)](g.md)', 'Меняют копию/репозиторий; диалог Да/Нет', 'Перед коммитом, пушем, сбросом'],
-                ['[Необратимые команды (DANGEROUS)](d.md)', 'Разрушают историю; слово-подтверждение', 'Перед force-push, reset --hard']]
+        rows = [
+            ['Раздел', 'О чём', 'Когда заглядывать'],
+            ['[Вкладка Консоль](c.md)',
+             'Git-команды и уровни опасности', 'Чем команды отличаются'],
+            ['[Безопасные команды (SAFE)](s.md)',
+             'Только чтение, ничего не меняют',
+             'Сомневаешься в безопасности'],
+            ['[Меняющие команды (CHANGING)](g.md)',
+             'Меняют копию/репозиторий; диалог Да/Нет',
+             'Перед коммитом, пушем, сбросом'],
+            ['[Необратимые команды (DANGEROUS)](d.md)',
+             'Разрушают историю; слово-подтверждение',
+             'Перед force-push, reset --hard'],
+        ]
+
         w = table_widths(rows)
         self.assertLessEqual(sum(w) + 2 * (len(w) - 1), 108)
 
     def test_cell_segments(self):
         self.assertEqual(cell_segments('см. [x](y.md) ок')[1], Segment('x', 'y.md'))
+
+
+FENCE = '`' * 3  # ограждение кода, чтобы не вставлять бэктики в докстринги
+
+
+class TestCodeBlocks(unittest.TestCase):
+    """Ограждения кода — требование читалки: команды в планах не должны
+    переноситься по ширине и терять дословность."""
+
+    def test_fence_is_separate_block(self):
+        b = parse_blocks([FENCE, 'line1', 'line2', FENCE, 'Следующий абзац.'])
+        self.assertEqual(len(b), 2)
+        self.assertEqual(b[0].kind, 'code')
+        self.assertEqual(b[1].kind, 'paragraph')
+
+    def test_content_preserved_verbatim(self):
+        b = parse_blocks([FENCE, '  git switch -c feature/md-reader', FENCE])
+        self.assertEqual(b[0].text, '  git switch -c feature/md-reader')
+
+    def test_no_wrap_needed_contract(self):
+        b = parse_blocks([FENCE, 'x = 1', FENCE])
+        self.assertNotIn('`', b[0].text)
+
+    def test_code_lines_not_parsed_as_links(self):
+        b = parse_blocks([FENCE, 'config = "[x](y.md)"', FENCE])
+        # код рендерится в дословном режиме — так его вызовет и UI
+        for text in (b[0].text, b[0].text + '\nвторая строка'):
+            lines = wrap_segments(text, 80, verbatim=True)
+            targets = [s.target for ln in lines for s in ln]
+            self.assertTrue(all(x is None for x in targets),
+                            f'ссылка внутри кода: {targets}')
+        self.assertEqual(plain(wrap_segments(b[0].text, 80, verbatim=True))[0],
+                         'config = "[x](y.md)"')
+
+    def test_verbatim_single_line_without_newline(self):
+        # однострочный код без перевода строки тоже должен быть дословным
+        lines = wrap_segments('git switch -c feature/md-reader', 20, verbatim=True)
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(plain(lines)[0], 'git switch -c feature/md-reader')
+
+
+class TestInlineFormat(unittest.TestCase):
+    """Baseline inline-разметки для читалки."""
+
+    def test_inline_code_stripped(self):
+        b = parse_blocks(['1. `git-статус` — узнать.'])
+        self.assertNotIn('`', b[0].text)
+
+    def test_bold_markers_stripped(self):
+        b = parse_blocks(['Это **жирный** текст.'])
+        self.assertEqual(b[0].kind, 'paragraph')
+        self.assertEqual(b[0].text, 'Это жирный текст.')
 
 
 if __name__ == '__main__':
