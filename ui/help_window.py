@@ -1,8 +1,8 @@
 """Окно справки NearlyGitAgent: рендер Markdown из docs/help."""
 
 import os
-import webbrowser
 import tkinter as tk
+import webbrowser
 from tkinter import font as tkfont
 from tkinter import messagebox
 
@@ -20,7 +20,7 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(_DOCS_HELP_DIR))
 # (_resolve) сперва ищет страницу в docs/help, затем — эти имена в
 # корне. Ссылки из таких документов на страницы справки (console.md и
 # т. п.) работают через тот же резолвер.
-_PROJECT_DOCS = ('README.md', 'USER_GUIDE.md', 'ARCHITECTURE.md')
+_PROJECT_DOCS = ('README.md', 'USER_GUIDE.md', 'ARCHITECTURE.md', 'CONVENTIONS.md')
 
 _INDEX_FILE = 'index.md'
 

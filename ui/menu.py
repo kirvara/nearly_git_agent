@@ -46,14 +46,34 @@ def create_menu(gui):
     edit_menu = tk.Menu(menubar, tearoff=0)
     menubar.add_cascade(label='Правка', menu=edit_menu)
     edit_menu.add_command(label='Вырезать', command=gui.edit_cut, accelerator='Ctrl+X')
-    edit_menu.add_command(label='Копировать', command=gui.edit_copy, accelerator='Ctrl+C')
-    edit_menu.add_command(label='Вставить', command=gui.edit_paste, accelerator='Ctrl+V')
+    edit_menu.add_command(
+        label='Копировать',
+        command=gui.edit_copy,
+        accelerator='Ctrl+C',
+    )
+    edit_menu.add_command(
+        label='Вставить',
+        command=gui.edit_paste,
+        accelerator='Ctrl+V',
+    )
     edit_menu.add_separator()
-    edit_menu.add_command(label='Выделить всё', command=gui.edit_select_all, accelerator='Ctrl+A')
+    edit_menu.add_command(
+        label='Выделить всё',
+        command=gui.edit_select_all,
+        accelerator='Ctrl+A',
+    )
     edit_menu.add_separator()
-    edit_menu.add_command(label='Найти в выводе', command=gui.show_find_panel, accelerator='Ctrl+F')
+    edit_menu.add_command(
+        label='Найти в выводе',
+        command=gui.show_find_panel,
+        accelerator='Ctrl+F',
+    )
     edit_menu.add_command(label='Найти далее', command=gui.find_next, accelerator='F3')
-    edit_menu.add_command(label='Найти ранее', command=gui.find_prev, accelerator='Shift+F3')
+    edit_menu.add_command(
+        label='Найти ранее',
+        command=gui.find_prev,
+        accelerator='Shift+F3',
+    )
 
     edit_menu.add_separator()
     edit_menu.add_command(
@@ -151,7 +171,7 @@ def create_menu(gui):
         command=lambda: HelpWindow.open_section(gui.root, 'console_safe.md'),
     )
     sections_menu.add_command(
-        label='Меняющие команды (CHANGING)',
+        label='Изменяющие команды (CHANGING)',
         command=lambda: HelpWindow.open_section(gui.root, 'console_changing.md'),
     )
     sections_menu.add_command(
@@ -172,6 +192,10 @@ def create_menu(gui):
     docs_menu.add_command(
         label='Архитектура (для разработчиков)',
         command=lambda: HelpWindow.open_section(gui.root, 'ARCHITECTURE.md'),
+    )
+    docs_menu.add_command(
+        label='Конвенции проекта',
+        command=lambda: HelpWindow.open_section(gui.root, 'CONVENTIONS.md'),
     )
     help_menu.add_cascade(label='Документация проекта', menu=docs_menu)
 
@@ -232,8 +256,10 @@ def _update_edit_menu_state(gui, edit_menu):
                     file_menu.entryconfigure('Экспорт в Word (.docx)', state=tk.NORMAL)
                     file_menu.entryconfigure('Экспорт в PDF (.pdf)', state=tk.NORMAL)
                 else:
-                    file_menu.entryconfigure('Экспорт в Word (.docx)', state=tk.DISABLED)
-                    file_menu.entryconfigure('Экспорт в PDF (.pdf)', state=tk.DISABLED)
+                    file_menu.entryconfigure(
+                        'Экспорт в Word (.docx)',
+                        state=tk.DISABLED,
+                    )
     except Exception:
         pass
 
@@ -270,7 +296,8 @@ def _update_trash_items_state(gui, edit_menu):
     if not enabled:
         edit_menu.entryconfigure('Корзина: восстановить…', state=tk.DISABLED)
         edit_menu.entryconfigure('Корзина: удалить окончательно…', state=tk.DISABLED)
-        edit_menu.entryconfigure('Корзина: очистить мусор (нет папок)…', state=tk.DISABLED)
+        edit_menu.entryconfigure(
+            'Корзина: очистить мусор (нет папок)…', state=tk.DISABLED)
         return
 
     try:
