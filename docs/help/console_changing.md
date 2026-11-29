@@ -14,6 +14,7 @@
 | [git push](commands/git-push.md) | отправить локальные коммиты на сервер | когда работа завершена и проверена |
 | [git push --force](commands/git-push-force.md) | принудительно перезаписать историю на сервере | только если точно понимаете последствия |
 | [git stash](commands/git-stash.md) | временно спрятать незакоммиченные правки | чтобы переключиться на другую задачу |
+| [git merge](commands/git-merge.md) | влить другую ветку в текущую | когда работа из ветки проверена и готова |
 | [git restore](commands/git-restore.md) | отменить изменения в файлах | когда правка сделана по ошибке |
 
 ## Встроенные команды
@@ -23,6 +24,7 @@
 | [git-чек](commands/git-checkout.md) | то же, что git checkout | быстрое переключение веток |
 | [git-пул](commands/git-pull.md) | то же, что git pull | обновить локальную копию |
 | [git-пуш](commands/git-push.md) | то же, что git push | отправить завершённую работу |
+| [git-мерж](commands/git-merge.md) | то же, что git merge | влить проверенную ветку |
 | [git-стэш](commands/git-stash.md) | то же, что git stash | временно убрать правки |
 | [отмени-правки](commands/git-restore.md) | то же, что git restore | откатить ошибочные изменения |
 
