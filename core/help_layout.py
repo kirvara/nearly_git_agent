@@ -9,7 +9,12 @@ GAP_CHARS = 2          # распорка между колонками табл
 _MIN_WRAP = 40         # минимальная ширина переноса обычного текста
 _DEFAULT_WRAP = 80     # ширина переноса, пока окно ещё не отображено
 
-_LINK_RE = re.compile(r'\[([^\]]+)\]\(([^)]+)\)')
+_E = re.escape
+_LB, _RB, _LP, _RP = _E('['), _E(']'), _E('('), _E(')')
+_LINK_RE = re.compile(
+    _LB + r'([^' + _RB + r']+)'
+    + _RB + _LP + r'([^' + _RP + r']+)' + _RP
+)
 _H1_RE = re.compile(r'^#\s+(.*)$')
 _H2_RE = re.compile(r'^##\s+(.*)$')
 _H3_RE = re.compile(r'^###\s+(.*)$')
@@ -22,7 +27,7 @@ _TOKEN_RE = re.compile(r'\s*\S+|\s+')
 class Segment:
     """Кусок строки: видимый текст и цель ссылки (None для обычного текста)."""
 
-    __slots__ = ('text', 'target')
+    __slots__ = ('target', 'text')
 
     def __init__(self, text, target=None):
         self.text = text
@@ -40,11 +45,9 @@ class Segment:
         return f'Segment({self.text!r}, {self.target!r})'
 
 
-
 class Block:
     """Блок страницы: заголовок, абзац, список, код или таблица."""
-
-    __slots__ = ('kind', 'text', 'rows', 'number')
+    __slots__ = ('kind', 'number', 'rows', 'text')
 
     def __init__(self, kind, text='', rows=None, number=None):
         self.kind = kind
@@ -105,20 +108,18 @@ def _tokenize(segments):
     return tokens
 
 
-def wrap_segments(text, width, prefix='', indent=''):
+def wrap_segments(text, width, prefix='', indent='', verbatim=False):
     """Переносит строку по ширине; ссылки не разрезаются.
 
     Возвращает список строк, каждая — список Segment.
-    Многострочный текст (код) переносится только по переводам строк,
-    маркеры и отступы в нём сохраняются как есть.
+    verbatim=True — дословный режим для кода: строки не парсятся на
+    ссылки и маркеры, переносятся только по переводам строк.
+    Многострочный текст обрабатывается так же.
     """
-    if '\n' in text:
+    if verbatim or '\n' in text:
         result = []
         for line in text.split('\n'):
-            if line.strip():
-                result.append(list(_split_links(line)))
-            else:
-                result.append([])
+            result.append([Segment(line, None)] if line.strip() else [])
         return result
 
     tokens = _tokenize(inline_segments(text))
