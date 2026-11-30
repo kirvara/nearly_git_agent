@@ -9,6 +9,7 @@ from core.vault import VaultManager
 from ui.editor.preview import PreviewPanel
 from ui.files_toolbar import FilesToolbar
 from ui.files_tree import FilesTree
+from ui.help_window import HelpWindow
 from ui.text_helpers import (
     attach_entry_context_menu,
     attach_entry_copy_bindings,
@@ -52,8 +53,10 @@ def build_files_tab(gui):
     search_frame = tk.Frame(tab, bg='#2c3e50')
     search_frame.pack(fill=tk.X, padx=10, pady=(5, 0))
 
-    tk.Label(search_frame, text='Поиск:', bg='#2c3e50', fg='white').pack(side=tk.LEFT, padx=(0, 5))
-    
+    tk.Label(
+        search_frame, text='Поиск:', bg='#2c3e50', fg='white',
+    ).pack(side=tk.LEFT, padx=(0, 5))
+
     search_var = tk.StringVar()
     search_entry = tk.Entry(search_frame, textvariable=search_var, width=30)
     search_entry.pack(side=tk.LEFT, padx=(0, 10), pady=5)
@@ -84,8 +87,12 @@ def build_files_tab(gui):
         preview_panel.set_text('Выберите файл, чтобы увидеть содержимое.\n', tag='dim')
 
     def _on_vault_file_selected(full_path, rel_path):
-        # Двойной клик по строке в Vault -> показываем в превью (как в Проекте)
-        preview_panel.show_file(full_path, rel_path)
+        # Двойной клик по строке в Vault: md — в Читалку (с рендерингом,
+        # как кнопка «Просмотр» в редакторе), остальное — в панель превью
+        if str(full_path).lower().endswith('.md'):
+            HelpWindow.open_path(gui.root, full_path)
+        else:
+            preview_panel.show_file(full_path, rel_path)
 
     def _on_tree_search_result(results):
         # Обновляем статус-бар только если мы на вкладке "Файлы"
@@ -121,7 +128,7 @@ def build_files_tab(gui):
         if new_mode == state['mode']:
             return
 
-        if (hasattr(gui, 'editor_controller') 
+        if (hasattr(gui, 'editor_controller')
                 and not gui.editor_controller.try_close_for_mode_switch()):
             toolbar.set_mode(state['mode'])
             return
@@ -129,18 +136,24 @@ def build_files_tab(gui):
         if new_mode == 'project':
             search_frame.pack(fill=tk.X, padx=10, pady=(5, 0), before=paned)
             paned.forget(vault_table.widget)
-            paned.add(files_tree.widget, minsize=200, before=preview_panel.widget)
+            paned.add(files_tree.widget, minsize=200,
+                      before=preview_panel.widget)
             toolbar.set_mode('project')
         else:
             search_frame.pack_forget()
             paned.forget(files_tree.widget)
-            paned.add(vault_table.widget, minsize=200, before=preview_panel.widget)
+            paned.add(vault_table.widget, minsize=200,
+                      before=preview_panel.widget)
             toolbar.set_mode('vault')
 
         state['mode'] = new_mode
         toolbar.set_editor_enabled(False)
-        preview_panel.set_text(f'Режим: {"Проект" if new_mode == "project" else "Vault"}. Выберите файл.\n', tag='dim')
-        
+        mode_name = 'Проект' if new_mode == 'project' else 'Vault'
+        preview_panel.set_text(
+            f'Режим: {mode_name}. Выберите файл.\n',
+            tag='dim',
+        )
+
         # Сброс поиска при смене режима
         search_var.set('')
         if new_mode == 'project':
@@ -151,6 +164,11 @@ def build_files_tab(gui):
             files_tree.refresh()
         else:
             vault_table.refresh()
+
+    def _refresh_all():
+        """Обновить и дерево Проекта, и таблицу Хранилища разом."""
+        files_tree.refresh()
+        vault_table.refresh()
 
     def _on_search_changed(query):
         if state['mode'] == 'project':
@@ -173,11 +191,12 @@ def build_files_tab(gui):
     gui.vault_table = vault_table
     gui.files_preview = preview_panel.text
     gui.files_preview_panel = preview_panel
+    gui.files_refresh_all = _refresh_all
 
     # ==================== Первичное заполнение ====================
     files_tree.refresh()
     toolbar.set_editor_enabled(False)
-    preview_panel.set_text('Выберите файл слева, чтобы увидеть содержимое.\n', tag='dim')
+    preview_panel.set_text('Выберите файл слева, для показа содержимого.\n', tag='dim')
 
     # ==================== Горячие клавиши и меню ====================
     files_tree.tree.bind('<F5>', lambda e: _refresh_current())
@@ -193,7 +212,6 @@ def build_files_tab(gui):
             if row:
                 vault_table.tree.selection_set(row)
             _show_tree_menu(gui, event)
-
 
     files_tree.tree.bind('<Button-3>', _on_right_click)
     vault_table.tree.bind('<Button-3>', _on_right_click)
@@ -257,7 +275,11 @@ def _create_new_vault_file(gui, vault_mgr, vault_table):
     try:
         item = vault_mgr.create_empty(category=category, title=title)
     except (OSError, ValueError) as e:
-        messagebox.showerror("Ошибка", f"Не удалось создать файл:\n{e}", parent=gui.root)
+        messagebox.showerror(
+            "Ошибка",
+            f"Не удалось создать файл:\n{e}",
+            parent=gui.root,
+        )
         return
 
     # 4. Обновляем таблицу и сразу открываем в редакторе
@@ -322,7 +344,7 @@ def _create_new_project_file(gui, explorer, files_tree):
         )
         return
 
-    # 6. Создаём пустой файл (B: точечный except, S: логируем ошибку)
+    # 6. Создаём пустой файл
     try:
         full_path.parent.mkdir(parents=True, exist_ok=True)
         with open(full_path, 'x', encoding='utf-8'):
@@ -359,7 +381,13 @@ def _show_selected(gui):
     if not rel:
         return
     full = tree_widget.get_selected_full()
-    if full and (os.path.isfile(full) or hasattr(tree_widget, 'tree')):
+    if not full or not os.path.isfile(full):
+        return
+    # md — через Читалку (как кнопка «Просмотр» в редакторе),
+    # остальное — в панель превью
+    if str(full).lower().endswith('.md'):
+        HelpWindow.open_path(gui.root, full)
+    else:
         gui.files_preview_panel.show_file(full, rel)
 
 
@@ -382,7 +410,11 @@ def _open_in_editor(gui):
     full = tree_widget.get_selected_full()
 
     if not rel or not full or not os.path.isfile(full):
-        messagebox.showwarning('Редактор', 'Сначала выберите файл в списке.', parent=gui.root)
+        messagebox.showwarning(
+            'Редактор',
+            'Сначала выберите файл в списке.',
+            parent=gui.root,
+        )
         return
 
     gui.editor_controller.enter(full, rel)
@@ -399,7 +431,7 @@ def _show_tree_menu(gui, event):
     menu.add_separator()
     menu.add_command(label='Копировать путь', command=lambda: _copy_selected_path(gui))
     menu.add_separator()
-    menu.add_command(label='Обновить', command=lambda: gui.files_tree_widget.refresh())
+    menu.add_command(label='Обновить', command=lambda: gui.files_refresh_all())
     try:
         menu.tk_popup(event.x_root, event.y_root)
     finally:
