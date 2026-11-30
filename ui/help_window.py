@@ -57,6 +57,22 @@ class HelpWindow:
         win._show(filename)
         return win._win
 
+    # <<< НОВОЕ: вход для произвольного файла по полному пути
+    @classmethod
+    def open_path(cls, master, path):
+        """Открывает произвольный md-файл в окне читалки.
+
+        В отличие от open_section принимает полный путь к файлу,
+        а не имя страницы справки.
+        """
+        win = cls._instance
+        if win is None or win._win is None or not win._win.winfo_exists():
+            win = cls(master)
+            cls._instance = win
+            win._build()
+        win._show(path)
+        return win._win
+
     # ---------------- построение окна ----------------
 
     def _build(self):
@@ -129,11 +145,9 @@ class HelpWindow:
         t.tag_config('tablehead', font=self._font_bold)
         t.tag_config('nav', font=self._font)
         t.tag_config('nav_plain', font=self._font, foreground='gray40')
-        t.tag_config('nav_plain', font=self._font, foreground='gray40')
         # Код-блоки: тот же моноширинный шрифт (body уже Courier New),
         # серый фон — визуально отделить код от обычного текста.
         t.tag_config('code', font=self._font, background='#f2f2f2')
-
 
         # Подсветка навигационных ссылок — как у обычных ссылок в тексте.
         for nav_tag in ('nav_back', 'nav_index'):
@@ -273,6 +287,13 @@ class HelpWindow:
                 return cand
         return path
 
+    # <<< НОВОЕ: полный путь — существующий файл как есть, иначе резолвер
+    def _path_of(self, name):
+        """Полный путь: существующий файл — как есть, иначе резолвер."""
+        if os.path.isfile(name):
+            return name
+        return self._resolve(name)
+
     # ---------------- рендер ----------------
 
     def _wrap_width(self):
@@ -281,7 +302,7 @@ class HelpWindow:
     def _render(self, filename):
         t = self._text
         if self._path_label is not None:
-            path = self._resolve(filename)
+            path = self._path_of(filename)
             try:
                 rel = os.path.relpath(path, _PROJECT_ROOT)
             except ValueError:
@@ -292,7 +313,7 @@ class HelpWindow:
         self._link_seq = 0
         self._render_nav(filename)
         try:
-            with open(self._resolve(filename), encoding='utf-8') as fh:
+            with open(self._path_of(filename), encoding='utf-8') as fh:
                 lines = fh.read().splitlines()
         except OSError as exc:
             t.insert('end', f'Не удалось открыть справку: {exc}\n', 'body')
@@ -317,7 +338,6 @@ class HelpWindow:
         t.yview_moveto(0.0)
         t.xview_moveto(0.0)
         t.config(state='disabled')
-
 
     def _insert_segments(self, segments, base_tag, newline=True):
         for s in segments:

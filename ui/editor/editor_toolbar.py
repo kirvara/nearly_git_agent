@@ -1,14 +1,25 @@
 """
 Тулбар вкладки «Редактор».
 
-Класс EditorToolbar: кнопки редактирования + индикатор раскладки + поиск + позиция курсора.
+Класс EditorToolbar: кнопки редактирования + индикатор раскладки
++ поиск + позиция курсора + кнопка «Просмотр» для md-файлов.
 
 Компоновка:
-    ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть]  [Стиль ▾] [Размер ▾] [Ж] [К] [ЖК] [Код]  (распорка)  Стр. N стлб. M  [⚙ Проверить синтаксис] [🔍 Поиск]
+    ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть] [👁 Просмотр]
+    [Стиль ▾] [Размер ▾] [Ж] [К] [ЖК] [Код]  (распорка)  Стр. N стлб. M
+    [⚙ Проверить синтаксис] [🔍 Поиск]
+
+Кнопка «Просмотр» появляется только когда в редакторе загружен
+md-файл (set_preview_visible); для остальных файлов её нет.
+
+При показе панели поиска строка с кнопками заменяется на:
+    Поиск: [поле] [Далее] [Ранее] [✖]   Строка: [поле] [Перейти]
+    (распорка) Стр. N стлб. M
 
 Тулбар — только каркас: кнопки вызывают колбэки, логика
-живет в EditableController (ui/editor/editable.py).
+живет в EditableController (ui/editor/controller.py).
 """
+
 
 import tkinter as tk
 from tkinter import ttk
@@ -35,7 +46,8 @@ class EditorToolbar:
                  on_go_to_line=None,
                  on_format=None,
                  on_size=None,
-                 on_code=None):
+                 on_code=None,
+                 on_preview=None):
         self._gui = gui
         self._on_save = on_save
         self._on_undo = on_undo
@@ -49,6 +61,7 @@ class EditorToolbar:
         self._on_format = on_format
         self._on_size = on_size
         self._on_code = on_code
+        self._on_preview = on_preview
 
         # Список для хранения кнопок форматирования (для массового отключения)
         self._format_buttons = []
@@ -61,35 +74,59 @@ class EditorToolbar:
         self.search_frame = tk.Frame(self.frame, bg='#34495e', height=40)
         self.search_frame.pack_propagate(False)
 
-        tk.Label(self.search_frame, text='Поиск:', bg='#34495e', fg='white', font=('Segoe UI', 10)).pack(side=tk.LEFT, padx=(10, 5))
+        tk.Label(
+            self.search_frame, text='Поиск:',
+            bg='#34495e', fg='white', font=('Segoe UI', 10),
+        ).pack(side=tk.LEFT, padx=(10, 5))
 
         self.search_entry = tk.Entry(self.search_frame, font=('Consolas', 10), width=30)
         self.search_entry.pack(side=tk.LEFT, padx=5, pady=5)
-        self.search_entry.bind('<Return>', lambda e: self._on_search_next() if self._on_search_next else None)
+        self.search_entry.bind(
+            '<Return>',
+            lambda e: self._on_search_next() if self._on_search_next else None,
+        )
         attach_entry_context_menu(self.search_entry, self.frame)
         attach_entry_copy_bindings(self.search_entry, self.frame)
 
-
         # Кнопки навигации
-        self.btn_search_next = tk.Button(self.search_frame, text='Далее', command=lambda: self._on_search_next() if self._on_search_next else None, bg='#3498db', fg='white', bd=0, padx=10)
+        self.btn_search_next = tk.Button(
+            self.search_frame, text='Далее',
+            command=lambda: self._on_search_next() if self._on_search_next else None,
+            bg='#3498db', fg='white', bd=0, padx=10,
+        )
         self.btn_search_next.pack(side=tk.LEFT, padx=2)
 
-        self.btn_search_prev = tk.Button(self.search_frame, text='Ранее', command=lambda: self._on_search_prev() if self._on_search_prev else None, bg='#3498db', fg='white', bd=0, padx=10)
+        self.btn_search_prev = tk.Button(
+            self.search_frame, text='Ранее',
+            command=lambda: self._on_search_prev() if self._on_search_prev else None,
+            bg='#3498db', fg='white', bd=0, padx=10,
+        )
         self.btn_search_prev.pack(side=tk.LEFT, padx=2)
 
         # Кнопка закрытия поиска: событие в ядро (False = "скрой")
         tk.Button(
             self.search_frame, text='✖',
-            command=lambda: self._on_search_toggle(False) if self._on_search_toggle else self.hide_search(),
+            command=lambda: (self._on_search_toggle(False)
+                             if self._on_search_toggle else self.hide_search()),
             bg='#e74c3c', fg='white', bd=0, padx=10,
         ).pack(side=tk.LEFT, padx=5)
 
         # === Переход на строку ===
-        tk.Label(self.search_frame, text='Строка:', bg='#34495e', fg='white', font=('Segoe UI', 10)).pack(side=tk.LEFT, padx=(20, 5))
+        tk.Label(
+            self.search_frame, text='Строка:',
+            bg='#34495e', fg='white', font=('Segoe UI', 10),
+        ).pack(side=tk.LEFT, padx=(20, 5))
         self.line_entry = tk.Entry(self.search_frame, font=('Consolas', 10), width=5)
         self.line_entry.pack(side=tk.LEFT, padx=5, pady=5)
-        self.line_entry.bind('<Return>', lambda e: self._on_go_to_line() if self._on_go_to_line else None)
-        self.btn_go_to_line = tk.Button(self.search_frame, text='Перейти', command=lambda: self._on_go_to_line() if self._on_go_to_line else None, bg='#3498db', fg='white', bd=0, padx=10)
+        self.line_entry.bind(
+            '<Return>',
+            lambda e: self._on_go_to_line() if self._on_go_to_line else None,
+        )
+        self.btn_go_to_line = tk.Button(
+            self.search_frame, text='Перейти',
+            command=lambda: self._on_go_to_line() if self._on_go_to_line else None,
+            bg='#3498db', fg='white', bd=0, padx=10,
+        )
         self.btn_go_to_line.pack(side=tk.LEFT, padx=2)
 
         # Распорка: отделяет поле перехода по номеру строки
@@ -135,6 +172,14 @@ class EditorToolbar:
         )
         self.btn_close.pack(side=tk.LEFT, padx=5, pady=8)
 
+        # Кнопка «Просмотр»: видна только когда в редакторе загружен
+        # md-файл (см. set_preview_visible). Изначально НЕ запакована —
+        # элемента нет вовсе, а не серая.
+        self.btn_preview = self._make_btn(
+            self.row, '👁 Просмотр',
+            lambda: self._on_preview() if self._on_preview else None,
+        )
+
         # --- Группа 2: форматирование ---
         tk.Frame(self.row, bg='#34495e', width=10).pack(side=tk.LEFT)
 
@@ -166,7 +211,7 @@ class EditorToolbar:
         btn_bold = self._make_btn(
             self.row, 'Ж',
             lambda: self._on_format('bold') if self._on_format else None,
-            padx=8
+            padx=8,
         )
         btn_bold.pack(side=tk.LEFT, padx=1, pady=8)
         self._format_buttons.append(btn_bold)
@@ -174,7 +219,7 @@ class EditorToolbar:
         btn_italic = self._make_btn(
             self.row, 'К',
             lambda: self._on_format('italic') if self._on_format else None,
-            padx=8
+            padx=8,
         )
         btn_italic.pack(side=tk.LEFT, padx=1, pady=8)
         self._format_buttons.append(btn_italic)
@@ -182,7 +227,7 @@ class EditorToolbar:
         btn_bi = self._make_btn(
             self.row, 'ЖК',
             lambda: self._on_format('bold_italic') if self._on_format else None,
-            padx=8
+            padx=8,
         )
         btn_bi.pack(side=tk.LEFT, padx=1, pady=8)
         self._format_buttons.append(btn_bi)
@@ -191,7 +236,7 @@ class EditorToolbar:
         btn_code = self._make_btn(
             self.row, 'Код',
             lambda: self._on_code() if self._on_code else None,
-            padx=8
+            padx=8,
         )
         btn_code.pack(side=tk.LEFT, padx=(8, 1), pady=8)
         self._format_buttons.append(btn_code)
@@ -251,6 +296,14 @@ class EditorToolbar:
         else:
             self._set_btn_disabled(self.btn_close)
 
+    def set_preview_visible(self, visible):
+        """Показать/скрыть кнопку «Просмотр» (только для md-файлов)."""
+        if visible:
+            self.btn_preview.pack(side=tk.LEFT, padx=5, pady=8,
+                                  after=self.btn_close)
+        else:
+            self.btn_preview.pack_forget()
+
     def set_search_enabled(self, enabled):
         """Включить/выключить кнопку «Поиск»."""
         if enabled:
@@ -266,7 +319,10 @@ class EditorToolbar:
             self._set_btn_disabled(self.btn_check_syntax)
 
     def set_format_enabled(self, enabled):
-        """Включить/выключить все элементы форматирования (комбобоксы, Ж, К, ЖК, Код)."""
+        """Включить/выключить все элементы форматирования.
+
+        Касается комбобоксов и кнопок Ж, К, ЖК, Код.
+        """
         self.style_combo.config(state='readonly' if enabled else tk.DISABLED)
         self.size_combo.config(state='readonly' if enabled else tk.DISABLED)
         for btn in self._format_buttons:

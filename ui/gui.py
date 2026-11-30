@@ -134,7 +134,7 @@ class NearlyGitAgentGUI:
         msg = app_journal.format_pending_message(pending)
         self.notify(msg, kind='warning')
 
-    # ==================== Таймер архивации (делегаты в ui/archive_tick.py) ====================
+    # ==================== Таймер архивации (делегаты в ui/archive_tick.py) ========
 
     def _schedule_archive_tick(self):
         from ui.archive_tick import schedule_archive_tick
@@ -198,7 +198,8 @@ class NearlyGitAgentGUI:
 
         self.tab_editor = tk.Frame(self.notebook, bg='#ecf0f1')
         self.notebook.add(self.tab_editor, text='Редактор')
-        from ui.editor_tab import build_editor_tab
+        from ui.editor.editor_tab import build_editor_tab
+
         build_editor_tab(self)
 
         self.tab_repos = tk.Frame(self.notebook, bg='#ecf0f1')
