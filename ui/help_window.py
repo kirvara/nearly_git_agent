@@ -129,6 +129,11 @@ class HelpWindow:
         t.tag_config('tablehead', font=self._font_bold)
         t.tag_config('nav', font=self._font)
         t.tag_config('nav_plain', font=self._font, foreground='gray40')
+        t.tag_config('nav_plain', font=self._font, foreground='gray40')
+        # Код-блоки: тот же моноширинный шрифт (body уже Courier New),
+        # серый фон — визуально отделить код от обычного текста.
+        t.tag_config('code', font=self._font, background='#f2f2f2')
+
 
         # Подсветка навигационных ссылок — как у обычных ссылок в тексте.
         for nav_tag in ('nav_back', 'nav_index'):
@@ -298,6 +303,10 @@ class HelpWindow:
                 t.insert('end', b.text + ('\n\n' if b.kind == 'h1' else '\n'), b.kind)
             elif b.kind == 'table':
                 self._render_table(list(b.rows))
+            elif b.kind == 'code':
+                for line in b.text.split('\n'):
+                    t.insert('end', line, 'code')
+                    t.insert('end', '\n', 'code')
             else:
                 prefix, indent = hl.list_prefix(b)
                 tag = 'body' if b.kind == 'paragraph' else 'bullet'
@@ -308,6 +317,7 @@ class HelpWindow:
         t.yview_moveto(0.0)
         t.xview_moveto(0.0)
         t.config(state='disabled')
+
 
     def _insert_segments(self, segments, base_tag, newline=True):
         for s in segments:
