@@ -8,15 +8,20 @@
   read-only (status/log/diff/...) — синхронно, как раньше в agent.cmd_git;
   background=True (fetch/push/pull/push --force) — фоново через
   background.run_job, с подтверждением (⚠/⛔) или без (fetch);
-  needs_confirm=True, background=False (restore, checkout, stash, switch) —
-  через background.run_job синхронно (с диалогом, без спиннера);
+  needs_confirm=True, background=False (restore, checkout, stash, switch,
+  merge) — через background.run_job синхронно (с диалогом, без спиннера);
 - тесты — фоновый запуск через ui.console_ui.background.run_job;
 - очистить — clipboard.clear_output;
 - остальное — gui.agent.execute (команды агента).
 
 Политика переключения веток: при незакоммиченных изменениях switch и
 checkout блокируются без диалога подтверждения (строже, чем поведение
-самого git). Восстановление файлов — команда restore.
+самого git). Слияние merge — с той же политикой: чистое дерево
+обязательно. Восстановление файлов — команда restore.
+
+После merge и pull при неуспехе проверяются конфликты слияния
+и выводится отчёт со списком файлов и подсказкой по разрешению
+(через on_done у background.run_job).
 
 Поведение 1:1 с ui/console_tab.py:
 - console_clear_before_show для `покажи`;
@@ -61,6 +66,10 @@ _GIT_CONFIRM_MESSAGES = {
         'Несохранённые правки исчезнут. Отменить это нельзя — '
         'только переписать файлы заново или вернуть из резервной копии.'
     ),
+    'merge': (
+        'Ветка будет слита в текущую.\n\n'
+        'Возможны merge-конфликты — их придётся разрешать вручную.'
+    ),
     'push --force': (
         'Принудительная отправка перезапишет удалённую ветку.\n\n'
         'Другие пользователи потеряют свои коммиты.'
@@ -76,6 +85,17 @@ _GIT_CONFIRM_WARNINGS = {
         'ВНИМАНИЕ: перезапись удалённой ветки. '
         'Отменить нельзя без reflog.'
     ),
+}
+
+# Подсказки для кодов конфликтных состояний (git status --porcelain).
+_MERGE_CONFLICT_HINTS = {
+    'DD': 'удалён у обоих',
+    'AU': 'добавлен нами',
+    'UA': 'добавлен у них',
+    'UD': 'изменён нами, удалён у них',
+    'DU': 'удалён нами, изменён у них',
+    'AA': 'добавлен у обоих',
+    'UU': 'изменён у обоих',
 }
 
 
@@ -123,15 +143,46 @@ def _run_git_readonly(gui, git_args):
         _append(gui, 'Ошибка: ' + (result['stderr'] or '') + '\n\n')
 
 
+def _report_merge_conflicts(gui, rc):
+    """После merge/pull: при неуспехе вывести список конфликтов.
+
+    Вызывается как on_done из run_job (UI-поток). rc == 0 — конфликта
+    не было. Если слияние упало без конфликтов (например, грязное
+    дерево прошло мимо проверок) — отчёт не выводится, stderr уже
+    показан строками процесса.
+    """
+    if rc == 0:
+        return
+    result = git_ops.get_conflict_files(
+        cwd=getattr(gui, 'project_root', None),
+    )
+    conflicts = result.get('conflicts', [])
+    if not conflicts:
+        return
+
+    lines = ['КОНФЛИКТЫ СЛИЯНИЯ — разрешите вручную:\n']
+    for item in conflicts:
+        hint = _MERGE_CONFLICT_HINTS.get(item['code'], item['code'])
+        lines.append(f"  {item['path']}  ({hint})\n")
+    lines.append(
+        '\nОткройте файлы в Редакторе, разрешите маркеры '
+        '<<<<<<< / ======= / >>>>>>>,\n'
+        'затем завершите слияние командой `коммит <сообщение>` '
+        '(добавит файлы и создаст merge-коммит).\n\n'
+    )
+    _append(gui, ''.join(lines))
+
+
 def _run_git_background(gui, cmd, git_args):
     """Фоновый git (fetch/push/pull/push --force) с подтверждением.
 
-    Также используется для restore, checkout, stash и switch
+    Также используется для restore, checkout, stash, switch и merge
     (background=False, но needs_confirm=True): диалог ⚠/⛔, затем
     синхронный запуск через jobs.run_process.
 
-    Проверка незакоммиченных изменений для switch/checkout выполняется
-    раньше, в _run_git: при грязной рабочей копии сюда попадать не должны.
+    Проверка незакоммиченных изменений для switch/checkout/merge
+    выполняется раньше, в _run_git: при грязной рабочей копии сюда
+    попадать не должны.
     """
     title = f'git {cmd.name}'
 
@@ -146,6 +197,14 @@ def _run_git_background(gui, cmd, git_args):
     message = _GIT_CONFIRM_MESSAGES.get(cmd.name)
     warning = _GIT_CONFIRM_WARNINGS.get(cmd.name)
 
+    # После merge и pull при неуспехе проверяем конфликты
+    # и выводим отчёт (UI-поток, через on_done).
+    on_done = None
+    if cmd.name in ('merge', 'pull'):
+        def on_done(rc):
+            """Вызывается из run_job по завершении merge/pull."""
+            _report_merge_conflicts(gui, rc)
+
     background.run_job(
         gui,
         argv=git_args,
@@ -156,6 +215,74 @@ def _run_git_background(gui, cmd, git_args):
         confirm_title=title,
         confirm_message=message,
         confirm_warning=warning,
+        on_done=on_done,
+    )
+
+
+def _run_git_merge(gui, cmd, argv):
+    """Команда merge: предпроверки, предпросмотр, подтверждение.
+
+    Строже, чем сам git: при незакоммиченных изменениях слияние
+    блокируется без диалога (как switch/checkout).
+    """
+    cwd = getattr(gui, 'project_root', None)
+    rest = argv[2:] if len(argv) > 2 else []
+    if len(rest) != 1:
+        _append(gui, 'Использование: git merge <ветка>\n\n')
+        return
+    target = rest[0]
+
+    # 1. Чистое рабочее дерево.
+    status_res = git_ops.run_git_args(
+        ['status', '--porcelain'], cwd=cwd,
+    )
+    if status_res['success'] and status_res['stdout'].strip():
+        changed = status_res['stdout'].strip()
+        _append(gui, (
+            'ОТКАЗАНО: есть незакоммиченные изменения — '
+            'слияние заблокировано.\n\n'
+            f'{changed}\n\n'
+            'Сначала закоммитьте изменения (`коммит <текст>`) '
+            'или спрячьте их (`git stash`).\n\n'
+        ))
+        return
+
+    # 2. Целевая ветка существует?
+    if not git_ops.branch_exists(target, cwd=cwd):
+        branches_res = git_ops.get_local_branches(cwd=cwd)
+        names = ', '.join(branches_res.get('branches', [])) or '(нет)'
+        _append(gui, (
+            f'ОШИБКА: ветка `{target}` не найдена.\n\n'
+            f'Локальные ветки: {names}\n\n'
+        ))
+        return
+
+    # 3. Уже слита?
+    if git_ops.is_already_merged(target, cwd=cwd):
+        _append(gui, (
+            f'Ветка `{target}` уже входит в текущую — '
+            'сливать нечего.\n\n'
+        ))
+        return
+
+    # 4. Предпросмотр: текущая ветка и затронутые файлы.
+    cur_name = git_ops.git_current_branch(cwd=cwd) or '?'
+    files_res = git_ops.get_merge_files(target, cwd=cwd)
+    files = files_res.get('files', [])
+    shown = ', '.join(files[:10])
+    if len(files) > 10:
+        shown += f' … и ещё {len(files) - 10}'
+    if not files:
+        shown = '(файлы определить не удалось)'
+    _append(gui, (
+        f'Слияние `{target}` в `{cur_name}`.\n'
+        f'Файлов затронуто: {len(files)}\n'
+        f'{shown}\n\n'
+    ))
+
+    # 5. Подтверждение и запуск (--no-edit добавляем сами).
+    _run_git_background(
+        gui, cmd, ['git', 'merge', '--no-edit', target],
     )
 
 
@@ -195,6 +322,11 @@ def _run_git(gui, argument):
                 'или спрячьте их (`git stash`).\n\n'
             ))
             return
+
+    # merge: предпроверки и предпросмотр перед подтверждением.
+    if cmd is not None and cmd.name == 'merge':
+        _run_git_merge(gui, cmd, argv_or_msg)
+        return
 
     # Любая команда с подтверждением (⚠/⛔) идёт через run_job —
     # даже если синхронная (restore, checkout, stash, switch).

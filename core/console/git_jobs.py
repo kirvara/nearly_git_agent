@@ -9,21 +9,21 @@
 Уровни опасности:
     SAFE      — только чтение, без подтверждения (status, log, diff, fetch).
     CHANGING  — меняет рабочую копию/удалённый репозиторий, нужно
-                подтверждение (push, pull, checkout, stash, switch).
+                подтверждение (push, pull, checkout, stash, switch, merge).
     DANGEROUS — необратимо/разрушительно, нужно подтверждение со словом
                 (push --force, restore; reset --hard/clean -fd — шаг 12).
 
 Поле background=True — команда выполняется фоново через
 ui.console_ui.background.run_job (сетевые операции: fetch, push, pull,
 push --force). Read-only (status, log, diff, ...) и локальные быстрые
-изменяющие (restore, checkout, stash, switch) — синхронно.
+изменяющие (restore, checkout, stash, switch, merge) — синхронно.
 
 Реестр — единый источник правды для ui (помощь, подтверждения) и для
 фонового запуска push/pull/fetch через core.console.jobs.
 
-Статус на шаг 12.5 (переключение ветки switch включено):
+Статус на шаг 12.6 (слияние веток merge включено):
 - SAFE:    status, log, diff, branch, show, blame, reflog, remote, fetch.
-- CHANGING enabled=True:  push, pull, checkout, stash, switch.
+- CHANGING enabled=True:  push, pull, checkout, stash, switch, merge.
 - CHANGING enabled=False: (нет).
 - DANGEROUS enabled=True:  push --force, restore.
 - DANGEROUS enabled=False: reset --hard, clean -fd (шаг 12, бэклог).
@@ -68,16 +68,17 @@ _READ_ONLY = {
 _READ_ONLY_BACKGROUND = {'fetch'}
 
 # Изменяющие подкоманды. На шаге 11 включены push/pull, на 12.3 — checkout,
-# на 12.4 — stash, на 12.5 — switch.
+# на 12.4 — stash, на 12.5 — switch, на 12.6 — merge.
 _CHANGING_PLANS = {
     'push': 'отправить коммиты в удалённый репозиторий',
     'pull': 'забрать и слить изменения из удалённого',
     'checkout': 'переключить ветку/файлы',
     'stash': 'спрятать/вернуть изменения',
     'switch': 'переключить ветку (современная замена checkout)',
+    'merge': 'слить ветку в текущую (с разбором конфликтов)',
 }
 
-_CHANGING_ENABLED = {'push', 'pull', 'checkout', 'stash', 'switch'}
+_CHANGING_ENABLED = {'push', 'pull', 'checkout', 'stash', 'switch', 'merge'}
 _CHANGING_BACKGROUND = {'push', 'pull'}
 
 # Опасные варианты. На шаге 12.2 включён restore.

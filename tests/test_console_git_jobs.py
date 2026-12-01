@@ -10,8 +10,8 @@ READ_ONLY_EXPECTED = [
 ]
 
 # Изменяющие, включённые на шагах 11 (push/pull), 12.3 (checkout),
-# 12.4 (stash) и 12.5 (switch).
-CHANGING_ENABLED = ['checkout', 'pull', 'push', 'stash', 'switch']
+# 12.4 (stash), 12.5 (switch) и 12.6 (merge).
+CHANGING_ENABLED = ['checkout', 'merge', 'pull', 'push', 'stash', 'switch']
 
 # Изменяющие, пока выключенные (шаг 12) — все включены.
 CHANGING_DISABLED = []
@@ -43,7 +43,8 @@ class BuildRegistryTests(unittest.TestCase):
             self.assertTrue(entry.hint)
 
     def test_changing_enabled(self):
-        """push/pull/checkout/stash/switch: CHANGING, enabled, needs_confirm."""
+        """push/pull/checkout/stash/switch/merge: CHANGING, enabled,
+        needs_confirm."""
         reg = git_jobs.build_registry()
         for name in CHANGING_ENABLED:
             self.assertIn(name, reg)
@@ -92,7 +93,7 @@ class BuildRegistryTests(unittest.TestCase):
 
     def test_background_flags(self):
         """background=True для сетевых; read-only, restore, checkout,
-        stash, switch — False."""
+        stash, switch, merge — False."""
         reg = git_jobs.build_registry()
         # Сетевые — фоновые.
         for name in ['fetch', 'push', 'pull', 'push --force']:
@@ -101,11 +102,13 @@ class BuildRegistryTests(unittest.TestCase):
         for name in ['status', 'log', 'diff', 'branch', 'show', 'blame',
                      'reflog', 'remote']:
             self.assertFalse(reg[name].background, name)
-        # restore, checkout, stash, switch — синхронные (локальные, быстрые).
+        # restore, checkout, stash, switch, merge — синхронные
+        # (локальные, быстрые).
         self.assertFalse(reg['restore'].background)
         self.assertFalse(reg['checkout'].background)
         self.assertFalse(reg['stash'].background)
         self.assertFalse(reg['switch'].background)
+        self.assertFalse(reg['merge'].background)
         # Disabled (бэклог) — пока не фоновые.
         for name in ['reset --hard', 'clean -fd']:
             self.assertFalse(reg[name].background, name)
@@ -120,7 +123,7 @@ class IsAllowedTests(unittest.TestCase):
             self.assertTrue(git_jobs.is_allowed(name), name)
 
     def test_changing_enabled_allowed(self):
-        """push/pull/checkout/stash/switch разрешены."""
+        """push/pull/checkout/stash/switch/merge разрешены."""
         for name in CHANGING_ENABLED:
             self.assertTrue(git_jobs.is_allowed(name), name)
 
@@ -141,8 +144,8 @@ class IsAllowedTests(unittest.TestCase):
 
     def test_unknown_not_allowed(self):
         """Неизвестные не разрешены."""
-        self.assertFalse(git_jobs.is_allowed('merge'))
         self.assertFalse(git_jobs.is_allowed('rebase'))
+        self.assertFalse(git_jobs.is_allowed('abrakadabra'))
 
     def test_case_insensitive(self):
         """Регистр не важен."""
@@ -170,6 +173,7 @@ class ListAllowedTests(unittest.TestCase):
         self.assertNotIn('checkout', allowed)
         self.assertNotIn('stash', allowed)
         self.assertNotIn('switch', allowed)
+        self.assertNotIn('merge', allowed)
 
 class ValidateRemoteArgsTests(unittest.TestCase):
     """Проверки validate_remote_args."""
@@ -281,9 +285,21 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(cmd.level, git_jobs.CHANGING)
         self.assertIsNone(cmd.confirm_word)
 
+    def test_merge(self):
+        """`merge` -> запись merge (⚠, синхронная)."""
+        cmd = git_jobs.classify('merge', ['feature/x'])
+        self.assertIsNotNone(cmd)
+        self.assertEqual(cmd.name, 'merge')
+        self.assertEqual(cmd.level, git_jobs.CHANGING)
+        self.assertTrue(cmd.enabled)
+        self.assertTrue(cmd.needs_confirm)
+        self.assertIsNone(cmd.confirm_word)
+        self.assertFalse(cmd.background)
+
     def test_unknown(self):
-        """`merge` -> None."""
-        self.assertIsNone(git_jobs.classify('merge', []))
+        """Неизвестная подкоманда -> None."""
+        self.assertIsNone(git_jobs.classify('rebase', []))
+        self.assertIsNone(git_jobs.classify('abrakadabra', []))
 
 
 class BuildArgvTests(unittest.TestCase):
@@ -385,6 +401,19 @@ class BuildArgvTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(argv, ['git', 'switch', 'main'])
 
+    def test_merge_enabled(self):
+        """`git merge feature/x` разрешён (шаг 12.6, ⚠)."""
+        ok, argv = git_jobs.build_argv('merge', ['feature/x'])
+        self.assertTrue(ok)
+        self.assertEqual(argv, ['git', 'merge', 'feature/x'])
+
+    def test_merge_bare(self):
+        """`git merge` без аргументов — argv собирается
+        (аргументы проверяет _run_git_merge)."""
+        ok, argv = git_jobs.build_argv('merge', [])
+        self.assertTrue(ok)
+        self.assertEqual(argv, ['git', 'merge'])
+
     def test_reset_hard_rejected(self):
         """`git reset --hard` пока запрещён (бэклог)."""
         ok, msg = git_jobs.build_argv('reset', ['--hard'])
@@ -393,9 +422,9 @@ class BuildArgvTests(unittest.TestCase):
 
     def test_unknown_rejected(self):
         """Неизвестная подкоманда запрещена."""
-        ok, msg = git_jobs.build_argv('merge', [])
+        ok, msg = git_jobs.build_argv('rebase', [])
         self.assertFalse(ok)
-        self.assertIn('merge', msg)
+        self.assertIn('rebase', msg)
 
     def test_case_insensitive(self):
         """Регистр подкоманды не важен."""

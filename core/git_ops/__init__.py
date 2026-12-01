@@ -6,6 +6,7 @@
 - чтение состояния дерева (status, diff, detect_scope) — из status;
 - история и ревизии — из log;
 - работа с ветками — из branch;
+- слияние веток (merge, конфликты) — из merge;
 - создание коммита — из commit.
 """
 
@@ -32,6 +33,15 @@ from core.git_ops.log import (
     git_ls_files,
     git_show_file,
 )
+from core.git_ops.merge import (
+    branch_exists,
+    check_working_tree_clean,
+    get_conflict_files,
+    get_local_branches,
+    get_merge_files,
+    git_merge,
+    is_already_merged,
+)
 from core.git_ops.status import (
     detect_scope,
     git_diff,
@@ -43,22 +53,29 @@ from core.git_ops.status import (
 __all__ = [
     'GIT_PREFIX',
     '_git',
-    'run_git_args',
-    'has_commits',
-    'get_last_commit_message',
     'amend_commit_message',
-    'git_status',
-    'git_status_porcelain',
-    'git_log',
-    'git_diff',
-    'git_current_branch',
-    'git_head_hash',
-    'git_branch_list',
+    'branch_exists',
+    'check_working_tree_clean',
+    'detect_scope',
+    'get_conflict_files',
+    'get_last_commit_message',
+    'get_local_branches',
+    'get_merge_files',
     'git_branch_create',
+    'git_branch_list',
     'git_branch_switch',
     'git_commit',
-    'git_ls_files',
-    'git_show_file',
     'git_commit_files',
-    'detect_scope',
+    'git_current_branch',
+    'git_diff',
+    'git_head_hash',
+    'git_log',
+    'git_ls_files',
+    'git_merge',
+    'git_show_file',
+    'git_status',
+    'git_status_porcelain',
+    'has_commits',
+    'is_already_merged',
+    'run_git_args',
 ]
