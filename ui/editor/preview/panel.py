@@ -320,11 +320,19 @@ class PreviewPanel(LineNumberMixin, RulerMixin):
         self.text.unbind('<Key>')
 
     def _extract_body(self):
-        content = self.text.get('1.0', tk.END)
+        """Точное тело файла из виджета (без шапки и разделителя).
+
+        get('1.0', 'end-1c') возвращает содержимое в точности как
+        вставлено — без служебного перевода строки, который Tk
+        всегда добавляет в get('1.0', tk.END). rstrip не применяется:
+        хвостовые переводы строк — часть содержимого, их изменение
+        (добавление пустой строки в конец) должно делать файл «грязным».
+        """
+        content = self.text.get('1.0', 'end-1c')
         lines = content.split('\n')
         if lines and '[' in lines[0] and ']' in lines[0]:
-            return '\n'.join(lines[2:]).rstrip('\n')
-        return content.rstrip('\n')
+            return '\n'.join(lines[2:])
+        return content
 
     def _reset_undo(self):
         try:
