@@ -16,6 +16,7 @@ from core.git_ops._base import (
     run_git_args,
 )
 from core.git_ops.branch import (
+    get_all_branches,
     git_branch_create,
     git_branch_list,
     git_branch_origin,
@@ -59,6 +60,7 @@ __all__ = [
     'branch_exists',
     'check_working_tree_clean',
     'detect_scope',
+    'get_all_branches',
     'get_conflict_files',
     'get_last_commit_message',
     'get_local_branches',

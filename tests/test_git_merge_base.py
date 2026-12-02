@@ -70,6 +70,21 @@ class TestGitMergeBase(unittest.TestCase):
             git_merge_base('master', 'no-such-branch', cwd=str(self.repo))
         )
 
+    def test_branch_point_is_master_head(self):
+        """Свежая ветка без расхождения: предок равен коммиту master."""
+        # Новая ветка от текущего master, без собственных коммитов:
+        # merge-base обязан совпасть с HEAD master.
+        _run(['git', 'branch', 'fresh'], self.repo)
+        out = subprocess.run(
+            ['git', 'rev-parse', 'master'],
+            cwd=self.repo, check=True, capture_output=True, text=True,
+        )
+        expected = out.stdout.strip()
+        self.assertEqual(
+            git_merge_base('master', 'fresh', cwd=str(self.repo)),
+            expected,
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

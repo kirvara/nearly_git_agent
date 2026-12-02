@@ -7,6 +7,7 @@ Git-операции работы с ветками.
 - git_branch_create() — создать ветку и переключиться на неё
 - git_branch_switch() — переключиться на ветку
 - git_branch_origin() — точка ветвления текущей ветки на базовой
+- get_all_branches() — полный список веток репозитория
 """
 
 from core.git_ops._base import _git
@@ -128,3 +129,46 @@ def git_branch_origin(cwd=None, candidates=('master', 'main', 'develop')):
         if base_hash:
             return {'base': base, 'hash': base_hash}
     return None
+
+def get_all_branches(cwd=None):
+    """
+    Получить полный список веток репозитория по пути проекта.
+
+    Использует `git branch -a --format=%(refname)|%(HEAD)`:
+    включает локальные ветки (refs/heads/...) и ветки удалённых
+    репозиториев (refs/remotes/..., например origin/master).
+    Служебный указатель вида origin/HEAD в список не попадает.
+
+    Возвращает:
+    - list[dict] с ключами 'name', 'is_current', 'is_remote'
+      — при успехе
+    - [] — если git недоступен, не репозиторий или ошибка
+    """
+    result = _git(
+        ['branch', '-a', '--format=%(refname)|%(HEAD)'],
+        cwd=cwd
+    )
+    if not result['success']:
+        return []
+    branches = []
+    for line in result['stdout'].splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        ref, _, head = line.partition('|')
+        if ref.startswith('refs/heads/'):
+            name = ref[len('refs/heads/'):]
+            is_remote = False
+        elif ref.startswith('refs/remotes/'):
+            name = ref[len('refs/remotes/'):]
+            is_remote = True
+        else:
+            continue
+        if name.endswith('/HEAD'):
+            continue
+        branches.append({
+            'name': name,
+            'is_current': head == '*',
+            'is_remote': is_remote,
+        })
+    return branches
