@@ -14,6 +14,10 @@
 - очистить — clipboard.clear_output;
 - остальное — gui.agent.execute (команды агента).
 
+Барьер тестов: опасные команды (merge, pull, restore, stash, push)
+перед подтверждением и запуском проходят прогон тестов
+(см. ui.git.test_barrier и _run_git_background).
+
 Политика переключения веток: при незакоммиченных изменениях switch и
 checkout блокируются без диалога подтверждения (строже, чем поведение
 самого git). Слияние merge — с той же политикой: чистое дерево
@@ -36,6 +40,7 @@ from core import git_ops
 from core.console import git_jobs
 from core.console import help as help_mod
 from ui.console_ui import background, clipboard
+from ui.git import test_barrier
 
 # Обучающие тексты подтверждений для изменяющих git-команд.
 _GIT_CONFIRM_MESSAGES = {
@@ -174,8 +179,52 @@ def _report_merge_conflicts(gui, rc):
 
 
 def _run_git_background(gui, cmd, git_args):
-    """Фоновый git (fetch/push/pull/push --force) с подтверждением.
+    """Барьер тестов, затем подтверждение и запуск git-команды.
 
+    Для команд из списка барьера (merge, pull, restore, stash, push)
+    при включённой настройке `tests_before_dangerous` команда идёт
+    только после успешного прогона тестов или валидного кэша
+    (снимок дерева совпал). Провал тестов отменяет команду: отчёт —
+    во вкладке Git, сообщение — в консоль. Отдельного обхода нет:
+    выполнить команду без тестов можно, только сняв настройку
+    барьера в настройках (с диалогом подтверждения).
+
+    Прогон стоит ДО диалога ⚠/⛔: пользователь не подтверждает
+    команду, которая всё равно не выполнится.
+    """
+    if test_barrier.is_barrier_command(cmd.name):
+        def proceed():
+            _start_git_job(gui, cmd, git_args)
+
+        def blocked():
+            _append(
+                gui,
+                f'Команда `git {cmd.name}` не выполнена: '
+                'тесты не пройдены. Отчёт — во вкладке Git.\n\n',
+            )
+
+        test_barrier.ensure_tests(
+            gui,
+            enabled=bool(
+                gui.settings_data.get('tests_before_dangerous', True)
+            ),
+            command_name=cmd.name,
+            on_ready=proceed,
+            on_blocked=blocked,
+            fail_message=f'ТЕСТЫ УПАЛИ. Команда `git {cmd.name}` отменена.',
+        )
+        return
+
+    _start_git_job(gui, cmd, git_args)
+
+
+def _start_git_job(gui, cmd, git_args):
+    """Запуск git-команды: подтверждение (если нужно) и выполнение.
+
+    Сюда попадаем только ПОСЛЕ барьера тестов (см. _run_git_background)
+    или если команда вне барьера (fetch, switch, checkout).
+
+    Фоновый git (fetch/push/pull/push --force) с подтверждением.
     Также используется для restore, checkout, stash, switch и merge
     (background=False, но needs_confirm=True): диалог ⚠/⛔, затем
     синхронный запуск через jobs.run_process.

@@ -108,6 +108,12 @@ def create_menu(gui):
         command=lambda: open_commit_settings_dialog(gui),
     )
 
+    from ui.settings_console_dialog import open_console_settings_dialog
+    settings_menu.add_command(
+        label='Консоль...',
+        command=lambda: open_console_settings_dialog(gui),
+    )
+
     from ui.settings_archive_dialog import open_archive_settings_dialog
     settings_menu.add_command(
         label='Архивация...',
@@ -257,7 +263,7 @@ def _update_edit_menu_state(gui, edit_menu):
                     file_menu.entryconfigure('Экспорт в PDF (.pdf)', state=tk.NORMAL)
                 else:
                     file_menu.entryconfigure(
-                        'Экспорт в Word (.docx)',
+                        label='Экспорт в Word (.docx)',
                         state=tk.DISABLED,
                     )
     except Exception:

@@ -73,12 +73,9 @@ def do_commit(gui):
                     combo['values'] = tuple(get_areas(gui.settings_data))
             except Exception:
                 pass
+    
+    run_tests_for_commit(gui, cc_message)
 
-    if gui.settings_data.get('tests_before_commit', False):
-        run_tests_for_commit(gui, cc_message)
-        return
-
-    continue_commit(gui, cc_message)
 
 
 def continue_commit(gui, cc_message):

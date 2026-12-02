@@ -16,10 +16,18 @@ def open_commit_settings_dialog(gui):
     dlg.configure(bg='#ecf0f1')
 
     # Переменные
-    confirm_var = tk.BooleanVar(value=bool(gui.settings_data.get('confirm_before_commit', False)))
-    validate_var = tk.BooleanVar(value=bool(gui.settings_data.get('validate_commit_form', True)))
-    syntax_mode_var = tk.StringVar(value=str(gui.settings_data.get('syntax_check_mode', 'full')))
-    tests_before_var = tk.BooleanVar(value=bool(gui.settings_data.get('tests_before_commit', False)))
+    confirm_var = tk.BooleanVar(
+        value=bool(gui.settings_data.get('confirm_before_commit', False))
+    )
+    validate_var = tk.BooleanVar(
+        value=bool(gui.settings_data.get('validate_commit_form', True))
+    )
+    syntax_mode_var = tk.StringVar(
+        value=str(gui.settings_data.get('syntax_check_mode', 'full'))
+    )
+    tests_before_var = tk.BooleanVar(
+        value=bool(gui.settings_data.get('tests_before_commit', False))
+    )
 
     def _save():
         gui.settings_data['confirm_before_commit'] = confirm_var.get()
@@ -52,7 +60,9 @@ def open_commit_settings_dialog(gui):
         variable=tests_before_var, bg='#ecf0f1', font=('Segoe UI', 10), anchor='w'
     ).pack(fill=tk.X, padx=20, pady=4)
 
-    suggest_var = tk.BooleanVar(value=bool(gui.settings_data.get('suggest_commit_after_tests', True)))
+    suggest_var = tk.BooleanVar(
+        value=bool(gui.settings_data.get('suggest_commit_after_tests', True))
+    )
     
     tk.Checkbutton(
         dlg, text='Предлагать коммит после успешных тестов', 

@@ -6,7 +6,8 @@
 
 Атрибуты gui, которые создаются и должны сохраняться:
     gui.console_input, gui.console_output,
-    gui.find_frame, gui.find_entry, gui.find_visible, gui.find_query.
+    gui.find_frame, gui.find_entry, gui.find_visible, gui.find_query,
+    gui.console_status.
 
 Отложенные импорты (lazy import) — потому что модули
 ui.console_ui.find, ui.console_ui.scroll, ui.console_ui.clipboard,
@@ -151,6 +152,18 @@ def build_console_tab(gui):
         activeforeground='white'
     ).pack(side=tk.RIGHT, padx=10)
 
+    # Статус-лейбл тулбара консоли: сюда идут спиннеры фоновых
+    # заданий вкладки (например, барьер тестов). Аналог git_status
+    # на вкладке Git. side=RIGHT после кнопки — лейбл левее кнопки.
+    gui.console_status = tk.Label(
+        input_frame,
+        text='',
+        font=('Segoe UI', 10),
+        bg='#34495e',
+        fg='#bdc3c7'
+    )
+    gui.console_status.pack(side=tk.RIGHT, padx=(0, 5))
+
     output_container = tk.Frame(tab, bg='#2c3e50')
     output_container.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
 
@@ -273,9 +286,23 @@ def build_console_tab(gui):
     gui.console_output.insert(tk.END, '=' * 50 + '\n')
     gui.console_output.insert(tk.END, 'Введите команду (например: помощь)\n')
     gui.console_output.insert(tk.END, 'Ctrl+F — поиск, F3 — далее, Shift+F3 — ранее\n')
-    gui.console_output.insert(tk.END, 'Индикатор раскладки слева (ENG — зелёный, РУС — красный)\n')
-    gui.console_output.insert(tk.END, 'Горячие клавиши работают в английской раскладке\n\n')
+    gui.console_output.insert(
+        tk.END,
+        'Индикатор раскладки слева (ENG — зелёный, РУС — красный)\n',
+    )
+    gui.console_output.insert(
+        tk.END,
+        'Горячие клавиши работают в английской раскладке\n\n',
+    )
     gui.console_output.config(state=tk.DISABLED)
 
-    gui.console_output.tag_config('find_all', background='#f39c12', foreground='#2c3e50')
-    gui.console_output.tag_config('find_current', background='#e74c3c', foreground='white')
+    gui.console_output.tag_config(
+        'find_all',
+        background='#f39c12',
+        foreground='#2c3e50',
+    )
+    gui.console_output.tag_config(
+        'find_current',
+        background='#e74c3c',
+        foreground='white',
+    )
