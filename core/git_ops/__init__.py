@@ -18,6 +18,7 @@ from core.git_ops._base import (
 from core.git_ops.branch import (
     git_branch_create,
     git_branch_list,
+    git_branch_origin,
     git_branch_switch,
     git_current_branch,
 )
@@ -64,6 +65,7 @@ __all__ = [
     'get_merge_files',
     'git_branch_create',
     'git_branch_list',
+    'git_branch_origin',
     'git_branch_switch',
     'git_commit',
     'git_commit_files',

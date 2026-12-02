@@ -6,9 +6,11 @@ Git-операции работы с ветками.
 - git_branch_list() — список локальных веток
 - git_branch_create() — создать ветку и переключиться на неё
 - git_branch_switch() — переключиться на ветку
+- git_branch_origin() — точка ветвления текущей ветки на базовой
 """
 
 from core.git_ops._base import _git
+from core.git_ops.merge import git_merge_base
 
 
 def git_current_branch(cwd=None):
@@ -96,3 +98,33 @@ def git_branch_switch(name, cwd=None):
     - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
     """
     return _git(['checkout', name], cwd=cwd)
+
+def git_branch_origin(cwd=None, candidates=('master', 'main', 'develop')):
+    """
+    Найти точку ветвления текущей ветки на базовой.
+
+    Базовая ветка ищется среди локальных по списку кандидатов
+    в порядке приоритета: первый присутствующий кандидат, не
+    равный текущей ветке, для которого существует общий предок,
+    и считается базой.
+
+    Параметы:
+    - cwd: рабочая директория
+    - candidates: имена веток-кандидатов в порядке приоритета
+
+    Возвращает:
+    - dict с ключами 'base' и 'hash' — при успехе
+    - None — если не репозиторий, detached HEAD, подходящих
+      кандидатов нет или общего предка нет
+    """
+    current = git_current_branch(cwd=cwd)
+    if not current:
+        return None
+    local = {b['name'] for b in git_branch_list(cwd=cwd)}
+    for base in candidates:
+        if base == current or base not in local:
+            continue
+        base_hash = git_merge_base(base, current, cwd=cwd)
+        if base_hash:
+            return {'base': base, 'hash': base_hash}
+    return None
