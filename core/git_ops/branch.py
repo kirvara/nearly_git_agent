@@ -8,6 +8,7 @@ Git-операции работы с ветками.
 - git_branch_switch() — переключиться на ветку
 - git_branch_origin() — точка ветвления текущей ветки на базовой
 - get_all_branches() — полный список веток репозитория
+- get_branch_origin() — родительская ветка по минимальной дистанции
 """
 
 from core.git_ops._base import _git
@@ -172,3 +173,47 @@ def get_all_branches(cwd=None):
             'is_remote': is_remote,
         })
     return branches
+
+def get_branch_origin(branch, cwd=None, fallback='master'):
+    """
+    Определить родительскую ветку по минимальной дистанции merge-base.
+
+    Перебирает локальные ветки (кроме самой branch) и выбирает ту,
+    чей merge-base с branch ближе всего к вершине branch — то есть
+    точку, от которой branch ответвилась последней. Дистанция
+    считается через `git rev-list --count base..branch`.
+
+    Параметры:
+    - branch: имя ветки, для которой ищется родитель
+    - cwd: рабочая директория
+    - fallback: имя, возвращаемое, если кандидатов нет
+
+    Возвращает:
+    - имя родительской ветки — при успехе
+    - fallback — если ветка существует, но кандидатов нет
+    - None — если branch не существует или git недоступен
+    """
+    result = _git(['rev-parse', '--verify', '--quiet', branch], cwd=cwd)
+    if not result['success']:
+        return None
+    candidates = sorted(
+        b['name'] for b in get_all_branches(cwd=cwd)
+        if not b['is_remote'] and b['name'] != branch
+    )
+    best_name = None
+    best_dist = None
+    for cand in candidates:
+        base = git_merge_base(branch, cand, cwd=cwd)
+        if not base:
+            continue
+        dist_out = _git(
+            ['rev-list', '--count', base + '..' + branch], cwd=cwd
+        )
+        if not dist_out['success']:
+            continue
+        dist = int(dist_out['stdout'].strip())
+        if best_dist is None or dist < best_dist:
+            best_name, best_dist = cand, dist
+    if best_name is not None:
+        return best_name
+    return fallback
