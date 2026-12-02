@@ -40,6 +40,7 @@ from core.git_ops.merge import (
     get_local_branches,
     get_merge_files,
     git_merge,
+    git_merge_base,
     is_already_merged,
 )
 from core.git_ops.status import (
@@ -72,6 +73,7 @@ __all__ = [
     'git_log',
     'git_ls_files',
     'git_merge',
+    'git_merge_base',
     'git_show_file',
     'git_status',
     'git_status_porcelain',

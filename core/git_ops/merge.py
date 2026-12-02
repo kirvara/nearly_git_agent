@@ -9,6 +9,7 @@ Git-операции слияния веток.
 - get_merge_files() — список файлов, которых коснётся слияние
 - git_merge() — выполнить слияние (--no-edit)
 - get_conflict_files() — список конфликтных файлов после слияния
+- git_merge_base() — хэш общего предка двух веток
 """
 
 from core.git_ops._base import _git
@@ -125,3 +126,20 @@ def get_conflict_files(cwd=None):
             conflicts.append({'code': code, 'path': path})
     result['conflicts'] = conflicts
     return result
+
+
+def git_merge_base(branch_a, branch_b, cwd=None):
+    """
+    Получить хэш ближайшего общего предка двух веток.
+
+    Использует `git merge-base <branch_a> <branch_b>`.
+
+    Возвращает:
+    - строку-хэш — при успехе
+    - None — если git недоступен, ветка не найдена или общего
+      предка нет (несвязанные истории)
+    """
+    result = _git(['merge-base', branch_a, branch_b], cwd=cwd)
+    if not result['success']:
+        return None
+    return result['stdout'].strip() or None
