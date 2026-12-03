@@ -107,6 +107,18 @@ class TestGetBranchOrigin(unittest.TestCase):
             get_branch_origin('feat/child', cwd=str(self.repo)),
             'feat/parent',
         )
+    def test_base_branch_gets_fallback(self):
+        # Текущая — master, feat ушёл в сторону: feat не предок,
+        # поэтому родитель не определяется и срабатывает fallback.
+        _run(['git', 'branch', 'feat'], self.repo)
+        _run(['git', 'switch', 'feat'], self.repo)
+        _commit(self.repo, 'feat work')
+        _run(['git', 'switch', 'master'], self.repo)
+        _commit(self.repo, 'master work')
+        self.assertEqual(
+            get_branch_origin('master', cwd=str(self.repo)), 'master'
+        )
+
 
     def test_fallback_when_no_candidates(self):
         # Единственная ветка main: кандидатов нет — срабатывает fallback.

@@ -178,19 +178,19 @@ def get_branch_origin(branch, cwd=None, fallback='master'):
     """
     Определить родительскую ветку по минимальной дистанции merge-base.
 
-    Перебирает локальные ветки (кроме самой branch) и выбирает ту,
-    чей merge-base с branch ближе всего к вершине branch — то есть
-    точку, от которой branch ответвилась последней. Дистанция
-    считается через `git rev-list --count base..branch`.
+    Перебирает локальные ветки (кроме самой branch) и среди предков
+    branch (merge-base совпадает с вершиной кандидата) выбирает
+    ближайший — точку, от которой branch ответвилась последней.
+    Дистанция считается через `git rev-list --count base..branch`.
 
     Параметры:
     - branch: имя ветки, для которой ищется родитель
     - cwd: рабочая директория
-    - fallback: имя, возвращаемое, если кандидатов нет
+    - fallback: имя, возвращаемое, если предков-кандидатов нет
 
     Возвращает:
     - имя родительской ветки — при успехе
-    - fallback — если ветка существует, но кандидатов нет
+    - fallback — если ветка существует, но предков-кандидатов нет
     - None — если branch не существует или git недоступен
     """
     result = _git(['rev-parse', '--verify', '--quiet', branch], cwd=cwd)
@@ -205,6 +205,14 @@ def get_branch_origin(branch, cwd=None, fallback='master'):
     for cand in candidates:
         base = git_merge_base(branch, cand, cwd=cwd)
         if not base:
+            continue
+        cand_res = _git(
+            ['rev-parse', '--verify', '--quiet', cand], cwd=cwd
+        )
+        if not cand_res['success']:
+            continue
+        if cand_res['stdout'].strip() != base:
+            # Кандидат не предок branch — родителем быть не может.
             continue
         dist_out = _git(
             ['rev-list', '--count', base + '..' + branch], cwd=cwd
