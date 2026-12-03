@@ -15,6 +15,11 @@
 совпадающий с HEAD репозитория (его можно править amend'ом без
 переписывания истории). Остальные — «коммит ушёл в историю».
 
+В панели просмотра работает контекстное меню по правой кнопке
+(«Выделить всё» / «Копировать»), Ctrl+A и Ctrl+C. Копируется
+выделение, при его отсутствии — весь текст. Пункта «Вставить» нет:
+панель read-only, редактирование запрещено.
+
 Идентификаторы узлов (iid):
 - ветка:       'branch:<имя>';
 - коммит:      'commit:<полный hash>';
@@ -93,12 +98,31 @@ class GitGraphTree:
         self.tree.bind('<Double-1>', self._on_double_click)
         self.tree.bind('<<TreeviewSelect>>', self._on_select)
 
-        pane.add(tree_frame, minsize=280, width=380)
+        # Текущая ветка: цветная строка верхнего уровня (видна и в
+        # свёрнутом виде — тег держится на узле независимо от open).
+        self.tree.tag_configure(
+            'current',
+            background='#4a6785',
+            foreground='#ecf0f1',
+            font=('Segoe UI', 10, 'bold'),
+        )
+
+        # sticky='nsew': без него панель не растягивается до правой
+        # границы слота (умолчание 'nsw'), и у скроллбара остаётся
+        # пустая полоса до разделителя.
+        pane.add(tree_frame, minsize=280, width=380, sticky='nsew')
 
     def _build_view(self, pane):
         """Правая панель: просмотр коммита (read-only)."""
         view = tk.Frame(pane, bg='#2c3e50', padx=10, pady=10)
-        pane.add(view, minsize=300, width=440)
+        # sticky='nsew' — та же причина, что и у левой панели.
+        pane.add(view, minsize=300, width=440, sticky='nsew')
+
+        # Нижнюю строку пакуем ПЕРВОЙ: main с expand=True забирает
+        # всё пространство, и упакованный после него фрейм сжимается
+        # в нулевую высоту — пометка и кнопка пропали бы.
+        self._view_edit_frame = tk.Frame(view, bg='#2c3e50')
+        self._view_edit_frame.pack(side=tk.BOTTOM, fill=tk.X)
 
         main = tk.Frame(view, bg='#2c3e50')
         main.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -128,10 +152,6 @@ class GitGraphTree:
         self.view_text.tag_config('ok', foreground='#2ecc71')
         self.view_text.tag_config('fail', foreground='#e74c3c')
 
-        # Нижняя строка панели: пометка редактируемости + кнопка.
-        self._view_edit_frame = tk.Frame(view, bg='#2c3e50')
-        self._view_edit_frame.pack(side=tk.BOTTOM, fill=tk.X)
-
         self._edit_note = tk.Label(
             self._view_edit_frame,
             text='',
@@ -154,6 +174,13 @@ class GitGraphTree:
             activebackground='#2980b9',
             command=lambda: self._on_edit_clicked(),
         )
+
+        # Контекстное меню по правой кнопке + Ctrl+A + Ctrl+C.
+        self.view_text.bind('<Button-3>', self._view_menu)
+        self.view_text.bind('<Control-a>', self._on_ctrl_a)
+        self.view_text.bind('<Control-A>', self._on_ctrl_a)
+        self.view_text.bind('<Control-c>', self._copy_view)
+        self.view_text.bind('<Control-C>', self._copy_view)
 
         self._show_empty()
 
@@ -181,15 +208,21 @@ class GitGraphTree:
         branches = res.get('branches', []) or []
 
         if not branches:
-            self.tree.insert('', 'end', text='(веток нет — репозиторий пуст?)')
+            self.tree.insert(
+                '', 'end', text='(веток нет — репозиторий пуст?)',
+            )
             return
 
         for name in branches:
             iid = f'branch:{name}'
             label = f'● {name}' if name == current else name
-            self.tree.insert('', 'end', iid=iid, text=label, open=False)
-            # Плейсхолдер, чтобы узел выглядел раскрываемым
+            tags = ('current',) if name == current else ()
+            self.tree.insert(
+                '', 'end', iid=iid, text=label, open=False, tags=tags,
+            )
+            # Плейсхолдер, чтобы узел выглядел раскрываемым.
             self.tree.insert(iid, 'end', text='…', iid=f'{PLACEHOLDER}{iid}')
+
 
     def show_notice(self, text):
         """Показать короткое сообщение в панели просмотра (без коммита)."""
@@ -206,7 +239,11 @@ class GitGraphTree:
         """Панель без выбранного коммита."""
         self._write_view([
             ('Выберите коммит слева…\n', 'dim'),
-            ('Ветки раскрываются по клику; коммиты подгружаются порциями.\n', 'dim'),
+            (
+                'Ветки раскрываются по клику; '
+                'коммиты подгружаются порциями.\n',
+                'dim',
+            ),
         ])
         self._edit_note.config(text='')
         self._edit_btn.pack_forget()
@@ -287,6 +324,37 @@ class GitGraphTree:
             return match.group(1), match.group(2) or ''
         return '', ''
 
+    def _select_all_view(self):
+        """Выделить весь текст панели просмотра."""
+        self.view_text.tag_remove('sel', '1.0', tk.END)
+        self.view_text.tag_add('sel', '1.0', tk.END)
+
+    def _copy_view(self, event=None):
+        """Скопировать в буфер: выделение, если есть, иначе весь текст."""
+        try:
+            selected = self.view_text.get(tk.SEL_FIRST, tk.SEL_LAST)
+        except tk.TclError:
+            selected = ''
+        text = selected or self.view_text.get('1.0', tk.END)
+        if not text.strip():
+            return 'break'
+        self.frame.clipboard_clear()
+        self.frame.clipboard_append(text)
+        return 'break'
+
+    def _on_ctrl_a(self, event):
+        """Ctrl+A в панели просмотра: выделить всё, встроенное — гасим."""
+        self._select_all_view()
+        return 'break'
+
+    def _view_menu(self, event):
+        """Контекстное меню панели просмотра: выделить всё / копировать."""
+        menu = tk.Menu(self.frame, tearoff=0)
+        menu.add_command(label='Выделить всё', command=self._select_all_view)
+        menu.add_command(label='Копировать', command=self._copy_view)
+        menu.tk_popup(event.x_root, event.y_root)
+        return 'break'
+
     def _on_edit_clicked(self):
         """Кнопка «Изменить сообщение…» — наружу через callback."""
         if self._on_edit_message and self._current_commit:
@@ -311,7 +379,9 @@ class GitGraphTree:
             return
         if item.startswith('branch:'):
             name = item[len('branch:'):]
-            self.show_notice(f'Ветка «{name}»: раскройте узел, чтобы увидеть коммиты.')
+            self.show_notice(
+                f'Ветка «{name}»: раскройте узел, чтобы увидеть коммиты.'
+            )
 
     def _on_open(self, event):
         """Узел раскрыт индикатором — подгрузить содержимое."""
