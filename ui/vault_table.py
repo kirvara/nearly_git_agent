@@ -30,10 +30,13 @@ class VaultTable:
     """
 
     def __init__(self, parent, project_root,
-                 on_file_selected=None, on_selection_changed=None):
+                 on_file_selected=None, on_selection_changed=None,
+                 on_edit_selected=None, on_show_selected=None):
         self._project_root = project_root
         self._on_file_selected = on_file_selected
         self._on_selection_changed = on_selection_changed
+        self._on_edit_selected = on_edit_selected
+        self._on_show_selected = on_show_selected
 
         # Менеджер vault
         self._vm = VaultManager(project_root)
@@ -389,6 +392,15 @@ class VaultTable:
         menu = tk.Menu(self.frame, tearoff=0)
         if self._mode == 'normal':
             menu.add_command(
+                label='📖 Показать',
+                command=lambda: self._show_file(iid),
+            )
+            menu.add_command(
+                label='✏ Редактировать',
+                command=lambda: self._open_editor(iid),
+            )
+            menu.add_separator()
+            menu.add_command(
                 label='🗑 Пометить на удаление',
                 command=lambda: self._mark_deleted(iid),
             )
@@ -405,8 +417,24 @@ class VaultTable:
         menu.post(event.x_root, event.y_root)
         return 'break'
 
+    def _show_file(self, rel):
+        """Показать файл: Читалка для md, превью для остального."""
+        full = os.path.join(self._vm.vault_root, rel)
+        if self._on_show_selected:
+            self._on_show_selected(full, rel)
+        elif self._on_file_selected:
+            self._on_file_selected(full, rel)
+
+    def _open_editor(self, rel):
+        """Передать файл в Редактор (через колбэк files_tab)."""
+        full = os.path.join(self._vm.vault_root, rel)
+        if self._on_edit_selected:
+            self._on_edit_selected(full, rel)
+        else:
+            messagebox.showinfo('Редактор', 'Редактирование не подключено.')
+
     def _on_double_click(self, event):
-        """Двойной клик: открыть файл в редакторе."""
+        """Двойной клик: открыть файл в Редакторе."""
         if self._mode == 'trash':
             return 'break'
         sel = self.tree.selection()
@@ -414,16 +442,28 @@ class VaultTable:
             return None
         rel = sel[0]
         full_path = self.get_selected_full()
-        if self._on_file_selected and full_path:
+        if not full_path:
+            return 'break'
+        if self._on_edit_selected:
+            self._on_edit_selected(full_path, rel)
+        elif self._on_file_selected:
             self._on_file_selected(full_path, rel)
         return 'break'  # отключаем встроенное поведение
 
     def _on_select(self, event):
-        """Одиночный клик: уведомить об изменении выделения."""
+        """Одиночный клик: превью файла и активация кнопки редактора."""
         sel = self.tree.selection()
         if not sel:
             if self._on_selection_changed:
                 self._on_selection_changed('', False)
             return
+        if self._mode == 'trash':
+            # В корзине редактор не активируем (путь не файл хранилища)
+            if self._on_selection_changed:
+                self._on_selection_changed(sel[0], False)
+            return
         if self._on_selection_changed:
             self._on_selection_changed(sel[0], True)
+        full_path = self.get_selected_full()
+        if full_path and self._on_file_selected:
+            self._on_file_selected(full_path, sel[0])

@@ -83,16 +83,26 @@ def build_files_tab(gui):
     def _on_file_selected(full_path, rel_path):
         preview_panel.show_file(full_path, rel_path)
 
-    def _on_folder_selected():
-        preview_panel.set_text('Выберите файл, чтобы увидеть содержимое.\n', tag='dim')
-
     def _on_vault_file_selected(full_path, rel_path):
-        # Двойной клик по строке в Vault: md — в Читалку (с рендерингом,
-        # как кнопка «Просмотр» в редакторе), остальное — в панель превью
+        preview_panel.show_file(full_path, rel_path)
+
+    def _on_vault_show_selected(full_path, rel_path):
+        # md — через Читалку (как кнопка «Просмотр» в редакторе),
+        # остальное — в панель превью
         if str(full_path).lower().endswith('.md'):
             HelpWindow.open_path(gui.root, full_path)
         else:
             preview_panel.show_file(full_path, rel_path)
+
+    def _on_vault_edit_selected(full_path, rel_path):
+        gui.editor_controller.enter(full_path, rel_path)
+        try:
+            gui.notebook.select(gui.tab_editor)
+        except tk.TclError as e:
+            print(f"Не удалось переключить вкладку: {e}")
+
+    def _on_folder_selected():
+        preview_panel.set_text('Выберите файл, чтобы увидеть содержимое.\n', tag='dim')
 
     def _on_tree_search_result(results):
         # Обновляем статус-бар только если мы на вкладке "Файлы"
@@ -121,6 +131,8 @@ def build_files_tab(gui):
         paned, project_root,
         on_file_selected=_on_vault_file_selected,
         on_selection_changed=_on_vault_selection_changed,
+        on_edit_selected=_on_vault_edit_selected,
+        on_show_selected=_on_vault_show_selected,
     )
 
     # ==================== Логика режимов ====================
