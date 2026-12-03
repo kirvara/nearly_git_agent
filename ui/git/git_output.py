@@ -24,7 +24,9 @@ def build_output_area(gui):
 
     Возвращает созданный tk.Text. Закрепляет на gui:
     - gui.git_output — сам Text;
-    - gui.git_output_tags — кортеж имён тегов ('ok', 'fail', 'info', 'dim').
+    - gui.git_output_tags — кортеж имён тегов ('ok', 'fail', 'info', 'dim');
+    - gui.git_output_container — контейнер области (нужен тулбару,
+      чтобы прятать/показывать вывод при переключении на граф).
 
     Изначальное приветствие печатается здесь же.
     """
@@ -93,15 +95,31 @@ def build_output_area(gui):
 
     output.insert(tk.END, 'Вкладка «Git»\n', 'info')
     output.insert(tk.END, '=' * 50 + '\n', 'dim')
-    output.insert(tk.END, 'Кнопки: Статус / Лог / Диф. Отдельно — Архив.\n', 'dim')
+    output.insert(
+        tk.END,
+        'Кнопки: Статус / Лог / Диф / Граф. Отдельно — Архив.\n',
+        'dim',
+    )
     output.insert(tk.END, 'Панель коммита: Тип / Область / Заголовок / Тело.\n', 'dim')
     output.insert(tk.END, '«✨ Сгенерировать» — заполняет поля через Ollama.\n', 'dim')
-    output.insert(tk.END, '«Создать» — коммитит изменения (с подтверждением или без — см. Настройки).\n', 'dim')
-    output.insert(tk.END, '«Архив» — создать delta-архив изменённых файлов, копировать в облако (см. Настройки).\n\n', 'dim')
+    output.insert(
+        tk.END,
+        '«Создать» — коммитит изменения '
+        '(с подтверждением или без — см. Настройки).\n',
+        'dim',
+    )
+    output.insert(
+        tk.END,
+        '«Архив» — создать delta-архив изменённых файлов, '
+        'копировать в облако (см. Настройки).\n\n',
+        'dim',
+    )
+
     output.config(state=tk.DISABLED)
 
     gui.git_output = output
     gui.git_output_tags = ('ok', 'fail', 'info', 'dim')
+    gui.git_output_container = output_container
     return output
 
 
