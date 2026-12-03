@@ -8,6 +8,7 @@
 - работа с ветками — из branch;
 - слияние веток (merge, конфликты) — из merge;
 - коммиты ветки (список, разбор CC, изменённые файлы) — из commits;
+- граф коммитов и ASCII-рендер — из graph;
 - создание коммита — из commit.
 """
 
@@ -32,6 +33,10 @@ from core.git_ops.commits import (
     get_commits_in_branch,
     get_files_in_branch,
     parse_commit_subject,
+)
+from core.git_ops.graph import (
+    get_commit_graph,
+    render_graph_ascii,
 )
 from core.git_ops.log import (
     amend_commit_message,
@@ -69,6 +74,7 @@ __all__ = [
     'detect_scope',
     'get_all_branches',
     'get_branch_origin',
+    'get_commit_graph',
     'get_commits_in_branch',
     'get_conflict_files',
     'get_files_in_branch',
@@ -94,5 +100,6 @@ __all__ = [
     'has_commits',
     'is_already_merged',
     'parse_commit_subject',
+    'render_graph_ascii',
     'run_git_args',
 ]
