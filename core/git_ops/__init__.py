@@ -7,6 +7,7 @@
 - история и ревизии — из log;
 - работа с ветками — из branch;
 - слияние веток (merge, конфликты) — из merge;
+- коммиты ветки (список, разбор CC, изменённые файлы) — из commits;
 - создание коммита — из commit.
 """
 
@@ -26,6 +27,11 @@ from core.git_ops.branch import (
 )
 from core.git_ops.commit import (
     git_commit,
+)
+from core.git_ops.commits import (
+    get_commits_in_branch,
+    get_files_in_branch,
+    parse_commit_subject,
 )
 from core.git_ops.log import (
     amend_commit_message,
@@ -63,7 +69,9 @@ __all__ = [
     'detect_scope',
     'get_all_branches',
     'get_branch_origin',
+    'get_commits_in_branch',
     'get_conflict_files',
+    'get_files_in_branch',
     'get_last_commit_message',
     'get_local_branches',
     'get_merge_files',
@@ -85,5 +93,6 @@ __all__ = [
     'git_status_porcelain',
     'has_commits',
     'is_already_merged',
+    'parse_commit_subject',
     'run_git_args',
 ]
