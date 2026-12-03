@@ -267,6 +267,24 @@ def _start_git_job(gui, cmd, git_args):
         on_done=on_done,
     )
 
+def _merge_origin_hint(cwd):
+    """Подсказка родительской ветки для `git merge` без аргумента.
+
+    Определяет, от какой ветки ответвилась текущая, и возвращает
+    текст подсказки. None — если текущую ветку или родителя
+    определить не удалось либо родитель совпадает с текущей.
+    """
+    current = git_ops.git_current_branch(cwd=cwd)
+    if not current:
+        return None
+    origin = git_ops.get_branch_origin(current, cwd=cwd)
+    if not origin or origin == current:
+        return None
+    return (
+        'Подсказка: ветка ответвилась от `{origin}` — '
+        'слить можно командой `git merge {origin}`.\n\n'
+    ).format(origin=origin)
+
 
 def _run_git_merge(gui, cmd, argv):
     """Команда merge: предпроверки, предпросмотр, подтверждение.
@@ -278,6 +296,9 @@ def _run_git_merge(gui, cmd, argv):
     rest = argv[2:] if len(argv) > 2 else []
     if len(rest) != 1:
         _append(gui, 'Использование: git merge <ветка>\n\n')
+        hint = _merge_origin_hint(cwd)
+        if hint:
+            _append(gui, hint)
         return
     target = rest[0]
 
