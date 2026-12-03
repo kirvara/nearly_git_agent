@@ -36,8 +36,8 @@ NearlyGitAgent — это графическая оболочка (GUI), кот�
 5. Склонируйте репозиторий и установите зависимости:
    - `git clone <url>`
    - `cd nearly_git_agent`
-   - `pip install python-docx cryptography`
-   (Файла `requirements.txt` пока нет — зависимости ставятся вручную.)
+   - pip install -r requirements.txt`
+   
 
 ## Запуск
 
