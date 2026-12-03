@@ -214,7 +214,7 @@ def build_files_tab(gui):
             _show_tree_menu(gui, event)
 
     files_tree.tree.bind('<Button-3>', _on_right_click)
-    vault_table.tree.bind('<Button-3>', _on_right_click)
+    # vault_table.tree.bind('<Button-3>', _on_right_click)
 
 
 # ---------------------------------------------------------------------------
