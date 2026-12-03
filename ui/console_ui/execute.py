@@ -356,6 +356,30 @@ def _run_git_merge(gui, cmd, argv):
     )
 
 
+def _run_git_graph(gui):
+    """Команда `git граф`: ASCII-граф коммитов всех веток.
+
+    Read-only: структура строится через get_commit_graph,
+    рендер — чистая render_graph_ascii (без git).
+    """
+    cwd = getattr(gui, 'project_root', None)
+    graph = git_ops.get_commit_graph(cwd=cwd)
+    if not graph['commits']:
+        _append(gui, (
+            'Граф пуст: коммитов нет '
+            '(репозиторий пуст или недоступен).\n\n'
+        ))
+        return
+
+    branches = graph.get('branches') or []
+    current = graph.get('current')
+    header = 'Ветки: ' + (', '.join(branches) or '(нет)')
+    if current:
+        header = f'Текущая ветка: {current}. ' + header
+    _append(gui, header + '\n\n')
+    _append(gui, git_ops.render_graph_ascii(graph) + '\n\n')
+
+
 def _run_git(gui, argument):
     """Разобрать `git <подкоманда> [аргументы]` и выполнить."""
     if not argument:
@@ -365,6 +389,11 @@ def _run_git(gui, argument):
     parts = argument.split(maxsplit=1)
     subcmd = parts[0].lower()
     rest = parts[1].split() if len(parts) > 1 else []
+
+    # Визуализация: `git граф` — ASCII-граф ветвления (read-only).
+    if subcmd in ('граф', 'graph'):
+        _run_git_graph(gui)
+        return
 
     cmd = git_jobs.classify(subcmd, rest)
 
