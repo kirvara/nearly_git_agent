@@ -36,7 +36,7 @@ NearlyGitAgent — это графическая оболочка (GUI), кот�
 5. Склонируйте репозиторий и установите зависимости:
    - `git clone <url>`
    - `cd nearly_git_agent`
-   - pip install -r requirements.txt`
+   - `pip install -r requirements.txt`
    
 
 ## Запуск
