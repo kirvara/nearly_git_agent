@@ -1,86 +1,87 @@
-"""Тесты Корзины Хранилища (VaultTrash)."""
+"""Тесты VaultTrash (корзина Хранилища)."""
 
+import json
 import os
 import tempfile
-import time
 import unittest
 
-from core.vault_trash import VaultTrash
+from core.vault import VaultTrash
 
 
 class TestVaultTrash(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.root = self._tmp.name
-        self.nnga = os.path.join(self.root, '.nga')
-        os.makedirs(self.nnga, exist_ok=True)
-        self.trash = VaultTrash(self.nnga)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.trash = VaultTrash(self.tmp.name)
 
-    def tearDown(self):
-        self._tmp.cleanup()
+    def _write(self, entries):
+        os.makedirs(os.path.dirname(self.trash.trash_path), exist_ok=True)
+        with open(self.trash.trash_path, 'w', encoding='utf-8') as f:
+            json.dump(entries, f, ensure_ascii=False)
 
-    def _make(self, rel, content='x'):
-        full = os.path.join(self.root, rel)
+    def test_empty_when_no_file(self):
+        self.assertEqual(self.trash.list_entries(), [])
+
+    def test_roundtrip_and_norm(self):
+        self._write(['vault\\plans\\a.md', 'vault/plans/b.md'])
+        self.assertEqual(self.trash.list_entries(),
+                         [os.path.normpath('vault/plans/a.md'),
+                          os.path.normpath('vault/plans/b.md')])
+
+    def test_restore_removes_entry_only(self):
+        self._write(['vault/plans/a.md'])
+        self.assertTrue(self.trash.restore('vault\\plans\\a.md'))
+        self.assertEqual(self.trash.list_entries(), [])
+
+    def test_restore_unknown(self):
+        self.assertFalse(self.trash.restore('vault/plans/nope.md'))
+
+    def test_purge_deletes_file_and_entry(self):
+        full = os.path.join(self.tmp.name, 'vault', 'plans', 'a.md')
         os.makedirs(os.path.dirname(full), exist_ok=True)
         with open(full, 'w', encoding='utf-8') as f:
-            f.write(content)
-        return full
+            f.write('x')
+        self._write(['vault\\plans\\a.md'])
+        ok, err = self.trash.purge('vault/plans/a.md')
+        self.assertTrue(ok, err)
+        self.assertFalse(os.path.exists(full))
+        self.assertEqual(self.trash.list_entries(), [])
 
-    def test_mark_and_list(self):
-        self._make(os.path.join('vault', 'a.md'))
-        self.assertTrue(self.trash.mark_deleted(os.path.join('vault', 'a.md')))
-        items = self.trash.list_deleted()
-        self.assertEqual(len(items), 1)
-        self.assertEqual(items[0]['path'], os.path.join('vault', 'a.md'))
-        self.assertEqual(items[0]['size'], 1)
-        self.assertTrue(items[0]['marked_at'])
+    def test_purge_orphan(self):
+        self._write(['vault/plans/ghost.md'])
+        ok, err = self.trash.purge('vault/plans/ghost.md')
+        self.assertTrue(ok, err)
+        self.assertEqual(self.trash.list_entries(), [])
 
-    def test_mark_missing_file(self):
-        self.assertFalse(
-            self.trash.mark_deleted(os.path.join('vault', 'no.md')))
+    def test_purge_all(self):
+        full = os.path.join(self.tmp.name, 'vault', 'a.md')
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, 'w', encoding='utf-8') as f:
+            f.write('x')
+        self._write(['vault\\a.md', 'vault/b.md'])
+        removed, err = self.trash.purge_all()
+        self.assertEqual((removed, err), (2, ''))
+        self.assertFalse(os.path.exists(full))
+        self.assertEqual(self.trash.list_entries(), [])
 
-    def test_double_mark_keeps_file(self):
-        full = self._make(os.path.join('vault', 'a.md'))
-        rel = os.path.join('vault', 'a.md')
-        self.assertTrue(self.trash.mark_deleted(rel))
-        self.assertTrue(self.trash.mark_deleted(rel))
-        self.assertEqual(self.trash.count_deleted(), 1)
-        self.assertTrue(os.path.isfile(full))
+    def test_broken_json_tolerated(self):
+        os.makedirs(os.path.dirname(self.trash.trash_path), exist_ok=True)
+        with open(self.trash.trash_path, 'w', encoding='utf-8') as f:
+            f.write('{битый')
+        self.assertEqual(self.trash.list_entries(), [])
 
-    def test_restore_keeps_file(self):
-        full = self._make(os.path.join('vault', 'a.md'))
-        rel = os.path.join('vault', 'a.md')
-        self.trash.mark_deleted(rel)
-        self.assertTrue(self.trash.restore(rel))
-        self.assertEqual(self.trash.count_deleted(), 0)
-        self.assertTrue(os.path.isfile(full))
-
-    def test_changed_since_mark(self):
-        rel = os.path.join('vault', 'a.md')
-        self._make(rel)
-        self.trash.mark_deleted(rel)
-        self.assertFalse(self.trash.changed_since_mark(rel))
-        time.sleep(0.05)
-        self._make(rel, 'changed')
-        self.assertTrue(self.trash.changed_since_mark(rel))
-
-    def test_permanent_delete(self):
-        full = self._make(os.path.join('vault', 'a.md'))
-        rel = os.path.join('vault', 'a.md')
-        self.trash.mark_deleted(rel)
-        self.assertTrue(self.trash.permanent_delete(rel))
-        self.assertFalse(os.path.isfile(full))
-        self.assertEqual(self.trash.count_deleted(), 0)
-
-    def test_delete_all_marked(self):
-        self._make(os.path.join('vault', 'a.md'))
-        self._make(os.path.join('vault', 'sub', 'b.md'))
-        self.trash.mark_deleted(os.path.join('vault', 'a.md'))
-        self.trash.mark_deleted(os.path.join('vault', 'sub', 'b.md'))
-        self.assertEqual(self.trash.delete_all_marked(), 2)
-        self.assertFalse(
-            os.path.isfile(os.path.join(self.root, 'vault', 'a.md')))
-        self.assertEqual(self.trash.list_deleted(), [])
+    def test_dict_format_with_metadata(self):
+        self._write({
+            r'vault\plans\a.md': {
+                'marked_at': '2026-12-03T17:36:05',
+                'size': 195,
+                'mtime': 1792370000,
+            },
+        })
+        self.assertEqual(
+            self.trash.list_entries(),
+            [os.path.normpath('vault/plans/a.md')],
+        )
 
 
 if __name__ == '__main__':
