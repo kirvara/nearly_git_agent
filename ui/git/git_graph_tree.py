@@ -29,7 +29,6 @@
 через rpartition безопасен.
 """
 
-import re
 import tkinter as tk
 from tkinter import ttk
 
@@ -305,24 +304,14 @@ class GitGraphTree:
     def _cc_fields(self, subject):
         """Тип и область из заголовка conventional commits.
 
-        Сначала пробуем штатный разбор ядра; если он недоступен или
-        вернул не словарь с type/scope — локальный разбор по шаблону
-        'тип(область): заголовок'.
+        Разбор — ядром (git_ops.parse_commit_subject); для сообщений
+        без валидного CC-префикса ядро даёт (None, None) — показываем «—».
         """
         try:
-            parsed = git_ops.parse_commit_subject(subject)
+            ctype, scope = git_ops.parse_commit_subject(subject)
         except Exception:
-            parsed = None
-        if isinstance(parsed, dict) and ('type' in parsed or 'scope' in parsed):
-            return parsed.get('type') or '', parsed.get('scope') or ''
-
-        match = re.match(
-            r'^([A-Za-zА-Яа-я]+)(?:\(([^)]*)\))?\s*:\s*(.*)$',
-            subject or '',
-        )
-        if match:
-            return match.group(1), match.group(2) or ''
-        return '', ''
+            ctype, scope = None, None
+        return ctype or '', scope or ''
 
     def _select_all_view(self):
         """Выделить весь текст панели просмотра."""
