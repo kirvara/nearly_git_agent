@@ -254,7 +254,9 @@ class VaultManager:
 class VaultTrash:
     """Корзина Хранилища: пометки на удаление в .nga/vault_trash.json.
 
-    Формат файла — плоский список путей относительно корня проекта.
+    Основной формат файла — словарь
+    {путь: {marked_at, size, mtime}, ...}; при чтении терпим и плоский
+    список путей. Пути — относительно корня проекта.
     Пометка не перемещает файл: он лежит в vault/, пока не сделан purge.
     """
 
@@ -266,52 +268,112 @@ class VaultTrash:
             'vault_trash.json',
         )
 
-    def _load(self) -> list[str]:
-        if not os.path.isfile(self.trash_path):
-            return []
-        try:
-            with open(self.trash_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-        except (json.JSONDecodeError, OSError):
-            return []
-        if isinstance(data, dict):
-            # Основной формат: {путь: {marked_at, size, mtime}, ...}
-            if isinstance(data.get('items'), list):
-                return data['items']
-            return list(data.keys())
-        if isinstance(data, list):
-            return data
-        return []
-
-    def _save(self, entries: list) -> None:
-        os.makedirs(os.path.dirname(self.trash_path), exist_ok=True)
-        with open(self.trash_path, 'w', encoding='utf-8') as f:
-            json.dump(entries, f, ensure_ascii=False, indent=2)
+    # ------------------------------------------------------------------
+    # Внутреннее
+    # ------------------------------------------------------------------
 
     @staticmethod
     def _norm(rel) -> str:
         """Нормализовать путь (в json встречаются и \\, и /)."""
         return os.path.normpath(str(rel).strip())
 
+    def _full(self, rel: str) -> str:
+        """Полный путь по пути относительно корня проекта."""
+        return os.path.join(self.project_root, rel)
+
+    def _load(self) -> dict:
+        """Прочитать JSON в словарь {нормализованный путь: метаданные}."""
+        if not os.path.isfile(self.trash_path):
+            return {}
+        try:
+            with open(self.trash_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+        except (json.JSONDecodeError, OSError):
+            return {}
+        if isinstance(data, dict):
+            if isinstance(data.get('items'), list):
+                data = data['items']
+            else:
+                return {
+                    self._norm(k): v if isinstance(v, dict) else {}
+                    for k, v in data.items()
+                }
+        if isinstance(data, list):
+            return {self._norm(p): {} for p in data if self._norm(p)}
+        return {}
+
+    def _save(self, entries: dict) -> None:
+        os.makedirs(os.path.dirname(self.trash_path), exist_ok=True)
+        with open(self.trash_path, 'w', encoding='utf-8') as f:
+            json.dump(entries, f, ensure_ascii=False, indent=2)
+
+    # ------------------------------------------------------------------
+    # Публичный интерфейс
+    # ------------------------------------------------------------------
+
+    def mark_deleted(self, path: str) -> bool:
+        """Пометить файл на удаление (путь от корня проекта).
+
+        Возвращает True, если пометка поставлена или уже стояла.
+        Файл должен существовать — иначе нечего удалять позже.
+        """
+        rel = self._norm(path)
+        full = self._full(rel)
+        if not os.path.isfile(full):
+            return False
+        entries = self._load()
+        if rel in entries:
+            return True
+        entries[rel] = {
+            'marked_at': datetime.now().strftime('%Y-%m-%dT%H:%M:%S'),
+            'size': os.path.getsize(full),
+            'mtime': os.path.getmtime(full),
+        }
+        self._save(entries)
+        return True
+
     def list_entries(self) -> list[str]:
         """Список путей в корзине: нормализованные, без дублей, по алфавиту."""
         seen, out = set(), []
-        for raw in self._load():
-            p = self._norm(raw)
-            if p and p not in seen:
-                seen.add(p)
-                out.append(p)
+        for rel in self._load():
+            if rel and rel not in seen:
+                seen.add(rel)
+                out.append(rel)
         return sorted(out)
+
+    def list_deleted(self) -> list[dict]:
+        """Список помеченных: [{'path', 'marked_at', 'size'}, ...]."""
+        result = []
+        for rel, info in self._load().items():
+            full = self._full(rel)
+            size = info.get('size', 0) if os.path.isfile(full) else 0
+            result.append({
+                'path': rel,
+                'marked_at': info.get('marked_at', ''),
+                'size': size,
+            })
+        return result
 
     def restore(self, rel_path: str) -> bool:
         """Снять пометку. Файл уже лежит в vault/ — менять его не нужно."""
         entries = self._load()
         target = self._norm(rel_path)
-        kept = [e for e in entries if self._norm(e) != target]
-        if len(kept) == len(entries):
+        if target not in entries:
             return False
-        self._save(kept)
+        del entries[target]
+        self._save(entries)
         return True
+
+    def changed_since_mark(self, path: str) -> bool:
+        """True, если файл изменился или исчез после пометки."""
+        rel = self._norm(path)
+        info = self._load().get(rel)
+        if not info:
+            return False
+        full = self._full(rel)
+        if not os.path.isfile(full):
+            return True
+        return os.path.getmtime(full) != info.get('mtime')
 
     def purge(self, rel_path: str) -> tuple[bool, str]:
         """Удалить файл насовсем и снять пометку.
@@ -319,7 +381,7 @@ class VaultTrash:
         Осиротевшая запись (файла уже нет) — не ошибка: пометка снимается.
         """
         rel = self._norm(rel_path)
-        full = os.path.join(self.project_root, rel)
+        full = self._full(rel)
         if os.path.isfile(full):
             try:
                 os.remove(full)

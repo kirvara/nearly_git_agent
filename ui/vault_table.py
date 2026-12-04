@@ -12,8 +12,10 @@ import os
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from core.vault import VaultManager
-from core.vault_trash import VaultTrash
+from core.vault import (
+    VaultManager,
+    VaultTrash,
+)
 from ui.text_helpers import (
     attach_entry_context_menu,
     attach_entry_copy_bindings,
