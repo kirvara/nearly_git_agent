@@ -4,6 +4,13 @@
 практика после правок core/UI) обнулит его. Единственный
 инвалидатор кэша — снимок рабочего дерева: git status --porcelain
 + rev-parse HEAD, снятый перед стартом прогона.
+
+Умный барьер: каждый завершённый прогон пишет штамп в каталог
+данных агента (%APPDATA%/NearlyGitAgent). Если свежий успешный
+штамп есть (прогон за последние 10 минут), тесты пропускаются
+молча — без надписей и без прогона. Все вызовы ensure_tests
+получают эту проверку автоматически; параметр should_run остался
+для особых случаев и тестов.
 """
 
 import hashlib
@@ -13,6 +20,7 @@ import threading
 import tkinter as tk
 
 from core import git_ops
+from core.verify.tests_runner import record_test_run, should_run_tests
 from ui.git.git_output import clear_git_output
 from ui.spinner import start_spinner, stop_spinner
 
@@ -132,13 +140,18 @@ def run_tests_background(gui, command_name, on_result):
 
 def ensure_tests(gui, enabled, command_name, on_ready, on_blocked,
                  fail_message='ТЕСТЫ УПАЛИ. Команда отменена.',
-                 switch_tab=False):
+                 switch_tab=False, should_run=None):
     """Публичная точка входа барьера.
 
-    enabled=False — сразу on_ready, кэш не читается и не пишется.
+    enabled=False — сразу on_ready, кэш и штамп не читаются.
+    Умный барьер: should_run не задан — строится стандартный
+    (штамп прогона из каталога данных агента). Свежий успешный
+    прогон — молча on_ready без надписей и без кэша. Ошибка внутри
+    предиката трактуется как «тесты нужны».
     Кэш валиден (успех, снимок совпал) — on_ready без прогона.
     Кэш с провалом — сохранённый отчёт заново и on_blocked
-    (тесты не перезапускаются). Иначе — прогон, запись в кэш.
+    (тесты не перезапускаются). Иначе — прогон, запись в кэш и
+    штамп (успех или падение — любой завершённый прогон).
     """
     if not enabled:
         on_ready()
@@ -146,6 +159,18 @@ def ensure_tests(gui, enabled, command_name, on_ready, on_blocked,
 
     if getattr(gui, '_test_barrier_running', False):
         gui.status_bar.config(text='Идёт прогон тестов — дождитесь завершения.')
+        return
+
+    if should_run is None:
+        def should_run():
+            return should_run_tests(_cwd(gui))
+
+    try:
+        need = bool(should_run())
+    except Exception:
+        need = True
+    if not need:
+        on_ready()
         return
 
     snapshot = get_tree_snapshot(gui)
@@ -170,6 +195,7 @@ def ensure_tests(gui, enabled, command_name, on_ready, on_blocked,
             except Exception:
                 pass
         ok = returncode == 0
+        record_test_run(_cwd(g), ok)
         stop_spinner(
             g.git_status,
             text='Тесты OK' if ok else 'Тесты упали',
