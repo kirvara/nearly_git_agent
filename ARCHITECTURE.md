@@ -595,6 +595,7 @@ python -m unittest discover -s tests -p "test_*.py" -q
 - Коммиты — Conventional Commits. Полный регламент (12 типов, scope-словарь,
   subject в инфинитиве ≤ 50, тело ≤ 72, ревьюер) — канон в CONVENTIONS.md.
 
+<!-- include: arch/relocations.md begin -->
 ### Бэклог переездов (утечки логики в ui/)
 
 Канон: «UI не содержит логики». Ревизия 2026-12-04 нашла три файла-исключения;
@@ -607,3 +608,4 @@ python -m unittest discover -s tests -p "test_*.py" -q
 3. ui/editor/editable.py — проверка .py-файлов живёт в контроллере редактора
    (заметка от 2026-10-19); кандидат в core/syntax/. Посмотреть скелетом
    при первом же подходе.
+<!-- include: arch/relocations.md end -->
