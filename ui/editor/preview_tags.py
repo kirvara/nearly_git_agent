@@ -1,4 +1,5 @@
 """Настройка визуальных тегов для панели превью (Tkinter Text)."""
+import tkinter as tk
 
 from ui.editor.highlight import COLORS
 from ui.editor.markdown_parser import (
@@ -45,10 +46,22 @@ def setup_tags(text_widget, size_pts):
     text_widget.tag_config('fmt_h3', font=('Consolas', 14, 'bold'))
     text_widget.tag_config('fmt_h4', font=('Consolas', 12, 'bold'))
 
-    # --- Теги для размеров шрифта ---
+        # --- Теги для размеров шрифта ---
     for s in size_pts:
         text_widget.tag_config(f'fmt_size_{s}', font=('Consolas', s))
 
-    # Поиск должен перекрывать подсветку.
+    # Выделение перекрывает подсветку и теги Markdown: без этого
+    # код-блок при «Выделить всё» перебивает фон и цвет выделения.
+    text_widget.tag_raise('sel')
+    # inactiveselectionbackground есть не во всех сборках Tk.
+    try:
+        text_widget.config(inactiveselectionbackground='#2d4a66')
+    except tk.TclError:
+        pass
+
+    # text_widget.config(inactiveselectionbackground='#2d4a66')
+
+    # Поиск должен перекрывать подсветку и оставаться видимым
+    # даже под выделением.
     text_widget.tag_raise('find_current')
     text_widget.tag_raise('find_all')
