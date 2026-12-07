@@ -26,6 +26,8 @@ BTN_OK = '#27ae60'
 BTN_OK_ACTIVE = '#229954'
 BTN_DANGER = '#e74c3c'
 BTN_DANGER_ACTIVE = '#c0392b'
+BTN_DANGER_DISABLED = '#f5b7b1'
+BTN_DANGER_DISABLED_FG = '#fdf0ee'
 BTN_CANCEL = '#95a5a6'
 BTN_CANCEL_ACTIVE = '#7f8c8d'
 
@@ -51,9 +53,12 @@ def _center_on_parent(dlg, parent):
 
 
 def _make_buttons(dlg, ok_text, ok_bg, ok_active, on_ok, on_cancel,
-                  ok_initial_state=tk.NORMAL):
+                  ok_initial_state=tk.NORMAL, disabled_bg=None,
+                  disabled_fg=None):
     """Построить строку кнопок: «Отмена» слева, ok-кнопка справа.
 
+    disabled_bg/disabled_fg — цвета ok-кнопки в DISABLED-состоянии
+    (tk сам перекрашивает только надпись, тело кнопки меняем вручную).
     Возвращает ok-кнопку (для confirm_dangerous нужен доступ к state).
     """
     buttons = tk.Frame(dlg, bg=BG, padx=18, pady=15)
@@ -74,12 +79,14 @@ def _make_buttons(dlg, ok_text, ok_bg, ok_active, on_ok, on_cancel,
         cursor='hand2',
     ).pack(side=tk.LEFT)
 
+    is_disabled = ok_initial_state == tk.DISABLED
     ok_btn = tk.Button(
         buttons,
         text=ok_text,
         command=on_ok,
-        bg=ok_bg,
+        bg=(disabled_bg if is_disabled and disabled_bg else ok_bg),
         fg='white',
+        disabledforeground=(disabled_fg if disabled_fg else '#f5b7b1'),
         font=('Segoe UI', 10, 'bold'),
         activebackground=ok_active,
         activeforeground='white',
@@ -88,7 +95,6 @@ def _make_buttons(dlg, ok_text, ok_bg, ok_active, on_ok, on_cancel,
         pady=5,
         cursor='hand2',
         state=ok_initial_state,
-        disabledforeground='#fadbd8',
     )
     ok_btn.pack(side=tk.RIGHT)
     return ok_btn
@@ -247,13 +253,15 @@ def _build_dangerous_dialog(parent, title, message, word, warning):
         dlg, word, BTN_DANGER, BTN_DANGER_ACTIVE,
         _on_ok, _on_cancel,
         ok_initial_state=tk.DISABLED,
+        disabled_bg=BTN_DANGER_DISABLED,
+        disabled_fg=BTN_DANGER_DISABLED_FG,
     )
 
     def _on_var_change(*_args):
         if _matched():
-            ok_btn.config(state=tk.NORMAL)
+            ok_btn.config(state=tk.NORMAL, bg=BTN_DANGER)
         else:
-            ok_btn.config(state=tk.DISABLED)
+            ok_btn.config(state=tk.DISABLED, bg=BTN_DANGER_DISABLED)
 
     entry_var.trace_add('write', _on_var_change)
 
