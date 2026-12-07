@@ -18,8 +18,12 @@ ui.console_ui.background.run_job (сетевые операции: fetch, push, 
 push --force). Read-only (status, log, diff, ...) и локальные быстрые
 изменяющие (restore, checkout, stash, switch, merge) — синхронно.
 
-Реестр — единый источник правды для ui (помощь, подтверждения) и для
-фонового запуска push/pull/fetch через core.console.jobs.
+Поле barrier=True — команда идёт через барьер тестов
+(ui.git.test_barrier.ensure_tests) перед подтверждением и запуском.
+
+Реестр — единый источник правды для ui (помощь, подтверждения,
+список барьера) и для фонового запуска push/pull/fetch через
+core.console.jobs.
 
 Статус на шаг 12.6 (слияние веток merge включено):
 - SAFE:    status, log, diff, branch, show, blame, reflog, remote, fetch.
@@ -39,7 +43,7 @@ class GitCommand:
 
     def __init__(self, name, level, enabled, needs_confirm,
                  needs_double_confirm, hint, confirm_word=None,
-                 background=False):
+                 background=False, barrier=False):
         """Создать описание git-команды."""
         self.name = name
         self.level = level
@@ -49,6 +53,7 @@ class GitCommand:
         self.hint = hint
         self.confirm_word = confirm_word
         self.background = background
+        self.barrier = barrier
 
 
 # Read-only подкоманды + fetch (сетевой, но не меняет рабочую копию).
@@ -101,6 +106,17 @@ _CONFIRM_WORDS = {
     'clean -fd': 'CLEAN',
 }
 
+# Команды под барьером тестов «до» (план, раздел 3). push-варианты
+# ловим по префиксу 'push' — покрывает и 'push', и 'push --force'.
+_BARRIER_COMMANDS = frozenset({'merge', 'pull', 'restore', 'stash'})
+_BARRIER_PREFIXES = ('push',)
+
+
+def is_barrier_command(cmd_name):
+    """Команда требует барьер тестов перед подтверждением и запуском."""
+    name = str(cmd_name)
+    return name in _BARRIER_COMMANDS or name.startswith(_BARRIER_PREFIXES)
+
 
 def build_registry():
     """Собрать реестр git-команд: dict имя -> GitCommand."""
@@ -126,6 +142,7 @@ def build_registry():
             needs_double_confirm=False,
             hint=hint,
             background=(name in _CHANGING_BACKGROUND),
+            barrier=is_barrier_command(name),
         )
 
     for name, hint in _DANGEROUS_PLANS.items():
@@ -138,6 +155,7 @@ def build_registry():
             hint=hint,
             confirm_word=_CONFIRM_WORDS.get(name),
             background=(name in _DANGEROUS_BACKGROUND),
+            barrier=is_barrier_command(name),
         )
 
     return registry
