@@ -4,6 +4,9 @@
 практика после правок core/UI) обнулит его. Единственный
 инвалидатор кэша — снимок рабочего дерева: git status --porcelain
 + rev-parse HEAD, снятый перед стартом прогона.
+
+Список команд под барьером — в core.console.git_jobs
+(поле barrier у GitCommand, функция is_barrier_command).
 """
 
 import hashlib
@@ -15,14 +18,6 @@ import tkinter as tk
 from core import git_ops
 from ui.git.git_output import clear_git_output
 from ui.spinner import start_spinner, stop_spinner
-
-# Команды под барьером «до» (план, раздел 3). push-варианты ловим
-# по префиксу 'push' — покрывает и 'push', и 'push --force'.
-BARRIER_COMMANDS = frozenset({'merge', 'pull', 'restore', 'stash'})
-
-
-def is_barrier_command(cmd_name):
-    return cmd_name in BARRIER_COMMANDS or str(cmd_name).startswith('push')
 
 
 def _cwd(gui):

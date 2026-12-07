@@ -8,6 +8,7 @@ from core.files import FileSystemExplorer
 from core.vault import VaultManager
 from ui.editor.preview import PreviewPanel
 from ui.files_toolbar import FilesToolbar
+from ui.files_trash_dialog import open_trash_dialog
 from ui.files_tree import FilesTree
 from ui.help_window import HelpWindow
 from ui.text_helpers import (
@@ -83,16 +84,27 @@ def build_files_tab(gui):
     def _on_file_selected(full_path, rel_path):
         preview_panel.show_file(full_path, rel_path)
 
-    def _on_folder_selected():
-        preview_panel.set_text('Выберите файл, чтобы увидеть содержимое.\n', tag='dim')
-
     def _on_vault_file_selected(full_path, rel_path):
-        # Двойной клик по строке в Vault: md — в Читалку (с рендерингом,
-        # как кнопка «Просмотр» в редакторе), остальное — в панель превью
+        preview_panel.show_file(full_path, rel_path)
+
+    def _on_vault_show_selected(full_path, rel_path):
+        # md — через Читалку (как кнопка «Просмотр» в редакторе),
+        # остальное — в панель превью
         if str(full_path).lower().endswith('.md'):
             HelpWindow.open_path(gui.root, full_path)
         else:
             preview_panel.show_file(full_path, rel_path)
+
+    def _on_vault_edit_selected(full_path, rel_path):
+        gui.editor_controller.enter(full_path, rel_path)
+        try:
+            gui.notebook.select(gui.tab_editor)
+        except tk.TclError as e:
+            print(f"Не удалось переключить вкладку: {e}")
+
+    def _on_folder_selected():
+        preview_panel.set_text('Выберите файл, чтобы увидеть содержимое.\n',
+                               tag='dim')
 
     def _on_tree_search_result(results):
         # Обновляем статус-бар только если мы на вкладке "Файлы"
@@ -106,7 +118,9 @@ def build_files_tab(gui):
             elif len(results) == 1:
                 gui.status_bar.config(text=f'Найден: {results[0]}')
             else:
-                gui.status_bar.config(text=f'Найдено совпадений: {len(results)}')
+                gui.status_bar.config(
+                    text=f'Найдено совпадений: {len(results)}',
+                )
 
     # ==================== Создаем виджеты ====================
     files_tree = FilesTree(
@@ -121,6 +135,8 @@ def build_files_tab(gui):
         paned, project_root,
         on_file_selected=_on_vault_file_selected,
         on_selection_changed=_on_vault_selection_changed,
+        on_edit_selected=_on_vault_edit_selected,
+        on_show_selected=_on_vault_show_selected,
     )
 
     # ==================== Логика режимов ====================
@@ -176,7 +192,9 @@ def build_files_tab(gui):
         # В Vault поиск работает внутри таблицы (свой), здесь ничего не делаем
 
     # Привязка события к полю ввода
-    search_entry.bind('<KeyRelease>', lambda e: _on_search_changed(search_var.get()))
+    search_entry.bind('<KeyRelease>', lambda e: _on_search_changed(
+        search_var.get(),
+    ))
 
     # ==================== Сборка paned ====================
     paned.add(files_tree.widget, minsize=200)
@@ -196,25 +214,33 @@ def build_files_tab(gui):
     # ==================== Первичное заполнение ====================
     files_tree.refresh()
     toolbar.set_editor_enabled(False)
-    preview_panel.set_text('Выберите файл слева, для показа содержимого.\n', tag='dim')
+    preview_panel.set_text(
+        'Выберите файл слева, для показа содержимого.\n',
+        tag='dim',
+    )
 
     # ==================== Горячие клавиши и меню ====================
     files_tree.tree.bind('<F5>', lambda e: _refresh_current())
 
-    def _on_right_click(event):
-        if state['mode'] == 'project':
+    def _on_right_click(event, mode):
+        if mode == 'project':
             row = files_tree.identify_row(event.y)
             if row:
                 files_tree.selection_set(row)
-            _show_tree_menu(gui, event)
         else:
             row = vault_table.tree.identify_row(event.y)
             if row:
                 vault_table.tree.selection_set(row)
-            _show_tree_menu(gui, event)
+        _show_tree_menu(gui, event, mode)
 
-    files_tree.tree.bind('<Button-3>', _on_right_click)
-    vault_table.tree.bind('<Button-3>', _on_right_click)
+    files_tree.tree.bind(
+        '<Button-3>',
+        lambda e: _on_right_click(e, 'project'),
+    )
+    vault_table.tree.bind(
+        '<Button-3>',
+        lambda e: _on_right_click(e, 'vault'),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -424,14 +450,28 @@ def _open_in_editor(gui):
         print(f"Не удалось переключить вкладку: {e}")
 
 
-def _show_tree_menu(gui, event):
+def _show_tree_menu(gui, event, mode):
+    """Контекстное меню дерева/таблицы с учётом текущего режима."""
     menu = tk.Menu(gui.root, tearoff=0)
     menu.add_command(label='Показать', command=lambda: _show_selected(gui))
     menu.add_command(label='Открыть в системе', state=tk.DISABLED)
     menu.add_separator()
-    menu.add_command(label='Копировать путь', command=lambda: _copy_selected_path(gui))
+    menu.add_command(label='Копировать путь',
+                     command=lambda: _copy_selected_path(gui))
     menu.add_separator()
-    menu.add_command(label='Обновить', command=lambda: gui.files_refresh_all())
+    menu.add_command(label='Обновить',
+                     command=lambda: gui.files_refresh_all())
+    # Пункт корзины уместен только в режиме Хранилища
+    if mode == 'vault':
+        menu.add_separator()
+        menu.add_command(
+            label='Корзина Хранилища…',
+            command=lambda: open_trash_dialog(
+                gui.root,
+                gui.agent.cwd or os.getcwd(),
+                on_changed=gui.files_refresh_all,
+            ),
+        )
     try:
         menu.tk_popup(event.x_root, event.y_root)
     finally:

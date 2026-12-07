@@ -192,7 +192,8 @@ def _run_git_background(gui, cmd, git_args):
     Прогон стоит ДО диалога ⚠/⛔: пользователь не подтверждает
     команду, которая всё равно не выполнится.
     """
-    if test_barrier.is_barrier_command(cmd.name):
+    if cmd.barrier:
+
         def proceed():
             _start_git_job(gui, cmd, git_args)
 
