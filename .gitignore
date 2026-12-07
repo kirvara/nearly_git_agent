@@ -74,3 +74,4 @@ tools/test_lint.py
 ruff_*.md
 TASKS.back.md
 .nga/
+_old*
