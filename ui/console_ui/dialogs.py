@@ -88,7 +88,7 @@ def _make_buttons(dlg, ok_text, ok_bg, ok_active, on_ok, on_cancel,
         pady=5,
         cursor='hand2',
         state=ok_initial_state,
-        disabledforeground='#f5b7b1',
+        disabledforeground='#fadbd8',
     )
     ok_btn.pack(side=tk.RIGHT)
     return ok_btn
