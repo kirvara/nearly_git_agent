@@ -16,8 +16,12 @@ import tkinter as tk
 from tkinter import messagebox
 
 from core import git_ops
+from core.git_state import dirty_status
 from ui.git.git_branch_indicator import refresh_branch_label
-from ui.text_helpers import attach_entry_context_menu, attach_entry_copy_bindings
+from ui.text_helpers import (
+    attach_entry_context_menu,
+    attach_entry_copy_bindings,
+)
 
 # Запрещённые в имени ветки последовательности/символы.
 # Окончательную проверку всё равно делает git; это лишь ранний фильтр.
@@ -50,14 +54,22 @@ def _friendly_switch_error(stderr):
     - '' — если случай незнакомый (тогда покажем stderr как есть).
     """
     text = (stderr or '').lower()
-    if 'would be overwritten by checkout' in text or 'please commit your changes or stash' in text:
+    overwritten = (
+        'would be overwritten by checkout' in text
+        or 'please commit your changes or stash' in text
+    )
+    if overwritten:
         return (
             'В рабочей папке есть незакоммиченные изменения, которые '
             'будут перезаписаны при переключении.\n\n'
             'Сначала закоммитьте изменения (или спрячьте их: git stash), '
             'затем повторите переключение.'
         )
-    if 'did not match any file(s) known to git' in text or 'pathspec' in text and 'did not match' in text:
+    unknown_path = (
+        'did not match any file(s) known to git' in text
+        or ('pathspec' in text and 'did not match' in text)
+    )
+    if unknown_path:
         return 'Ветка не найдена. Возможно, она была удалена. Обновите список.'
     if 'already checked out' in text:
         return 'Эта ветка уже используется в другом рабочем дереве (git worktree).'
@@ -178,10 +190,34 @@ def ask_branch_switch(gui, cwd=None):
 
     Возвращает:
     - dict результата run_command — если переключение выполнено;
-    - None — если пользователь отменил.
+    - None — если пользователь отменил (или переключение
+      заблокировано барьером незакоммиченных изменений).
     """
     if cwd is None:
         cwd = gui.agent.cwd
+
+    # Барьер до диалога выбора: при грязном дереве переключать всё
+    # равно нельзя — незачем давать выбирать ветку. Та же политика,
+    # что в консоли (ui.console_ui.execute), — единый dirty_status.
+    dirty = dirty_status(cwd=cwd)
+    if dirty is None:
+        messagebox.showerror(
+            'Git',
+            'Не удалось получить состояние репозитория (git status). '
+            'Переключение отменено.',
+            parent=gui.root,
+        )
+        return None
+    if dirty:
+        messagebox.showerror(
+            'Переключение заблокировано',
+            'В рабочей папке есть незакоммиченные изменения:\n\n'
+            f'{dirty}\n\n'
+            'Сначала закоммитьте изменения (`коммит <текст>`) '
+            'или спрячьте их (`git stash`).',
+            parent=gui.root,
+        )
+        return None
 
     branches = git_ops.git_branch_list(cwd=cwd)
     if not branches:

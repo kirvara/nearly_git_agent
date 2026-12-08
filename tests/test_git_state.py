@@ -20,7 +20,7 @@ from core.shell_ops import run_command
 
 
 def _git(args, cwd):
-    return run_command(['git'] + list(args), cwd=cwd)
+    return run_command(['git', *args], cwd=cwd)
 
 
 class GitStateTestBase(unittest.TestCase):

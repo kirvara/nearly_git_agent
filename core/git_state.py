@@ -21,15 +21,54 @@ import os
 
 from core.shell_ops import run_command
 
-# Служебные пути, которые не считаем «изменениями» для коммита.
-# Сейчас пусто: фильтрация служебных NGA — отдельная задача
-# (nga.lock, vault/ в игнорах дерева), сюда не тащим.
-_NOISE_PATHS = frozenset()
+# Служебные файлы NGA: не считаем «изменениями пользователя»
+# при проверке рабочего дерева (барьер switch/checkout/merge).
+_NOISE_PATHS = frozenset({
+    'nga.lock',
+    'settings.json',
+    '.nga_versions.json',
+})
+
+# Служебные папки — сравнение по префиксу пути.
+_NOISE_DIRS = ('vault/',)
+
+
+def is_noise_path(path):
+    """True, если путь — служебный файл/папка NGA, а не работа пользователя."""
+    p = path.strip().strip('"').replace('\\', '/')
+    return p in _NOISE_PATHS or p.startswith(_NOISE_DIRS)
+
+
+def filter_noise(status_text):
+    """Убрать строки служебных файлов NGA из вывода git status --porcelain.
+
+    Формат строки: 'XY путь', путь начинается с индекса 3.
+    """
+    kept = [
+        line for line in status_text.splitlines()
+        if line.strip() and not is_noise_path(line[3:])
+    ]
+    return '\n'.join(kept)
 
 
 def _git(args, cwd=None):
     """Запустить git с аргументами. Возвращает dict от run_command."""
-    return run_command(['git'] + list(args), cwd=cwd)
+    return run_command(['git', *args], cwd=cwd)
+
+
+def dirty_status(cwd=None):
+    """Текст незакоммиченных изменений без шума NGA или '' — если чисто.
+
+    Единый источник для барьера switch/checkout/merge: консоль
+    (ui.console_ui.execute) и диалог веток (ui.git.git_branches).
+
+    None — если git status не выполнился: вызывающий код обязан
+    отработать это отдельно (fail closed), а не считать дерево чистым.
+    """
+    result = _git(['status', '--porcelain'], cwd=cwd)
+    if not result.get('success'):
+        return None
+    return filter_noise(result.get('stdout') or '').strip()
 
 
 def is_detached_head(cwd=None):
@@ -105,8 +144,9 @@ def conflicted_files(cwd=None):
 def has_changes(cwd=None):
     """True, если есть что коммитить.
 
-    Считаем изменениями: modified/staged/untracked, кроме путей
-    из _NOISE_PATHS. `git status --porcelain` в коротком формате.
+    Считаем изменениями: modified/staged/untracked, кроме служебных
+    путей NGA (см. is_noise_path). `git status --porcelain` в коротком
+    формате.
     """
     result = _git(['status', '--porcelain'], cwd=cwd)
     if not result.get('success'):
@@ -114,7 +154,6 @@ def has_changes(cwd=None):
     for line in (result.get('stdout') or '').splitlines():
         if len(line) < 4:
             continue
-        path = line[3:].strip().strip('"').replace('\\', '/')
-        if path and path not in _NOISE_PATHS:
+        if not is_noise_path(line[3:]):
             return True
     return False

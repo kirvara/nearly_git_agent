@@ -21,7 +21,10 @@
 Политика переключения веток: при незакоммиченных изменениях switch и
 checkout блокируются без диалога подтверждения (строже, чем поведение
 самого git). Слияние merge — с той же политикой: чистое дерево
-обязательно. Восстановление файлов — команда restore.
+обязательно. Служебные файлы NGA (nga.lock, settings.json и др.)
+при проверке не считаются изменениями пользователя — см.
+core.git_state.dirty_status (единый источник с диалогом веток).
+Восстановление файлов — команда restore.
 
 После merge и pull при неуспехе проверяются конфликты слияния
 и выводится отчёт со списком файлов и подсказкой по разрешению
@@ -39,6 +42,7 @@ import tkinter as tk
 from core import git_ops
 from core.console import git_jobs
 from core.console import help as help_mod
+from core.git_state import dirty_status
 from ui.console_ui import background, clipboard
 from ui.git import test_barrier
 
@@ -303,16 +307,18 @@ def _run_git_merge(gui, cmd, argv):
         return
     target = rest[0]
 
-    # 1. Чистое рабочее дерево.
-    status_res = git_ops.run_git_args(
-        ['status', '--porcelain'], cwd=cwd,
-    )
-    if status_res['success'] and status_res['stdout'].strip():
-        changed = status_res['stdout'].strip()
+    # 1. Чистое рабочее дерево (служебные файлы NGA не в счёт).
+    # dirty_status возвращает None при ошибке git status —
+    # fail closed: без проверки дерево чистым не считается.
+    dirty = dirty_status(cwd=cwd)
+    if dirty is None:
+        _append(gui, 'ОШИБКА: не удалось получить git status.\n\n')
+        return
+    if dirty:
         _append(gui, (
             'ОТКАЗАНО: есть незакоммиченные изменения — '
             'слияние заблокировано.\n\n'
-            f'{changed}\n\n'
+            f'{dirty}\n\n'
             'Сначала закоммитьте изменения (`коммит <текст>`) '
             'или спрячьте их (`git stash`).\n\n'
         ))
@@ -406,18 +412,18 @@ def _run_git(gui, argument):
 
     # Политика проекта: при незакоммиченных изменениях переключение
     # ветки (switch/checkout) заблокировано без диалога подтверждения —
-    # строже, чем поведение самого git. Восстановление файлов — restore.
+    # строже, чем поведение самого git. Служебные файлы NGA не в счёт
+    # (dirty_status). Восстановление файлов — restore.
     if cmd is not None and cmd.name in ('switch', 'checkout'):
-        status_res = git_ops.run_git_args(
-            ['status', '--porcelain'],
-            cwd=getattr(gui, 'project_root', None),
-        )
-        if status_res['success'] and status_res['stdout'].strip():
-            changed = status_res['stdout'].strip()
+        dirty = dirty_status(cwd=getattr(gui, 'project_root', None))
+        if dirty is None:
+            _append(gui, 'ОШИБКА: не удалось получить git status.\n\n')
+            return
+        if dirty:
             _append(gui, (
                 'ОТКАЗАНО: есть незакоммиченные изменения — '
                 'переключение ветки заблокировано.\n\n'
-                f'{changed}\n\n'
+                f'{dirty}\n\n'
                 'Сначала закоммитьте изменения (`коммит <текст>`) '
                 'или спрячьте их (`git stash`).\n\n'
             ))
