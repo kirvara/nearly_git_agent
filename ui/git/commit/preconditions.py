@@ -4,10 +4,14 @@ import tkinter as tk
 from tkinter import messagebox
 
 
-def check_git_state_before_commit(gui):
+def check_git_state_before_commit(gui, check_has_changes=True):
     """Проверить состояние репозитория перед коммитом.
 
     Возвращает True — можно продолжать коммит; False — блокировать.
+
+    check_has_changes=False отключает проверку «нечего коммитить»:
+    она переехала в оркестратор (core.commit_flow) и выполняется
+    всегда, независимо от настройки git_status_check.
     """
     from core.git_state import (
         conflicted_files,
@@ -55,7 +59,7 @@ def check_git_state_before_commit(gui):
             _log('Коммит отменён пользователем (detached HEAD).', 'dim')
             return False
 
-    if not has_changes(cwd=cwd):
+    if check_has_changes and not has_changes(cwd=cwd):
         _log('Диагностика: нечего коммитить (нет изменений).', 'dim')
         messagebox.showinfo(
             'Нечего коммитить',

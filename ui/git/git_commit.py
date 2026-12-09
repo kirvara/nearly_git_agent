@@ -115,22 +115,6 @@ def do_commit(gui):
     from ui.git.commit.flow import do_commit
     do_commit(gui)
 
-def continue_commit(gui, cc_message):
-    from ui.git.commit.flow import continue_commit
-    continue_commit(gui, cc_message)
-
 def on_commit_result(gui, result, version_result=None):
     from ui.git.commit.flow import on_commit_result
     on_commit_result(gui, result, version_result)
-
-def check_git_state_before_commit(gui):
-    from ui.git.commit.preconditions import check_git_state_before_commit
-    return check_git_state_before_commit(gui)
-
-def run_tests_for_commit(gui, cc_message):
-    from ui.git.commit.runner_tests import run_tests_for_commit
-    run_tests_for_commit(gui, cc_message)
-
-def on_tests_for_commit_done(gui, cc_message, output, returncode):
-    from ui.git.commit.runner_tests import on_tests_for_commit_done
-    on_tests_for_commit_done(gui, cc_message, output, returncode)

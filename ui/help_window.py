@@ -148,6 +148,18 @@ class HelpWindow:
         # Код-блоки: тот же моноширинный шрифт (body уже Courier New),
         # серый фон — визуально отделить код от обычного текста.
         t.tag_config('code', font=self._font, background='#f2f2f2')
+        
+        # Выделение перекрывает код-блоки и ссылки: теги, созданные
+        # позже sel, имеют приоритет выше — фон 'code' перебивал фон
+        # выделения, а текст оставался белым (selectforeground),
+        # и белый на светло-сером не читался.
+        t.tag_raise('sel')
+        # inactiveselectionbackground есть не во всех сборках Tk.
+        try:
+            t.config(inactiveselectionbackground='#a8c4de')
+        except tk.TclError:
+            pass
+
 
         # Подсветка навигационных ссылок — как у обычных ссылок в тексте.
         for nav_tag in ('nav_back', 'nav_index'):
