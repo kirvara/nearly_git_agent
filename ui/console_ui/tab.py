@@ -9,7 +9,7 @@
 Атрибуты gui, которые создаются и должны сохраняться:
     gui.console_input, gui.console_output,
     gui.find_frame, gui.find_entry, gui.find_visible, gui.find_query,
-    gui.console_status.
+    gui.console_status, gui.execute_button.
 
 Отложенные импорты (lazy import) — потому что модули
 ui.console_ui.find, ui.console_ui.scroll, ui.console_ui.clipboard,
@@ -141,7 +141,7 @@ def build_console_tab(gui):
     gui.console_input.bind('<Control-x>', lambda e: _cut_input(gui))
     gui.console_input.bind('<Control-a>', lambda e: _select_all_input(gui))
 
-    tk.Button(
+    execute_button = tk.Button(
         input_frame,
         text='Выполнить',
         command=lambda: _execute(gui),
@@ -152,7 +152,13 @@ def build_console_tab(gui):
         bd=0,
         activebackground='#229954',
         activeforeground='white'
-    ).pack(side=tk.RIGHT, padx=10)
+    )
+    execute_button.pack(side=tk.RIGHT, padx=10)
+
+    # Ссылка на кнопку «Выполнить» для фонового кода: background.py
+    # дезейблит кнопку на время фонового задания и возвращает после
+    # завершения (см. _set_execute_button в background.py).
+    gui.execute_button = execute_button
 
     # Статус-лейбл тулбара консоли: сюда идут спиннеры фоновых
     # заданий вкладки (например, барьер тестов). Аналог git_status
