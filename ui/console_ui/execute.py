@@ -30,7 +30,12 @@ core.git_state.dirty_status (единый источник с диалогом �
 и выводится отчёт со списком файлов и подсказкой по разрешению
 (через on_done у background.run_job).
 
-Поведение 1:1 с ui/console_tab.py:
+Предупреждение о перезапуске: после merge, pull и switch, если
+операция затронула файлы самой программы (ui/, core/, main.py),
+в консоль выводится напоминание перезапустить NGA — работающее
+приложение живёт по коду, загруженному при запуске.
+
+Поведение вывода:
 - console_clear_before_show для `покажи`;
 - запись `> команда`;
 - on_closing, если агент завершился.
@@ -251,18 +256,35 @@ def _start_git_job(gui, cmd, git_args):
     message = _GIT_CONFIRM_MESSAGES.get(cmd.name)
     warning = _GIT_CONFIRM_WARNINGS.get(cmd.name)
 
-    # После merge и pull при неуспехе проверяем конфликты
-    # и выводим отчёт (UI-поток, через on_done).
+    cwd = getattr(gui, 'project_root', None)
+
+    # Предупреждение о перезапуске: merge/pull/switch могут менять
+    # файлы самой программы. Фиксируем HEAD до операции; после —
+    # сравниваем и при затронутых исходниках предупреждаем.
     on_done = None
-    if cmd.name in ('merge', 'pull'):
+    if cmd.name in ('merge', 'pull', 'switch'):
+        old_head = git_ops.git_head_hash(cwd=cwd)
+
         def on_done(rc):
-            """Вызывается из run_job по завершении merge/pull."""
+            """Вызывается из run_job по завершении merge/pull/switch."""
             _report_merge_conflicts(gui, rc)
+            if rc != 0:
+                return
+            new_head = git_ops.git_head_hash(cwd=cwd)
+            if not old_head or not new_head or new_head == old_head:
+                return
+            files = git_ops.changed_files_between(old_head, new_head, cwd=cwd)
+            if git_ops.touches_program_sources(files):
+                _append(gui, (
+                    'Изменены файлы самой программы '
+                    '(ui/, core/, main.py).\n'
+                    'Перезапустите NGA, чтобы изменения вступили в силу.\n\n'
+                ))
 
     background.run_job(
         gui,
         argv=git_args,
-        cwd=getattr(gui, 'project_root', None),
+        cwd=cwd,
         title=title,
         confirm=confirm,
         confirm_word=confirm_word,
