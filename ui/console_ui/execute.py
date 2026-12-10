@@ -144,6 +144,60 @@ def _run_tests(gui, arg):
         title='Тесты',
     )
 
+def _run_launch(gui, rest):
+    """Фоновая команда `запусти <программа> [аргументы...]`.
+
+    Раньше уходила в gui.agent.execute (синхронно, capture_output,
+    таймаут 30 сек) и замораживала UI на всё время процесса.
+    Теперь идёт через background.run_job: UI жив, вывод построчно,
+    таймаута нет — длинные задания возможны.
+
+    Разбор аргументов: пробелы разделяют, двойные кавычки склеивают
+    токен (пути с пробелами). Обратные слэши Windows не экранируются.
+    """
+    argv = _split_argv(rest)
+    if not argv:
+        _append(gui, 'Использование: запусти <программа> [аргументы...]\n\n')
+        return
+
+    title = 'запусти ' + argv[0]
+
+    def on_done(rc):
+        if rc == -1:
+            return  # ОШИБКА ЗАПУСКА уже напечатана строками процесса.
+
+    background.run_job(
+        gui,
+        argv=argv,
+        title=title,
+        on_done=on_done,
+    )
+
+
+def _split_argv(text):
+    """Разбить строку на argv: пробелы — разделители, кавычки — вместе.
+
+    Простой разбор без shlex: shlex в posix-режиме съедает обратные
+    слэши в путях Windows (C:\\Users), а без posix оставляет кавычки
+    в токенах. Поддержан один случай: двойные кавычки вокруг токена.
+    """
+    tokens = []
+    buf = []
+    in_quotes = False
+    for ch in text:
+        if ch == '"':
+            in_quotes = not in_quotes
+            continue
+        if ch in ' \t' and not in_quotes:
+            if buf:
+                tokens.append(''.join(buf))
+                buf = []
+            continue
+        buf.append(ch)
+    if buf:
+        tokens.append(''.join(buf))
+    return tokens
+
 
 def _run_git_readonly(gui, git_args):
     """Синхронный read-only git (status/log/diff/...)."""
@@ -508,6 +562,12 @@ def execute_console_command(gui):
     if cmd_name == 'git':
         _append(gui, f'> {command}\n')
         _run_git(gui, cmd_arg)
+        return
+
+    # запусти — фоново (не через агента: тот выполняет синхронно).
+    if cmd_name == 'запусти':
+        _append(gui, f'> {command}\n')
+        _run_launch(gui, cmd_arg)
         return
 
     # Остальное — как раньше, через агента.
