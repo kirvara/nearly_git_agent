@@ -33,6 +33,13 @@
 
 Вывод процесса идёт построчно в gui.console_output. UI не блокируется.
 
+Спиннер запускается на всех целевых лейблах сразу:
+- gui.console_status — лейбл в тулбаре вкладки Консоль (правее поля
+  ввода, левее кнопки «Выполнить»; создаётся в ui/console_ui/tab.py,
+  его же использует ui/git/test_barrier.py);
+- gui.status_bar     — статус-бар главного окна.
+Лейбл, которого нет, просто пропускается.
+
 Настройки подтверждений (читаются из gui.settings_data, дефолты —
 безопасные, ключей может не быть):
 - confirm_changing (bool, дефолт True): показывать ли окно ⚠.
@@ -59,6 +66,40 @@ def _append(gui, text):
     gui.console_output.insert(tk.END, text)
     gui.console_output.see(tk.END)
     gui.console_output.config(state=tk.DISABLED)
+
+
+def _spinner_targets(gui):
+    """Лейблы, на которых показывается спиннер выполнения задания.
+    Состояние спиннера хранится на самом виджете (ui/spinner.py),
+    поэтому несколько одновременных анимаций не мешают друг другу.
+    """
+    targets = []
+    for attr in ('console_status', 'status_bar'):
+        label = getattr(gui, attr, None)
+        if label is not None:
+            targets.append(label)
+    return targets
+
+def _start_all(gui, title):
+    """Запустить спиннер на всех целевых лейблах."""
+    for label in _spinner_targets(gui):
+        try:
+            start_spinner(label, title, color='#f39c12')
+        except tk.TclError:
+            pass
+
+
+def _stop_all(gui, title, rc):
+    """Остановить спиннер на всех целевых лейблах с итоговым текстом."""
+    if rc == 0:
+        text, color = f'{title}: OK', '#2ecc71'
+    else:
+        text, color = f'{title}: код {rc}', '#e74c3c'
+    for label in _spinner_targets(gui):
+        try:
+            stop_spinner(label, text=text, color=color)
+        except tk.TclError:
+            pass
 
 
 def _ask_confirm(gui, title, confirm, confirm_word,
@@ -106,7 +147,8 @@ def run_job(gui, argv, cwd=None, title='Задание', on_done=None,
             confirm=None, confirm_word=None,
             confirm_title=None, confirm_message=None,
             confirm_warning=None):
-    """Запустить argv в фоне, строчки — в консоль, спиннер в статус-бар.
+    """Запустить argv в фоне, строчки — в консоль, спиннер — на всех
+    целевых лейблах (тулбар Консоли, если создан, и статус-бар).
 
     Возвращает JobHandle или None (если подтверждение отклонено).
     """
@@ -133,7 +175,7 @@ def run_job(gui, argv, cwd=None, title='Задание', on_done=None,
     def on_job_done(rc):
         line_queue.put(('done', rc))
 
-    start_spinner(gui.status_bar, title, color='#f39c12')
+    _start_all(gui, title)
 
     handle = jobs.run_process(
         root=cwd,
@@ -160,14 +202,7 @@ def run_job(gui, argv, cwd=None, title='Задание', on_done=None,
             return
 
         rc = drained_done
-        if rc == 0:
-            stop_spinner(gui.status_bar, text=f'{title}: OK', color='#2ecc71')
-        else:
-            stop_spinner(
-                gui.status_bar,
-                text=f'{title}: код {rc}',
-                color='#e74c3c',
-            )
+        _stop_all(gui, title, rc)
         _append(gui, '\n')
         if on_done is not None:
             try:
