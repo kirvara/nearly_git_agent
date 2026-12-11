@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Проверки синтаксиса: текст и JSON."""
 
 from __future__ import annotations
@@ -13,6 +12,17 @@ class SyntaxIssue:
     message: str           # текст ошибки от py_compile
 
 
+def _strip_bom(text: str) -> str:
+    """Отрезать BOM в начале текста.
+
+    compile() и json.loads() бракуют '\\ufeff' в начале строки
+    (файлы utf-8-sig приходят из внешних редакторов).
+    """
+    if text.startswith('\ufeff'):
+        return text.lstrip('\ufeff')
+    return text
+
+
 def check_text(text: str, filename: str = '<editor>') -> str | None:
     """Проверить синтаксис Python-текста.
 
@@ -21,6 +31,7 @@ def check_text(text: str, filename: str = '<editor>') -> str | None:
 
     Использует compile() — НЕ выполняет код, только парсит.
     """
+    text = _strip_bom(text)
     try:
         compile(text, filename, 'exec')
     except SyntaxError as e:
@@ -40,6 +51,7 @@ def check_json(text: str, filename: str = '<editor>') -> str | None:
     вида 'filename:line: message'.
     """
     import json
+    text = _strip_bom(text)
     try:
         json.loads(text)
     except json.JSONDecodeError as e:
