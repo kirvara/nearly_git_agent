@@ -6,7 +6,8 @@
 
 Компоновка:
     ● РУС  [💾 Сохранить] [↶ Отменить] [✗ Закрыть] [👁 Просмотр]
-    [Стиль ▾] [Размер ▾] [Ж] [К] [ЖК] [Код]  (распорка)  Стр. N стлб. M
+    [Стиль ▾] [Размер ▾] [Ж] [К] [ЖК] [Код] [• Список] [1. Список]
+    (распорка)  Стр. N стлб. M
     [⚙ Проверить синтаксис] [🔍 Поиск]
 
 Кнопка «Просмотр» появляется только когда в редакторе загружен
@@ -47,6 +48,7 @@ class EditorToolbar:
                  on_format=None,
                  on_size=None,
                  on_code=None,
+                 on_lists=None,
                  on_preview=None):
         self._gui = gui
         self._on_save = on_save
@@ -61,6 +63,7 @@ class EditorToolbar:
         self._on_format = on_format
         self._on_size = on_size
         self._on_code = on_code
+        self._on_lists = on_lists
         self._on_preview = on_preview
 
         # Список для хранения кнопок форматирования (для массового отключения)
@@ -241,6 +244,23 @@ class EditorToolbar:
         btn_code.pack(side=tk.LEFT, padx=(8, 1), pady=8)
         self._format_buttons.append(btn_code)
 
+        # Кнопки списков: обе работают через один колбэк on_lists(kind)
+        btn_ul = self._make_btn(
+            self.row, '• Список',
+            lambda: self._on_lists('bullet') if self._on_lists else None,
+            padx=8,
+        )
+        btn_ul.pack(side=tk.LEFT, padx=(8, 1), pady=8)
+        self._format_buttons.append(btn_ul)
+
+        btn_ol = self._make_btn(
+            self.row, '1. Список',
+            lambda: self._on_lists('numbered') if self._on_lists else None,
+            padx=8,
+        )
+        btn_ol.pack(side=tk.LEFT, padx=1, pady=8)
+        self._format_buttons.append(btn_ol)
+
         # --- Распорка ---
         spacer = tk.Frame(self.row, bg='#34495e')
         spacer.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -321,7 +341,7 @@ class EditorToolbar:
     def set_format_enabled(self, enabled):
         """Включить/выключить все элементы форматирования.
 
-        Касается комбобоксов и кнопок Ж, К, ЖК, Код.
+        Касается комбобоксов и кнопок Ж, К, ЖК, Код, • Список, 1. Список.
         """
         self.style_combo.config(state='readonly' if enabled else tk.DISABLED)
         self.size_combo.config(state='readonly' if enabled else tk.DISABLED)

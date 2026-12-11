@@ -152,6 +152,7 @@ def build_editor_tab(gui):
     toolbar._on_format = controller.apply_format
     toolbar._on_size = controller.apply_size
     toolbar._on_code = controller.apply_code_block
+    toolbar._on_lists = controller.apply_lists
 
     # === КНОПКА «ПРОСМОТР»: открыть md в читалке ===
     def _open_preview():
