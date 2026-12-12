@@ -1,3 +1,4 @@
+# ui/settings_commit_dialog.py
 """Диалог настроек коммита (перенесено из вкладки «Настройки»)."""
 
 import tkinter as tk
@@ -22,6 +23,9 @@ def open_commit_settings_dialog(gui):
     validate_var = tk.BooleanVar(
         value=bool(gui.settings_data.get('validate_commit_form', True))
     )
+    body_required_var = tk.BooleanVar(
+        value=bool(gui.settings_data.get('commit_body_required', True))
+    )
     syntax_mode_var = tk.StringVar(
         value=str(gui.settings_data.get('syntax_check_mode', 'full'))
     )
@@ -32,6 +36,7 @@ def open_commit_settings_dialog(gui):
     def _save():
         gui.settings_data['confirm_before_commit'] = confirm_var.get()
         gui.settings_data['validate_commit_form'] = validate_var.get()
+        gui.settings_data['commit_body_required'] = body_required_var.get()
         gui.settings_data['syntax_check_mode'] = syntax_mode_var.get()
         gui.settings_data['tests_before_commit'] = tests_before_var.get()
         gui.settings_data['suggest_commit_after_tests'] = suggest_var.get()
@@ -55,6 +60,11 @@ def open_commit_settings_dialog(gui):
         variable=validate_var, bg='#ecf0f1', font=('Segoe UI', 10), anchor='w'
     ).pack(fill=tk.X, padx=20, pady=4)
     
+    tk.Checkbutton(
+        dlg, text='Требовать тело коммита',
+        variable=body_required_var, bg='#ecf0f1', font=('Segoe UI', 10), anchor='w'
+    ).pack(fill=tk.X, padx=20, pady=4)
+
     tk.Checkbutton(
         dlg, text='Прогонять тесты перед коммитом', 
         variable=tests_before_var, bg='#ecf0f1', font=('Segoe UI', 10), anchor='w'

@@ -1,3 +1,4 @@
+# core/settings.py
 """Работа с настройками NearlyGitAgent.
 
 Модуль не зависит от tkinter. Отвечает за:
@@ -54,6 +55,7 @@ DEFAULT_SETTINGS = {
     'git_status_check': True,
     'syntax_check_mode': 'full',
     'validate_commit_form': True,
+    'commit_body_required': True,
 
     # --- Уведомления ---
     'notify_statusbar': True,
@@ -245,7 +247,7 @@ def ensure_settings_file(path=None):
         return data, True
     except ValueError as e:
         # Валидный JSON, но не объект (список, строка, число) —
-        # тоже считаем повреждением, восстанавливаем.
+        # тоже считаем повреждением, восстанавливаю.
         print(f'Файл настроек не является объектом, восстанавливаю: {e}')
         data = dict(DEFAULT_SETTINGS)
         save_settings(data, path)
@@ -267,3 +269,14 @@ def get_linter_mode() -> str:
     if mode not in ('strict', 'soft', 'simple'):
         return 'simple'
     return mode
+
+
+def is_commit_body_required() -> bool:
+    """Требуется ли непустое тело коммита (профиль пользователя).
+
+    Ступень обучения: по умолчанию включено, снимается профилем.
+    Барьер в git_commit читает настройку сам при каждом вызове —
+    снятие галочки действует сразу на все пути без перезапуска.
+    """
+    settings = load_settings()
+    return bool(settings.get('commit_body_required', True))

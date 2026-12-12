@@ -5,11 +5,55 @@
 (ui/git/git_commit_panel.py): subject ≤ 50, строка body ≤ 72.
 """
 
+from core import settings as app_settings
+
 SUBJECT_MAX = 50
 BODY_LINE_MAX = 72
 
 
-def validate_commit_message(subject, body, subject_max=SUBJECT_MAX, body_line_max=BODY_LINE_MAX):
+def get_commit_required_errors(subject, body):
+    """Ошибки обязательных полей с учётом профиля.
+
+    Единственная точка, где политика «что обязательно» соединяется
+    с настройкой. Вызывается всеми входами в коммит (вкладка Git,
+    консольная команда) перед git_commit.
+    """
+    body_required = app_settings.is_commit_body_required()
+    return validate_commit_required(subject, body, body_required)
+
+
+def validate_commit_required(subject, body, body_required=True):
+    """Проверка обязательных полей коммита.
+
+    subject — заголовок (проверяется непустота всегда).
+    body    — тело коммита; проверяется, только если body_required.
+    body_required — снимается профилем пользователя (настройка
+    commit_body_required): тело коммита — его выбор.
+
+    Возвращает список ошибок (пустой — поля валидны).
+    Тексты обучающие: не только фиксируют отказ, но и подсказывают,
+    как правильно заполнить поле. Пример заголовка намеренно
+    в инфинитиве — согласуется с check_infinitive.
+    """
+    errors = []
+
+    if not subject.strip():
+        errors.append(
+            'Заголовок коммита не может быть пустым. '
+            'Пример: «исправить обработку пустых файлов».'
+        )
+    if body_required and not body.strip():
+        errors.append(
+            'Тело коммита (body) не может быть пустым. '
+            'Опишите коротко, что сделано и зачем — '
+            '2–3 строки после заголовка.'
+        )
+
+    return errors
+
+def validate_commit_message(
+    subject, body, subject_max=SUBJECT_MAX, body_line_max=BODY_LINE_MAX
+):
     """Вернуть список ошибок (пустой — сообщение валидно).
 
     subject — заголовок без префикса type(scope): (как в поле «Заголовок»).
@@ -33,6 +77,8 @@ def validate_commit_message(subject, body, subject_max=SUBJECT_MAX, body_line_ma
             )
 
     return errors
+
+
 # Инфинитивные окончания. Если слово на них заканчивается — это
 # инфинитив, претензий нет. Проверяется ДО эвристики, иначе все
 # нормальные инфинитивы (добавить, исправить) ложно помечаются.

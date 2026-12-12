@@ -1,3 +1,4 @@
+# core/agent.py
 """
 Основной класс агента NearlyGitAgent.
 
@@ -20,6 +21,7 @@ from contextlib import contextmanager
 from datetime import datetime
 
 from core import commit_helper, file_ops, git_ops, ollama_client, shell_ops
+from core.commit_validation import get_commit_required_errors
 
 
 class Agent:
@@ -28,7 +30,7 @@ class Agent:
     def __init__(self, cwd=None):
         """
         Инициализация агента.
-        
+
         Параметры:
         - cwd: рабочая директория (по умолчанию — текущая)
         """
@@ -86,7 +88,7 @@ class Agent:
     def execute(self, user_input):
         """
         Обработать ввод пользователя.
-        
+
         Возвращает строку с результатом.
         """
         text = user_input.strip()
@@ -238,10 +240,10 @@ class Agent:
         """Проброс read-only git-подкоманд."""
         if not argument:
             return 'Использование: git <подкоманда> [аргументы]'
-        
+
         parts = argument.split(maxsplit=1)
         subcmd = parts[0].lower()
-        
+
         allowed = {
             'status', 'log', 'diff', 'branch', 'show', 'blame', 'reflog',
             'remote',
@@ -251,7 +253,7 @@ class Agent:
             return (f"Команда `git {subcmd}` пока не поддерживается в Консоли "
                     f"(во избежание случайных изменений).\n"
                     f"Доступны: {', '.join(sorted(allowed))}.")
-        
+
         if subcmd == 'remote' and len(parts) > 1:
             if parts[1].strip() not in ('-v', '--verbose'):
                 return "Разрешено только `git remote -v` (просмотр)."
@@ -305,10 +307,27 @@ class Agent:
         return f"Ошибка: {result['stderr']}"
 
     def cmd_commit(self, argument):
-        """Создать коммит со всеми изменениями."""
+        """Создать коммит с полным сообщением (заголовок + тело)."""
         if not argument:
             return 'Использование: коммит <текст>'
-        result = git_ops.git_commit(argument, cwd=self.cwd)
+        # Полное сообщение: заголовок и тело разделяются пустой строкой.
+        if '\n\n' in argument:
+            subject, body = argument.split('\n\n', 1)
+            subject = subject.strip()
+            body = body.strip()
+        else:
+            subject = argument.strip()
+            body = ''
+        # Барьер обязательных полей — политика командного слоя.
+        errors = get_commit_required_errors(subject, body)
+        if errors:
+            return (
+                'Ошибка: ' + ' '.join(errors) + '\n'
+                'Используйте вкладку Git → «Создать коммит»: там поля '
+                'заголовка и тела раздельные, со счётчиками и подсказками.'
+            )
+        full_message = subject + ('\n\n' + body if body else '')
+        result = git_ops.git_commit(full_message, cwd=self.cwd)
         if result['success']:
             return result['stdout'].strip() or 'Коммит создан'
         return f"Ошибка: {result['stderr']}"

@@ -1,3 +1,4 @@
+# core/git_ops/commit.py
 """
 Git-операции создания коммита.
 
@@ -14,7 +15,7 @@ def git_commit(subject, body='', files=None, cwd=None):
 
     Параметры:
     - subject: заголовок коммита (первая строка, до 72 символов)
-    - body: тело коммита (опционально, развёрнутое описание)
+    - body: тело коммита (опционально)
     - files: список файлов для выборочного коммита.
       Если None — коммитятся все изменения (git add -A).
       Если список — добавляются только указанные файлы (git add <файлы>).
@@ -35,7 +36,7 @@ def git_commit(subject, body='', files=None, cwd=None):
                 'stderr': 'Список файлов пуст — нечего коммитить',
                 'returncode': -1,
             }
-        add_result = _git(['add', '--'] + list(files), cwd=cwd)
+        add_result = _git(['add', '--', *list(files)], cwd=cwd)
         add_err = 'git add не удался: '
 
     if not add_result['success']:

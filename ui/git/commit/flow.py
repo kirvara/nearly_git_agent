@@ -1,3 +1,4 @@
+# ui/git/commit/flow.py
 """Поток создания коммита (UI-сторона).
 
 Собирает CommitFlow с UI-колбэками: диалоги, вывод, спиннеры.
@@ -33,6 +34,8 @@ def do_commit(gui):
     """Создать коммит.
 
     Проверки по порядку:
+    0. Обязательные поля — ядро (тело — по профилю,
+       commit_body_required).
     1. Заголовок — не пуст.
     2. Scope — валиден (только a-z, 0-9, _, -).
     3. Если scope валиден и новый — запомнить в истории.
@@ -49,8 +52,22 @@ def do_commit(gui):
     from core.commit_validation import (
         check_infinitive,
         validate_commit_message,
+        validate_commit_required,
     )
     from ui.git.git_commit import build_cc_message
+
+    # Ранний отказ по обязательным полям: до потока и тестов.
+    # Требование тела снимается профилем (commit_body_required) —
+    # как в ядре, действует независимо от validate_commit_form.
+    subject_raw = gui.git_commit_subject_var.get().strip()
+    body_raw = gui.git_commit_body_text.get('1.0', tk.END).strip()
+    body_required = app_settings.is_commit_body_required()
+    required_errors = validate_commit_required(
+        subject_raw, body_raw, body_required,
+    )
+    if required_errors:
+        messagebox.showwarning('Ошибка', '\n'.join(required_errors))
+        return
 
     cc_message = build_cc_message(gui)
     if cc_message is None:
