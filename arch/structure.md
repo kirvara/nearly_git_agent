@@ -1,4 +1,4 @@
-### Структура проекта (актуально на 2026-12-04)
+### Структура проекта (актуально на 2026-12-13)
 
 
 ```
@@ -62,6 +62,7 @@ nearly_git_agent/
 │   ├── licensing.py          # Лицензии Free/Pro (Ed25519)
 │   ├── linter.py             # линтер на базе ruff
 │   ├── linter_barrier.py     # Барьер линтера (всегда strict)
+│   ├── logger.py             # Журнал сессий (JSONL): старт/закрытие, чтение
 │   ├── ollama_client.py      # Обёртка Ollama API
 │   ├── pdf_exporter.py       # Генерация .pdf через LibreOffice
 │   ├── projects/             # Реестр проектов (пакет, бывший projects.py)
@@ -221,7 +222,7 @@ nearly_git_agent/
 │           │   git-status.md, git-switch.md,
 │           │   pokazhi.md, pomosh.md, predlozhi-kommit.md, testy.md
 │
-├── tests/                    # Юнит-тесты (unittest, 995 тестов)
+├── tests/                    # Юнит-тесты (unittest, 1075 тестов)
 │   ├── __init__.py
 │   ├── run_tests.py          # Кастомный раннер
 │   ├── cascade_search_checklist.md # Чек-лист каскадного поиска
@@ -240,16 +241,17 @@ nearly_git_agent/
 │   │   test_git_merge_base.py, test_git_ops_branches.py, test_git_ops.py,
 │   │   test_git_show_file.py, test_git_state.py, test_graph_render.py,
 │   │   test_help_layout.py, test_highlight.py, test_journal.py,
-│   │   test_licensing.py, test_markdown_parser.py, test_ollama_client.py,
-│   │   test_pdf_exporter.py, test_projects.py, test_restart_launcher.py,
-│   │   test_restart_state.py, test_restart_store.py, test_restart_ui.py,
+│   │   test_licensing.py, test_logger.py, test_markdown_parser.py,
+│   │   test_ollama_client.py, test_pdf_exporter.py, test_projects.py,
+│   │   test_restart_launcher.py, test_restart_state.py,
+│   │   test_restart_store.py, test_restart_ui.py,
 │   │   test_search_results_panel.py, test_settings.py, test_shell_ops.py,
 │   │   test_single_instance.py, test_syntax_barrier.py,
 │   │   test_syntax_check.py, test_vault_trash.py, test_vault.py,
 │   │   test_verify_base.py, test_verify_imports.py, test_verify_style.py,
 │   │   test_verify_tests_runner.py, test_verify_vault.py,
 │   │   test_version_service.py, test_version_store.py,
-│   │   test_versioning.py, test_voice_commands.py   # 65 тестовых модулей
+│   │   test_versioning.py, test_voice_commands.py   # 66 тестовых модулей
 │
 ├── tools/                    # Служебные утилиты (не часть приложения)
 │   ├── auto_fix_and_commit.py # (?)
