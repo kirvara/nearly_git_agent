@@ -37,6 +37,10 @@ _SESSION_OPS = ('session_start', 'session_close')
 OP_LABELS = {
     'session_start': 'старт сессии',
     'session_close': 'закрытие сессии',
+    'barrier_run_start': 'барьер: старт прогона',
+    'barrier_run_end': 'барьер: завершение прогона',
+    'barrier_skip_stamp': 'барьер: пропуск по штампу',
+    'barrier_skip_other': 'барьер: пропуск',
 }
 
 # Префиксы имён архивов, считающихся вехами восстановления
