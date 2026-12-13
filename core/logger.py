@@ -10,6 +10,7 @@ JSONL-журнал событий в папке .nga_logs (имя из наст�
 - read_last_session() — последнее событие сессии (start/close)
 - start_session() — открыть сессию (перекурок/пауза, свежесть архива)
 - close_session() — закрыть сессию
+- session_marker() — человекочитаемый маркер сессии
 - latest_archive_mtime() — mtime самого свежего архива
 - format_events_human() — человекочитаемый рендер журнала
 - get_logs_dir() / journal_path() — пути
@@ -40,6 +41,9 @@ OP_LABELS = {
 
 # Префиксы имён архивов, считающихся вехами восстановления
 _ARCHIVE_PREFIXES = ('full-', 'delta-')
+
+# Сколько символов session_id попадает в маркер
+MARKER_ID_LEN = 8
 
 
 def _nga_root():
@@ -77,19 +81,23 @@ def _now_ts():
 
 
 def append_event(op, detail=None, path=None,
-                 severity='info', result='ok'):
+                 severity='info', result='ok', ts=None):
     """Дописать событие в журнал (JSONL).
 
     Папка создаётся лениво при первой записи. Ошибка файловой
     системы (нет папки-родителя, путь занят файлом и т.п.) —
     не исключение: возвращается None.
 
+    ts — готовое ISO-время события; None → текущее время.
+    Параметр добавлен на этапе B: маркер сессии строится от того
+    же ts, что и само событие, без рассинхрона на границе секунд.
+
     Возвращает:
     - dict записанного события при успехе
     - None при ошибке записи
     """
     event = {
-        'ts': _now_ts(),
+        'ts': ts if ts else _now_ts(),
         'op': op,
         'severity': severity,
         'result': result,
@@ -198,6 +206,7 @@ def start_session(root=None, path=None):
 
     detail:
     - session_id — uuid4, новый на каждую сессию
+    - marker — человекочитаемый маркер (см. session_marker)
     - resumed — True, если предыдущая сессия закрыта с паузой
       не больше session_resume_gap_min (настройка)
     - prev_end — ts последнего события сессии или None
@@ -226,14 +235,18 @@ def start_session(root=None, path=None):
         except (TypeError, ValueError):
             limit = 10.0
         resumed = gap_min is not None and gap_min <= limit
+    ts = _now_ts()
+    session_id = str(uuid.uuid4())
     detail = {
-        'session_id': str(uuid.uuid4()),
+        'session_id': session_id,
+        'marker': session_marker(session_id, ts),
         'resumed': resumed,
         'prev_end': prev_end,
         'gap_min': gap_min,
         'archive_mtime': latest_archive_mtime(root),
     }
-    return append_event('session_start', detail=detail, path=path)
+    return append_event('session_start', detail=detail, path=path,
+                        ts=ts)
 
 
 def close_session(session_id, root=None, path=None):
@@ -241,6 +254,7 @@ def close_session(session_id, root=None, path=None):
 
     session_id — id сессии из start_session (может быть None).
     Повторный вызов не запрещён: в журнале появляются два close.
+    detail несёт session_id и человекочитаемый маркер.
 
     Возвращает:
     - dict записанного события при успехе
@@ -248,8 +262,30 @@ def close_session(session_id, root=None, path=None):
     """
     if path is None:
         path = journal_path(root)
-    detail = {'session_id': session_id}
-    return append_event('session_close', detail=detail, path=path)
+    ts = _now_ts()
+    detail = {
+        'session_id': session_id,
+        'marker': session_marker(session_id, ts),
+    }
+    return append_event('session_close', detail=detail, path=path,
+                        ts=ts)
+
+
+def session_marker(session_id, ts):
+    """Человекочитаемый маркер сессии.
+
+    Формат: 'сессия ab12cd34 от 2026-12-13'. В маркер идут первые
+    MARKER_ID_LEN символов session_id (uuid4 — hex) и локальная
+    дата из ts. Нечитаемое заменяется на '?', исключений не бросает.
+    """
+    sid = str(session_id) if session_id else '????????'
+    short = sid[:MARKER_ID_LEN].strip() or '????????'
+    try:
+        dt = datetime.fromisoformat(ts) if ts else None
+    except (TypeError, ValueError):
+        dt = None
+    date_str = dt.strftime('%Y-%m-%d') if dt else '????-??-??'
+    return f'сессия {short} от {date_str}'
 
 
 def _human_ts(ts):

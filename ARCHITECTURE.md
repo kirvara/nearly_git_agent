@@ -235,7 +235,7 @@ nearly_git_agent/
 │           │   git-status.md, git-switch.md,
 │           │   pokazhi.md, pomosh.md, predlozhi-kommit.md, testy.md
 │
-├── tests/                    # Юнит-тесты (unittest, 1075 тестов)
+├── tests/                    # Юнит-тесты (unittest, 1077 тестов)
 │   ├── __init__.py
 │   ├── run_tests.py          # Кастомный раннер
 │   ├── cascade_search_checklist.md # Чек-лист каскадного поиска
@@ -254,7 +254,8 @@ nearly_git_agent/
 │   │   test_git_merge_base.py, test_git_ops_branches.py, test_git_ops.py,
 │   │   test_git_show_file.py, test_git_state.py, test_graph_render.py,
 │   │   test_help_layout.py, test_highlight.py, test_journal.py,
-│   │   test_licensing.py, test_logger.py, test_markdown_parser.py,
+│   │   test_licensing.py, test_logger.py, test_logger_marker.py,
+│   │   test_markdown_parser.py,
 │   │   test_ollama_client.py, test_pdf_exporter.py, test_projects.py,
 │   │   test_restart_launcher.py, test_restart_state.py,
 │   │   test_restart_store.py, test_restart_ui.py,
@@ -264,7 +265,7 @@ nearly_git_agent/
 │   │   test_verify_base.py, test_verify_imports.py, test_verify_style.py,
 │   │   test_verify_tests_runner.py, test_verify_vault.py,
 │   │   test_version_service.py, test_version_store.py,
-│   │   test_versioning.py, test_voice_commands.py   # 66 тестовых модулей
+│   │   test_versioning.py, test_voice_commands.py   # 67 тестовых модулей
 │
 ├── tools/                    # Служебные утилиты (не часть приложения)
 │   ├── auto_fix_and_commit.py # (?)
