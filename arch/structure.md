@@ -179,7 +179,10 @@ nearly_git_agent/
 │   │   ├── git_output.py     # Область вывода
 │   │   ├── git_tab.py        # сборка вкладки Git
 │   │   ├── git_toolbar.py    # Кнопки Статус/Лог/Диф + ветка
-│   │   └── test_barrier.py   # барьер тестов перед коммитом
+│   │   └── test_barrier.py   # барьер тестов перед коммитом; события журнала
+│                             #   barrier_run_start/end, barrier_skip_stamp,
+│                             #   barrier_skip_other; штампы прогонов —
+│                             #   tests_stamps.json (каталог данных агента)
 │   ├── git_tab.py            # Тонкая надстройка над ui/git/git_tab.py
 │   ├── gui.py                # Главное окно, вкладки
 │   ├── h_scroll.py           # горизонтальная прокрутка
