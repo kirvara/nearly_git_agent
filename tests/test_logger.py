@@ -3,7 +3,9 @@
 Полное покрытие без моков:
 - Пути и имена папок из настроек (через реальный settings.json)
 - Запись/чтение JSONL, обработка битых строк
-- Логика возобновления сессии (resumed) с кастомными порогами
+- Новая модель сессий: перезапуск (session_resume) вместо флага
+  resumed, ретро-закрытие повисшей сессии задним числом
+- Заморозка маркера (дата рождения сессии не пересчитывается)
 - Работа с архивами и ошибками ФС
 """
 
@@ -35,7 +37,7 @@ from core.logger import (
 )
 
 
-def _ts_minutes_ago(minutes: int) -> str:
+def _ts_minutes_ago(minutes: float) -> str:
     """ISO-время N минут назад с локальным смещением."""
     dt = datetime.now().astimezone() - timedelta(minutes=minutes)
     return dt.isoformat(timespec="seconds")
@@ -46,6 +48,7 @@ def _write_event(
     op: str,
     ts: str | None = None,
     detail: dict | None = None,
+    result: str = "ok",
 ) -> dict:
     """Записать событие в журнал вручную (минуя append_event)."""
     event = {
@@ -53,7 +56,7 @@ def _write_event(
         datetime.now().astimezone().isoformat(timespec="seconds"),
         "op": op,
         "severity": "info",
-        "result": "ok",
+        "result": result,
         "detail": detail if detail is not None else {},
     }
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -198,6 +201,16 @@ class TestReadLastSession(unittest.TestCase):
         self.assertEqual(ev["op"], "session_start")
         self.assertEqual(ev["detail"]["session_id"], "b")
 
+    def test_resume_is_session_event(self):
+        # Перезапуск тоже считается событием сессии
+        _write_event(self.journal, "session_close",
+                     detail={"session_id": "a"})
+        _write_event(self.journal, "session_resume",
+                     detail={"session_id": "a"})
+        ev = read_last_session(self.journal)
+        self.assertEqual(ev["op"], "session_resume")
+        self.assertEqual(ev["detail"]["session_id"], "a")
+
 
 class TestLatestArchiveMtime(unittest.TestCase):
     def setUp(self):
@@ -232,7 +245,8 @@ class TestStartSession(LoggerTestCase):
         self.assertIsNotNone(rec)
         self.assertEqual(rec["op"], "session_start")
         detail = rec["detail"]
-        self.assertFalse(detail["resumed"])
+        # флага resumed больше нет: перезапуск — отдельная операция
+        self.assertNotIn("resumed", detail)
         self.assertIsNone(detail["prev_end"])
         self.assertIsNone(detail["gap_min"])
         self.assertIsNone(detail["archive_mtime"])
@@ -245,36 +259,92 @@ class TestStartSession(LoggerTestCase):
         events = read_events(self.journal)
         self.assertEqual(events[-1]["detail"]["session_id"], sid)
 
-    def test_resume_small_gap(self):
+    def test_start_after_close_normal_start(self):
+        # После закрытия — обычный старт новой сессии, любая пауза
         ts = _ts_minutes_ago(5)
         _write_event(self.journal, "session_close",
                      ts=ts, detail={"session_id": "old"})
         rec = start_session(self.root)
+        self.assertEqual(rec["op"], "session_start")
         detail = rec["detail"]
-        self.assertTrue(detail["resumed"])
+        self.assertNotEqual(detail["session_id"], "old")
         self.assertEqual(detail["prev_end"], ts)
-        # gap округляется до 0.1: около 5 минут
         self.assertAlmostEqual(detail["gap_min"], 5.0, delta=0.2)
 
-    def test_no_resume_large_gap(self):
-        ts = _ts_minutes_ago(60 * 24 * 3)
-        _write_event(self.journal, "session_close",
-                     ts=ts, detail={"session_id": "old"})
-        rec = start_session(self.root)
-        detail = rec["detail"]
-        self.assertFalse(detail["resumed"])
-        self.assertAlmostEqual(detail["gap_min"], 4320.0, delta=1.0)
-
-    def test_dangling_start_not_resumed(self):
-        # Повисший session_start (жёсткий рестарт): паузу не считаем
-        ts = _ts_minutes_ago(1)
+    def test_resume_small_gap_after_dangling_start(self):
+        # Повисший старт 5 минут назад: в пределах порога —
+        # перезапуск той же сессии
+        ts = _ts_minutes_ago(5)
+        marker = "сессия deadbeef от 2026-12-13"
         _write_event(self.journal, "session_start",
-                     ts=ts, detail={"session_id": "old"})
+                     ts=ts,
+                     detail={"session_id": "deadbeef-1234",
+                             "marker": marker})
         rec = start_session(self.root)
+        self.assertEqual(rec["op"], "session_resume")
         detail = rec["detail"]
-        self.assertFalse(detail["resumed"])
-        self.assertIsNone(detail["gap_min"])
+        self.assertEqual(detail["session_id"], "deadbeef-1234")
+        # маркер скопирован: дата рождения не пересчитывается
+        self.assertEqual(detail["marker"], marker)
+        self.assertAlmostEqual(detail["gap_min"], 5.0, delta=0.2)
+
+    def test_resume_counts_barrier_activity(self):
+        # Активность сессии — любое событие, включая барьерные:
+        # старт 5 минут назад, барьер минуту назад → зазор ~1 мин
+        _write_event(self.journal, "session_start",
+                     ts=_ts_minutes_ago(5),
+                     detail={"session_id": "sid-1",
+                             "marker": "сессия sid-1 от 2026-12-14"})
+        _write_event(self.journal, "barrier_run_end",
+                     ts=_ts_minutes_ago(1),
+                     detail={"command": "коммит"})
+        rec = start_session(self.root)
+        self.assertEqual(rec["op"], "session_resume")
+        self.assertEqual(rec["detail"]["session_id"], "sid-1")
+        self.assertAlmostEqual(rec["detail"]["gap_min"], 1.0, delta=0.2)
+
+    def test_retro_close_large_gap(self):
+        # Повисший старт час назад (порог 10 минут по умолчанию):
+        # ретро-закрытие задним числом, затем новая сессия
+        ts = _ts_minutes_ago(60)
+        marker = "сессия old12345 от 2026-12-14"
+        _write_event(self.journal, "session_start",
+                     ts=ts,
+                     detail={"session_id": "old12345-6789",
+                             "marker": marker})
+        rec = start_session(self.root)
+        events = read_events(self.journal)
+        # последняя запись — новый старт, перед ней — ретро-закрытие
+        self.assertEqual(rec["op"], "session_start")
+        self.assertEqual(events[-2]["op"], "session_close")
+        close_ev = events[-2]
+        self.assertEqual(close_ev["result"], "assumed")
+        self.assertEqual(close_ev["detail"]["session_id"],
+                         "old12345-6789")
+        # маркер скопирован, а не пересобран от момента закрытия
+        self.assertEqual(close_ev["detail"]["marker"], marker)
+        # ts закрытия = момент последнего события сессии
+        self.assertEqual(close_ev["ts"], ts)
+        self.assertEqual(close_ev["detail"]["closed_by"], "next_start")
+        # новая сессия: prev_end = ts ретро-закрытия
+        detail = rec["detail"]
+        self.assertNotEqual(detail["session_id"], "old12345-6789")
         self.assertEqual(detail["prev_end"], ts)
+
+    def test_retro_close_uses_last_activity_ts(self):
+        # Ретро-закрытие ставится на последнее событие сессии,
+        # а не на её старт
+        start_ts = _ts_minutes_ago(60)
+        barrier_ts = _ts_minutes_ago(20)
+        _write_event(self.journal, "session_start",
+                     ts=start_ts, detail={"session_id": "sid-2"})
+        _write_event(self.journal, "barrier_run_end",
+                     ts=barrier_ts, detail={"command": "мерж"})
+        start_session(self.root)
+        events = read_events(self.journal)
+        close_ev = events[-2]
+        self.assertEqual(close_ev["op"], "session_close")
+        self.assertEqual(close_ev["ts"], barrier_ts)
 
 
 class TestCloseSession(LoggerTestCase):
@@ -302,24 +372,46 @@ class TestCloseSession(LoggerTestCase):
         self.assertEqual(len(events), 2)
         self.assertEqual(events[1]["detail"]["session_id"], "abc-123")
 
+    def test_retro_close_with_ts_and_result(self):
+        # Ручное задним числом: ts и result передаются вызывающим
+        ts = _ts_minutes_ago(30)
+        rec = close_session("abc-123", root=self.root, ts=ts,
+                            result="assumed")
+        self.assertEqual(rec["result"], "assumed")
+        self.assertEqual(rec["ts"], ts)
+        # маркер построен от переданного ts, не от текущего момента
+        expected_date = ts[:10]
+        self.assertIn(expected_date, rec["detail"]["marker"])
+
+
 
 class TestFullCycle(LoggerTestCase):
-    def test_start_close_start_resumed(self):
+    def test_start_close_start(self):
         first = start_session(self.root)
-        self.assertFalse(first["detail"]["resumed"])
         sid = first["detail"]["session_id"]
         close_session(sid, root=self.root)
         second = start_session(self.root)
         detail = second["detail"]
-        # мгновенный рестарт: пауза доли минуты, resumed=True
-        self.assertTrue(detail["resumed"])
-        self.assertEqual(detail["gap_min"], 0.0)
         # новый id не совпадает со старым
         self.assertNotEqual(detail["session_id"], sid)
         # prev_end = ts закрытия первой сессии
         events = read_events(self.journal)
         self.assertEqual(events[1]["op"], "session_close")
         self.assertEqual(detail["prev_end"], events[1]["ts"])
+
+    def test_resume_keeps_session_identity(self):
+        # Перезапуск продолжает ту же сессию: id и маркер общие
+        first = start_session(self.root)
+        sid = first["detail"]["session_id"]
+        marker = first["detail"]["marker"]
+        rec = start_session(self.root)
+        # два старта подряд: второй должен стать перезапуском
+        self.assertEqual(rec["op"], "session_resume")
+        self.assertEqual(rec["detail"]["session_id"], sid)
+        self.assertEqual(rec["detail"]["marker"], marker)
+        # в журнале нет закрытия — сессия всё ещё одна
+        ops = [e["op"] for e in read_events(self.journal)]
+        self.assertNotIn("session_close", ops)
 
 
 class TestSettingsApplied(LoggerTestCase):
@@ -340,25 +432,32 @@ class TestSettingsApplied(LoggerTestCase):
         self.assertEqual(Path(journal_path(self.root)).parent.name,
                          ".custom_logs")
 
-    def test_custom_resume_limit(self):
-        # Порог 0.1 мин: пауза в минуту — уже не продолжение
+    def test_custom_resume_limit_retro_close(self):
+        # Порог 0.1 мин: повисший старт минуту назад — уже
+        # не перезапуск, а ретро-закрытие
         ts = _ts_minutes_ago(1)
-        _write_event(self.journal, "session_close",
+        _write_event(self.journal, "session_start",
                      ts=ts, detail={"session_id": "old"})
         self._save(session_resume_gap_min=0.1)
         rec = start_session(self.root)
-        self.assertFalse(rec["detail"]["resumed"])
+        self.assertEqual(rec["op"], "session_start")
+        events = read_events(self.journal)
+        self.assertEqual(events[-2]["op"], "session_close")
+        self.assertEqual(events[-2]["result"], "assumed")
 
-    def test_wide_resume_limit(self):
-        # Порог сутки: пауза в 20 часов — всё ещё продолжение
+    def test_wide_resume_limit_still_resume(self):
+        # Порог сутки: повисший старт 20 часов назад —
+        # всё ещё перезапуск
         ts = _ts_minutes_ago(20 * 60)
-        _write_event(self.journal, "session_close",
-                     ts=ts, detail={"session_id": "old"})
+        _write_event(self.journal, "session_start",
+                     ts=ts,
+                     detail={"session_id": "old",
+                             "marker": "сессия old от 2026-12-13"})
         self._save(session_resume_gap_min=24 * 60)
         rec = start_session(self.root)
-        detail = rec["detail"]
-        self.assertTrue(detail["resumed"])
-        self.assertAlmostEqual(detail["gap_min"], 1200.0, delta=0.2)
+        self.assertEqual(rec["op"], "session_resume")
+        self.assertAlmostEqual(rec["detail"]["gap_min"], 1200.0,
+                               delta=0.2)
 
 
 if __name__ == "__main__":

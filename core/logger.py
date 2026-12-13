@@ -1,15 +1,24 @@
+# core/logger.py
 """Журнал сессий NGA.
 
 JSONL-журнал событий в папке .nga_logs (имя из настроек) внутри
 корня проекта. Папка исключена в .gitignore, в коммиты и Хранилище
 не попадает.
 
+Модель сессий: сессия открывается при старте программы и закрывается
+НЕ при выходе, а при следующем запуске. Если пауза между выходом и
+новым запуском не больше session_resume_gap_min (настройка), это
+считается перезапуском (session_resume) и сессия продолжается.
+Если пауза больше — повисшая сессия закрывается задним числом
+(ts = момент её последнего события, result: assumed), затем
+открывается новая.
+
 Отвечает за:
 - append_event() — дописать событие (ошибка ФС → None, без падений)
 - read_events() — прочитать события (битые строки пропускаются)
-- read_last_session() — последнее событие сессии (start/close)
-- start_session() — открыть сессию (перекурок/пауза, свежесть архива)
-- close_session() — закрыть сессию
+- read_last_session() — последнее событие сессии (start/resume/close)
+- start_session() — открыть сессию (перезапуск, ретро-закрытие)
+- close_session() — закрыть сессию вручную
 - session_marker() — человекочитаемый маркер сессии
 - latest_archive_mtime() — mtime самого свежего архива
 - format_events_human() — человекочитаемый рендер журнала
@@ -31,11 +40,12 @@ from core import settings as app_settings
 JOURNAL_FILE = 'sessions.jsonl'
 
 # Операции, считающиеся событиями сессии (для read_last_session)
-_SESSION_OPS = ('session_start', 'session_close')
+_SESSION_OPS = ('session_start', 'session_resume', 'session_close')
 
 # Человекочитаемые названия операций для format_events_human()
 OP_LABELS = {
     'session_start': 'старт сессии',
+    'session_resume': 'перезапуск сессии',
     'session_close': 'закрытие сессии',
     'barrier_run_start': 'барьер: старт прогона',
     'barrier_run_end': 'барьер: завершение прогона',
@@ -92,9 +102,8 @@ def append_event(op, detail=None, path=None,
     системы (нет папки-родителя, путь занят файлом и т.п.) —
     не исключение: возвращается None.
 
-    ts — готовое ISO-время события; None → текущее время.
-    Параметр добавлен на этапе B: маркер сессии строится от того
-    же ts, что и само событие, без рассинхрона на границе секунд.
+    ts — готовое ISO-время события; None → текущее время. Задним
+    числом пишутся ретро-закрытия повисших сессий.
 
     Возвращает:
     - dict записанного события при успехе
@@ -153,7 +162,7 @@ def read_events(path=None):
 
 
 def read_last_session(path=None):
-    """Последнее событие сессии (start/close) в журнале или None."""
+    """Последнее событие сессии (start/resume/close) или None."""
     last = None
     for event in read_events(path):
         if event.get('op') in _SESSION_OPS:
@@ -193,31 +202,130 @@ def latest_archive_mtime(root=None):
     return int(newest)
 
 
-def _minutes_since(ts):
-    """Минуты от момента ts до текущего времени (округление 0.1)."""
+def _parse_ts(ts):
+    """ISO-время → datetime; нечитаемое → None. Наивное → локальное."""
     try:
         dt = datetime.fromisoformat(ts)
-        now = datetime.now().astimezone()
-        if dt.tzinfo is None:
-            dt = dt.astimezone()
-        return round((now - dt).total_seconds() / 60.0, 1)
     except (TypeError, ValueError):
         return None
+    if dt.tzinfo is None:
+        dt = dt.astimezone()
+    return dt
+
+
+def _minutes_between(ts_a, ts_b):
+    """Минуты от ts_a до ts_b (округление 0.1); нечитаемое → None."""
+    dt_a = _parse_ts(ts_a)
+    dt_b = _parse_ts(ts_b)
+    if dt_a is None or dt_b is None:
+        return None
+    return round((dt_b - dt_a).total_seconds() / 60.0, 1)
+
+
+def _minutes_since(ts):
+    """Минуты от момента ts до текущего времени (округление 0.1)."""
+    return _minutes_between(ts, _now_ts())
+
+
+def _resume_limit():
+    """Порог перезапуска в минутах из настроек (по умолчанию 10)."""
+    try:
+        return float(_current_settings().get('session_resume_gap_min',
+                                             10))
+    except (TypeError, ValueError):
+        return 10.0
+
+
+def _last_activity_ts(events, since):
+    """ts последнего события с момента since (включительно).
+
+    Учитываются все события журнала, включая барьерные: активность
+    сессии — это любая запись. Нечитаемые ts пропускаются.
+    """
+    start_dt = _parse_ts(since)
+    last_ts = None
+    for event in events:
+        ts = event.get('ts')
+        dt = _parse_ts(ts)
+        if dt is None:
+            continue
+        if start_dt is not None and dt < start_dt:
+            continue
+        last_ts = ts
+    return last_ts
+
+
+def _session_detail(event):
+    """detail события-сессии как словарь; иначе пустой словарь."""
+    detail = event.get('detail')
+    if isinstance(detail, dict):
+        return detail
+    return {}
+
+
+def _handle_hanging_start(events, last, path):
+    """Разобрать повисший session_start перед новым стартом.
+
+    Если пауза от последнего события повисшей сессии не больше
+    порога — писать session_resume с тем же session_id и маркером
+    (сессия продолжается). Иначе — ретро-закрытие задним числом:
+    ts = момент последнего события сессии, result: assumed,
+    closed_by: next_start.
+
+    Возвращает:
+    - dict события session_resume при перезапуске
+    - dict события session_close при ретро-закрытии
+      (None только если запись не удалась)
+    """
+    detail = _session_detail(last)
+    session_id = detail.get('session_id')
+    marker = detail.get('marker')
+    if not marker:
+        marker = session_marker(session_id, last.get('ts'))
+    end_ts = _last_activity_ts(events, since=last.get('ts'))
+    gap_min = _minutes_between(end_ts, _now_ts())
+    if gap_min is not None and gap_min <= _resume_limit():
+        return append_event('session_resume', detail={
+            'session_id': session_id,
+            'marker': marker,
+            'gap_min': gap_min,
+        }, path=path)
+    close_ts = end_ts if end_ts else last.get('ts')
+    if not close_ts:
+        close_ts = _now_ts()
+    return append_event('session_close', severity='info',
+                        result='assumed',
+                        detail={
+                            'session_id': session_id,
+                            'marker': marker,
+                            'closed_by': 'next_start',
+                        }, path=path, ts=close_ts)
+
 
 
 def start_session(root=None, path=None):
-    """Начать сессию: событие session_start в журнал.
+    """Начать сессию: событие session_start или session_resume.
 
-    detail:
+    Логика:
+    - последнее событие сессии — session_start (сессия повисла,
+      выхода не было): пауза от последнего события этой сессии
+      не больше session_resume_gap_min → session_resume с тем же
+      session_id; больше порога или пауза нечитаема → ретро-закрытие
+      задним числом (result: assumed) и новая сессия;
+    - последнее событие — session_close или журнал пуст → обычный
+      старт новой сессии.
+
+    detail при старте:
     - session_id — uuid4, новый на каждую сессию
-    - marker — человекочитаемый маркер (см. session_marker)
-    - resumed — True, если предыдущая сессия закрыта с паузой
-      не больше session_resume_gap_min (настройка)
-    - prev_end — ts последнего события сессии или None
-    - gap_min — пауза в минутах (округление 0.1) или None;
-      None и при пустом журнале, и при повисшем session_start
-      (жёсткий рестарт — паузу не считаем)
+    - marker — человекочитаемый маркер; дата в маркере — дата
+      рождения сессии, при перезапусках не пересчитывается
+    - prev_end — ts закрытия предыдущей сессии или None
+    - gap_min — пауза от закрытия в минутах (округление 0.1)
+      или None
     - archive_mtime — mtime свежего архива или None
+
+    Поле resumed убрано: перезапуск теперь отдельная операция
+    session_resume, а не флаг в session_start.
 
     Возвращает:
     - dict записанного события при успехе
@@ -227,24 +335,28 @@ def start_session(root=None, path=None):
         root = _nga_root()
     if path is None:
         path = journal_path(root)
-    last = read_last_session(path)
-    prev_end = last.get('ts') if last else None
+    events = read_events(path)
+    last = None
+    for event in events:
+        if event.get('op') in _SESSION_OPS:
+            last = event
+    if last is not None and last.get('op') == 'session_start':
+        resolved = _handle_hanging_start(events, last, path)
+        if resolved is not None and \
+                resolved.get('op') == 'session_resume':
+            return resolved
+        last = resolved
+
+    prev_end = None
     gap_min = None
-    resumed = False
     if last is not None and last.get('op') == 'session_close':
+        prev_end = last.get('ts')
         gap_min = _minutes_since(prev_end)
-        try:
-            limit = float(_current_settings().get(
-                'session_resume_gap_min', 10))
-        except (TypeError, ValueError):
-            limit = 10.0
-        resumed = gap_min is not None and gap_min <= limit
     ts = _now_ts()
     session_id = str(uuid.uuid4())
     detail = {
         'session_id': session_id,
         'marker': session_marker(session_id, ts),
-        'resumed': resumed,
         'prev_end': prev_end,
         'gap_min': gap_min,
         'archive_mtime': latest_archive_mtime(root),
@@ -253,12 +365,22 @@ def start_session(root=None, path=None):
                         ts=ts)
 
 
-def close_session(session_id, root=None, path=None):
-    """Закрыть сессию: событие session_close в журнал.
+def close_session(session_id, root=None, path=None, ts=None,
+                  result='ok'):
+    """Закрыть сессию вручную.
 
-    session_id — id сессии из start_session (может быть None).
-    Повторный вызов не запрещён: в журнале появляются два close.
-    detail несёт session_id и человекочитаемый маркер.
+    При выходе из программы закрытие НЕ пишется: сессия остаётся
+    повисшей, и её судьбу решает следующий запуск (см. start_session).
+    Эта функция остаётся для ручного закрытия и тестов.
+
+    session_id — id закрываемой сессии (может быть None).
+    ts — момент закрытия задним числом (None → текущее время).
+    result — 'ok' для честного закрытия; 'assumed' для
+    ретро-закрытия.
+
+    detail несёт session_id и человекочитаемый маркер. Дата маркера
+    строится от ts: при ретро-закрытии вызывающий передаёт свой ts
+    или готовый маркер сессии.
 
     Возвращает:
     - dict записанного события при успехе
@@ -266,13 +388,13 @@ def close_session(session_id, root=None, path=None):
     """
     if path is None:
         path = journal_path(root)
-    ts = _now_ts()
+    ts = ts if ts else _now_ts()
     detail = {
         'session_id': session_id,
         'marker': session_marker(session_id, ts),
     }
     return append_event('session_close', detail=detail, path=path,
-                        ts=ts)
+                        ts=ts, result=result)
 
 
 def session_marker(session_id, ts):
