@@ -26,7 +26,7 @@ history.json
 conversations/
 nga.lock
 docs/help/commands/NGA_capsule_*.md
-
+.nga_logs/
 
 # IDE / OS
 .vscode/
