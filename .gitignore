@@ -46,7 +46,7 @@ settings.json
 # Локальные инструменты разработчика (не часть NGA)
 restart_nga.bat
 .last_project
-
+.nga_logs/
 archives/
 projects_trash.json
 vault/

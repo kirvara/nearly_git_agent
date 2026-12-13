@@ -17,6 +17,17 @@
 
 import tkinter as tk
 
+from core import logger as session_logger
+
+
+def _destroy(gui):
+    """Записать session_close и уничтожить главное окно."""
+    try:
+        session_logger.close_session(getattr(gui.agent, 'session_id', None))
+    except Exception as e:
+        print(f'Журнал сессий: ошибка при закрытии сессии: {e}')
+    gui.root.destroy()
+
 
 def on_closing(gui):
     """Закрытие окна.
@@ -36,7 +47,7 @@ def on_closing(gui):
         gui._archive_timer_id = None
 
     if not gui.settings_data.get('archive_on_close', True):
-        gui.root.destroy()
+        _destroy(gui)
         return
 
     ask = gui.settings_data.get('archive_on_close_ask', True)
@@ -47,14 +58,14 @@ def on_closing(gui):
             gui._schedule_archive_tick()
             return
         if answer == 'exit_no_archive':
-            gui.root.destroy()
+            _destroy(gui)
             return
 
     if not archive_on_close_now(gui):
         gui._schedule_archive_tick()
         return
 
-    gui.root.destroy()
+    _destroy(gui)
 
 
 def archive_on_close_now(gui) -> bool:
@@ -212,7 +223,7 @@ def show_close_archive_dialog(gui) -> str:
         command=lambda: close('cancel'),
         bg='#3498db',
         fg='white',
-        font=('Segoe UI', 10),
+        font=('Segoe UI', 10, 'bold'),
         padx=20, pady=5,
         bd=0,
         cursor='hand2',
