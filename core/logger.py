@@ -365,6 +365,25 @@ def start_session(root=None, path=None):
                         ts=ts)
 
 
+def _find_session_marker(events, session_id):
+    """Маркер сессии из последнего события-сессии с этим id.
+
+    Дата рождения сессии не пересчитывается: маркер берётся
+    готовым из журнала. Сессия не найдена → None (вызывающий
+    строит маркер сам).
+    """
+    if session_id is None:
+        return None
+    marker = None
+    for event in events:
+        if event.get('op') not in _SESSION_OPS:
+            continue
+        detail = _session_detail(event)
+        if detail.get('session_id') == session_id:
+            marker = detail.get('marker') or marker
+    return marker
+
+
 def close_session(session_id, root=None, path=None, ts=None,
                   result='ok'):
     """Закрыть сессию вручную.
@@ -378,20 +397,23 @@ def close_session(session_id, root=None, path=None, ts=None,
     result — 'ok' для честного закрытия; 'assumed' для
     ретро-закрытия.
 
-    detail несёт session_id и человекочитаемый маркер. Дата маркера
-    строится от ts: при ретро-закрытии вызывающий передаёт свой ts
-    или готовый маркер сессии.
-
+    detail несёт session_id и человекочитаемый маркер. Маркер
+    берётся из последнего события этой сессии в журнале (дата
+    рождения сессии заморожена); если сессия в журнале не найдена —
+    строится от ts.
     Возвращает:
     - dict записанного события при успехе
     - None при ошибке записи
     """
     if path is None:
         path = journal_path(root)
+    marker = _find_session_marker(read_events(path), session_id)
     ts = ts if ts else _now_ts()
+    if not marker:
+        marker = session_marker(session_id, ts)
     detail = {
         'session_id': session_id,
-        'marker': session_marker(session_id, ts),
+        'marker': marker,
     }
     return append_event('session_close', detail=detail, path=path,
                         ts=ts, result=result)

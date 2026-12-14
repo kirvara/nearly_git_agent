@@ -17,15 +17,13 @@
 
 import tkinter as tk
 
-from core import logger as session_logger
-
 
 def _destroy(gui):
-    """Записать session_close и уничтожить главное окно."""
-    try:
-        session_logger.close_session(getattr(gui.agent, 'session_id', None))
-    except Exception as e:
-        print(f'Журнал сессий: ошибка при закрытии сессии: {e}')
+    """Уничтожить главное окно.
+
+    Запись session_close при выходе НЕ выполняется: сессия остаётся
+    повисшей, её судьбу решает следующий запуск (core/logger.py).
+    """
     gui.root.destroy()
 
 
