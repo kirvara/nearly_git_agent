@@ -6,15 +6,25 @@
 - archive_on_close_now(gui) -> bool — синхронная архивация при закрытии;
 - show_close_syntax_dialog(gui, issues) -> str — F-диалог для syntax;
 - show_close_error_dialog(gui, title, message) -> bool — F-диалог для pc/cloud;
-- show_close_archive_dialog(gui) -> str — основной диалог [Архивировать/Выход/Отмена].
+- show_close_archive_dialog(gui) -> str — основной диалог [Архивировать/Выход/Отмена];
+- install_end_session_handler(gui) — перехват завершения сеанса Windows
+  (WM_QUERYENDSESSION/WM_ENDSESSION);
+- restore_wndproc() — вернуть родную оконную процедуру перед destroy().
 
 Логика:
 - archive_on_close=False — закрываемся сразу;
 - archive_on_close_ask=True — диалог [Архивировать] [Выход без архивации] [Отмена];
 - иначе — архивируем молча;
 - при syntax/pc/cloud — F-диалог, «Отмена» отменяет закрытие.
+
+Завершение сеанса (Завершение работы, выход из учётной записи):
+записывается session_close с result: 'ok' — без диалогов и архивации
+(на реакцию системы у приложения секунды). Крестик поведение
+не меняет: сессия остаётся повисшей, её судьбу решает следующий
+запуск (core/logger.py).
 """
 
+import sys
 import tkinter as tk
 
 
@@ -23,7 +33,10 @@ def _destroy(gui):
 
     Запись session_close при выходе НЕ выполняется: сессия остаётся
     повисшей, её судьбу решает следующий запуск (core/logger.py).
+    Исключение — завершение сеанса: там session_close с result: 'ok'
+    пишет обработчик WM_ENDSESSION (см. install_end_session_handler).
     """
+    restore_wndproc()
     gui.root.destroy()
 
 
@@ -235,3 +248,126 @@ def show_close_archive_dialog(gui) -> str:
 
     dialog.wait_window()
     return result['answer']
+
+
+# ==================== Завершение сеанса Windows ====================
+
+if sys.platform == 'win32':
+    import ctypes
+    WM_QUERYENDSESSION = 0x0011
+    WM_ENDSESSION = 0x0016
+    GWLP_WNDPROC = -4
+    _user32 = ctypes.windll.user32
+    WNDPROC = ctypes.WINFUNCTYPE(
+        ctypes.c_ssize_t,
+        ctypes.c_void_p,
+        ctypes.c_uint,
+        ctypes.c_size_t,
+        ctypes.c_ssize_t,
+    )
+    _user32.CallWindowProcW.restype = ctypes.c_ssize_t
+    _user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    _user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+    _user32.GetParent.restype = ctypes.c_ssize_t
+    _user32.GetParent.argtypes = [ctypes.c_void_p]
+    GA_ROOT = 2
+    _user32.GetAncestor.restype = ctypes.c_ssize_t
+    _user32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+
+    _user32.GetWindowLongPtrW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+    ]
+    _user32.SetWindowLongPtrW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+    ]
+    _user32.CallWindowProcW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_uint,
+        ctypes.c_size_t,
+        ctypes.c_ssize_t,
+    ]
+
+
+# Держим глобально: если отпустить, GC уничтожит колбэк,
+# и оконная процедура укажет в мёртвую память.
+_prev_wndproc = None
+_shutdown_hwnd = None
+_shutdown_closed = False
+
+
+def _write_shutdown_close(gui):
+    """Однократно записать session_close (result: 'ok') в журнал.
+
+    Без диалогов и архивации: на реакцию системы у приложения
+    секунды, синхронная архивация сюда не укладывается.
+    """
+    global _shutdown_closed
+    if _shutdown_closed:
+        return
+    _shutdown_closed = True
+    try:
+        from core.logger import close_session
+        close_session(getattr(gui.agent, 'session_id', None), result='ok')
+    except Exception:
+        pass
+
+
+def _make_end_session_proc(gui, orig):
+    def _proc(hwnd, msg, wparam, lparam):
+        if msg == WM_QUERYENDSESSION:
+            # Разрешаем завершение; закрывать рано — его можно отменить.
+            return 1
+        if msg == WM_ENDSESSION and wparam:
+            # Сеанс завершается окончательно: фиксируем сессию.
+            _write_shutdown_close(gui)
+        return _user32.CallWindowProcW(orig, hwnd, msg, wparam, lparam)
+    return _proc
+
+
+def install_end_session_handler(gui):
+    """Поймать завершение сеанса Windows (Завершение работы,
+    выход из учётной записи).
+
+    Tkinter не пробрасывает WM_QUERYENDSESSION/WM_ENDSESSION,
+    поэтому оконная процедура рамки главного окна подменяется
+    вручную через SetWindowLongPtrW.
+    """
+    global _prev_wndproc, _shutdown_hwnd
+    if sys.platform != 'win32':
+        return
+    try:
+        # winfo_id() в разных сборках Tk отдаёт то дочернее окно Tcl,
+        # то само окно-рамку; GetAncestor(GA_ROOT) поднимает до
+        # верхнего окна в обоих случаях.
+        raw = gui.root.winfo_id()
+        hwnd = _user32.GetAncestor(raw, GA_ROOT)
+        if not hwnd:
+            print(f'shutdown-hook: GetAncestor вернул 0 (raw={raw:#x})')
+            return
+        old = _user32.GetWindowLongPtrW(hwnd, GWLP_WNDPROC)
+        print(f'shutdown-hook: hwnd={hwnd:#x}, old_wndproc={old:#x}')
+        if not old:
+            print('shutdown-hook: GetWindowLongPtrW вернул 0 — не установлено')
+            return
+        _prev_wndproc = WNDPROC(_make_end_session_proc(gui, old))
+        _shutdown_hwnd = hwnd
+        _user32.SetWindowLongPtrW(hwnd, GWLP_WNDPROC, _prev_wndproc)
+    except Exception as e:
+        print(f'shutdown-hook: установка не удалась: {e}')
+
+
+def restore_wndproc():
+    """Вернуть родную оконную процедуру перед destroy()."""
+    global _prev_wndproc, _shutdown_hwnd
+    if sys.platform != 'win32' or _prev_wndproc is None:
+        return
+    try:
+        _user32.SetWindowLongPtrW(
+            _shutdown_hwnd, GWLP_WNDPROC, _prev_wndproc)
+    except Exception:
+        pass
+    _prev_wndproc = None

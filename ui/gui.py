@@ -91,6 +91,8 @@ class NearlyGitAgentGUI:
         self.root.bind('<Control-F5>', lambda e: self._on_restart())
 
         self.root.protocol('WM_DELETE_WINDOW', self.on_closing)
+        from ui.close_ui import install_end_session_handler
+        install_end_session_handler(self)
 
         self.update_layout_indicator()
 
