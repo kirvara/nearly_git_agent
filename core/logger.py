@@ -340,12 +340,13 @@ def start_session(root=None, path=None):
     for event in events:
         if event.get('op') in _SESSION_OPS:
             last = event
-    if last is not None and last.get('op') == 'session_start':
+    if last is not None and last.get('op') in ('session_start', 'session_resume'):
         resolved = _handle_hanging_start(events, last, path)
         if resolved is not None and \
                 resolved.get('op') == 'session_resume':
             return resolved
         last = resolved
+
 
     prev_end = None
     gap_min = None
