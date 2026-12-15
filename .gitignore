@@ -43,6 +43,7 @@ dev.mode
 settings.json
 .nga_versions.json
 .nga/
+.nga_logs/
 # Локальные инструменты разработчика (не часть NGA)
 restart_nga.bat
 .last_project
