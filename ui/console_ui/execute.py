@@ -30,7 +30,12 @@ core.git_state.dirty_status (единый источник с диалогом �
 и выводится отчёт со списком файлов и подсказкой по разрешению
 (через on_done у background.run_job).
 
-Поведение 1:1 с ui/console_tab.py:
+Предупреждение о перезапуске: после merge, pull и switch, если
+операция затронула файлы самой программы (ui/, core/, main.py),
+в консоль выводится напоминание перезапустить NGA — работающее
+приложение живёт по коду, загруженному при запуске.
+
+Поведение вывода:
 - console_clear_before_show для `покажи`;
 - запись `> команда`;
 - on_closing, если агент завершился.
@@ -138,6 +143,60 @@ def _run_tests(gui, arg):
         cwd=project_root,
         title='Тесты',
     )
+
+def _run_launch(gui, rest):
+    """Фоновая команда `запусти <программа> [аргументы...]`.
+
+    Раньше уходила в gui.agent.execute (синхронно, capture_output,
+    таймаут 30 сек) и замораживала UI на всё время процесса.
+    Теперь идёт через background.run_job: UI жив, вывод построчно,
+    таймаута нет — длинные задания возможны.
+
+    Разбор аргументов: пробелы разделяют, двойные кавычки склеивают
+    токен (пути с пробелами). Обратные слэши Windows не экранируются.
+    """
+    argv = _split_argv(rest)
+    if not argv:
+        _append(gui, 'Использование: запусти <программа> [аргументы...]\n\n')
+        return
+
+    title = 'запусти ' + argv[0]
+
+    def on_done(rc):
+        if rc == -1:
+            return  # ОШИБКА ЗАПУСКА уже напечатана строками процесса.
+
+    background.run_job(
+        gui,
+        argv=argv,
+        title=title,
+        on_done=on_done,
+    )
+
+
+def _split_argv(text):
+    """Разбить строку на argv: пробелы — разделители, кавычки — вместе.
+
+    Простой разбор без shlex: shlex в posix-режиме съедает обратные
+    слэши в путях Windows (C:\\Users), а без posix оставляет кавычки
+    в токенах. Поддержан один случай: двойные кавычки вокруг токена.
+    """
+    tokens = []
+    buf = []
+    in_quotes = False
+    for ch in text:
+        if ch == '"':
+            in_quotes = not in_quotes
+            continue
+        if ch in ' \t' and not in_quotes:
+            if buf:
+                tokens.append(''.join(buf))
+                buf = []
+            continue
+        buf.append(ch)
+    if buf:
+        tokens.append(''.join(buf))
+    return tokens
 
 
 def _run_git_readonly(gui, git_args):
@@ -251,18 +310,35 @@ def _start_git_job(gui, cmd, git_args):
     message = _GIT_CONFIRM_MESSAGES.get(cmd.name)
     warning = _GIT_CONFIRM_WARNINGS.get(cmd.name)
 
-    # После merge и pull при неуспехе проверяем конфликты
-    # и выводим отчёт (UI-поток, через on_done).
+    cwd = getattr(gui, 'project_root', None)
+
+    # Предупреждение о перезапуске: merge/pull/switch могут менять
+    # файлы самой программы. Фиксируем HEAD до операции; после —
+    # сравниваем и при затронутых исходниках предупреждаем.
     on_done = None
-    if cmd.name in ('merge', 'pull'):
+    if cmd.name in ('merge', 'pull', 'switch'):
+        old_head = git_ops.git_head_hash(cwd=cwd)
+
         def on_done(rc):
-            """Вызывается из run_job по завершении merge/pull."""
+            """Вызывается из run_job по завершении merge/pull/switch."""
             _report_merge_conflicts(gui, rc)
+            if rc != 0:
+                return
+            new_head = git_ops.git_head_hash(cwd=cwd)
+            if not old_head or not new_head or new_head == old_head:
+                return
+            files = git_ops.changed_files_between(old_head, new_head, cwd=cwd)
+            if git_ops.touches_program_sources(files):
+                _append(gui, (
+                    'Изменены файлы самой программы '
+                    '(ui/, core/, main.py).\n'
+                    'Перезапустите NGA, чтобы изменения вступили в силу.\n\n'
+                ))
 
     background.run_job(
         gui,
         argv=git_args,
-        cwd=getattr(gui, 'project_root', None),
+        cwd=cwd,
         title=title,
         confirm=confirm,
         confirm_word=confirm_word,
@@ -486,6 +562,12 @@ def execute_console_command(gui):
     if cmd_name == 'git':
         _append(gui, f'> {command}\n')
         _run_git(gui, cmd_arg)
+        return
+
+    # запусти — фоново (не через агента: тот выполняет синхронно).
+    if cmd_name == 'запусти':
+        _append(gui, f'> {command}\n')
+        _run_launch(gui, cmd_arg)
         return
 
     # Остальное — как раньше, через агента.

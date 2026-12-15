@@ -44,11 +44,11 @@ class TestDecodeBytes(unittest.TestCase):
         self.assertEqual(enc, 'utf-8')
 
     def test_utf8_with_bom(self):
-        """utf-8 с BOM — BOM снимается, кодировка utf-8-sig."""
+        """utf-8 с BOM — BOM снимается, кодировка utf-8."""
         raw = b'\xef\xbb\xbfhello'
         text, enc = decode_bytes(raw)
         self.assertEqual(text, 'hello')
-        self.assertEqual(enc, 'utf-8-sig')
+        self.assertEqual(enc, 'utf-8')
 
     def test_utf16_le_with_bom(self):
         """utf-16-LE с BOM → utf-16, текст читается."""

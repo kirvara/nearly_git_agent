@@ -48,6 +48,12 @@ class FileOpsMixin:
             self._panel._notify_modified()
             self._status.show_text('Форма применена (не сохранено)')
 
+    def _ensure_trailing_newline(self):
+        """Дописать перевод строки в конец текста, если его нет."""
+        text = self._panel.text.get('1.0', 'end-1c')
+        if text and not text.endswith('\n'):
+            self._panel.text.insert('end', '\n')
+
     def save(self):
         """Сохранить текущее содержимое на диск."""
         block = self._syntax_block_message()
@@ -58,6 +64,7 @@ class FileOpsMixin:
             self._update_buttons()
             return
 
+        self._ensure_trailing_newline()
         ok, error = self._panel.save_to_disk()
 
         if ok:
@@ -107,6 +114,7 @@ class FileOpsMixin:
                     'Анализатор кода', block, parent=self._gui.root)
                 self._update_buttons()
                 return
+            self._ensure_trailing_newline()
             ok, error = self._panel.save_to_disk()
             if not ok:
                 self._status.show_error(
@@ -157,6 +165,7 @@ class FileOpsMixin:
                     'Анализатор кода', block, parent=self._gui.root)
                 self._update_buttons()
                 return False
+            self._ensure_trailing_newline()
             ok, error = self._panel.save_to_disk()
             if not ok:
                 self._status.show_error(

@@ -3,8 +3,11 @@
 """
 
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -170,31 +173,6 @@ class TestAgent(unittest.TestCase):
         result = self.agent.execute('коммит')
         self.assertIn('Использование', result)
 
-    def test_commit_calls_git_ops(self):
-        """'коммит <текст>' вызывает git_ops.git_commit (замокан)."""
-        with patch('core.agent.git_ops.git_commit') as mock_commit:
-            mock_commit.return_value = {
-                'success': True,
-                'stdout': '[master abc1234] feat: test',
-                'stderr': '',
-                'returncode': 0
-            }
-            result = self.agent.execute('коммит feat: test')
-        mock_commit.assert_called_once()
-        self.assertIn('feat: test', result)
-
-    def test_commit_error(self):
-        """'коммит' с ошибкой git — сообщение об ошибке."""
-        with patch('core.agent.git_ops.git_commit') as mock_commit:
-            mock_commit.return_value = {
-                'success': False,
-                'stdout': '',
-                'stderr': 'nothing to commit',
-                'returncode': 1
-            }
-            result = self.agent.execute('коммит feat: test')
-        self.assertIn('Ошибка', result)
-
     # ---- Тесты команды предложи-коммит ----
 
     def test_propose_commit_no_changes(self):
@@ -246,6 +224,103 @@ class TestAgent(unittest.TestCase):
         self.assertIn('feat(gui): новая кнопка', result)
         self.assertIn('Добавлена кнопка', result)
         self.assertIn('Изменения в ui/gui.py', result)
+
+
+class TestCommitReal(unittest.TestCase):
+    """Коммит в реальном tmp-репозитории: барьер и запись коммита.
+
+    Временный репозиторий на каждый тест, cwd переключается на него,
+    git вызывается по-настоящему. Проверяем фактическое состояние
+    репозитория, а не вызовы моков.
+    """
+
+    def setUp(self):
+        """Создать tmp-репозиторий и агента внутри него."""
+        self._old_cwd = os.getcwd()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name) / 'repo'
+        self.repo.mkdir()
+        self._git('init')
+        self._git('config', 'user.name', 'Test')
+        self._git('config', 'user.email', 'test@example.com')
+        os.chdir(self.repo)
+        self.agent = Agent()
+
+    def tearDown(self):
+        """Вернуть cwd и удалить tmp-репозиторий."""
+        os.chdir(self._old_cwd)
+        self.tmp.cleanup()
+
+    # -- Хелперы -------------------------------------------------------
+
+    def _git(self, *args):
+        """Вызвать git в tmp-репозитории; при ошибке — RuntimeError."""
+        result = subprocess.run(
+            ['git', *args],
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"git {' '.join(args)}: {result.stderr.strip()}"
+            )
+        return result.stdout
+
+    def _stage_file(self):
+        """Создать и проиндексировать файл, чтобы коммит был возможен."""
+        (self.repo / 'a.txt').write_text('x', encoding='utf-8')
+        self._git('add', 'a.txt')
+
+    def _head_hash(self):
+        """Хеш текущего HEAD (до первого коммита — пустая строка)."""
+        result = subprocess.run(
+            ['git', 'log', '-1', '--pretty=%H'],
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+        )
+        return result.stdout.strip() if result.returncode == 0 else ''
+
+    def _head_subject(self):
+        """Subject последнего коммита."""
+        return self._git('log', '-1', '--pretty=%s').strip()
+
+    # -- Реальный коммит ----------------------------------------------
+
+    def test_commit_with_body_creates_commit(self):
+        """'коммит <текст с телом>' реально создаёт коммит."""
+        self._stage_file()
+        message = (
+            'feat(git): проверить настоящий коммит\n\n'
+            'Реализован сквозной прогон от команды до git.\n'
+            'Тело присутствует, барьер RequireBody пропускает.'
+        )
+        result = self.agent.execute(f'коммит {message}')
+        self.assertEqual(
+            self._head_subject(), 'feat(git): проверить настоящий коммит'
+        )
+        self.assertIn('feat(git): проверить настоящий коммит', result)
+
+    def test_commit_empty_body_blocked(self):
+        """Пустое тело — барьер блокирует, HEAD не сдвинулся."""
+        self._stage_file()
+        before = self._head_hash()
+        result = self.agent.execute('коммит feat(git): пустое тело')
+        self.assertEqual(self._head_hash(), before)
+        self.assertIn('Ошибка', result)
+
+    def test_commit_error_no_changes(self):
+        """Тело есть, но индекс пуст — git возвращает ошибку."""
+        message = (
+            'feat(git): тест ошибки без изменений\n\n'
+            'Реализована проверка ошибки git на пустом индексе.\n'
+            'Репозиторий создан без проиндексированных файлов.'
+        )
+        result = self.agent.execute(f'коммит {message}')
+        self.assertIn('Ошибка', result)
 
 
 class TestBusyContext(unittest.TestCase):

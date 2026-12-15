@@ -56,7 +56,8 @@ def record_test_run(project_root, ok, path=None):
 
     ok=True — прогон успешен (открывает окно умного барьера),
     ok=False — прогон упал/оборван (барьер не открывает).
-    path — для тестов; по умолчанию штампы в каталоге данных агента.
+    path — путь к файлу штампов; для тестов. По умолчанию None:
+    штампы в каталоге данных агента.
     """
     if path is None:
         path = stamps_path()
@@ -91,10 +92,13 @@ def run_tests(
     project_root: str,
     timeout: int = 300,
     on_output: Callable[[str], None] | None = None,
+    path: str | None = None,
 ) -> VerifyReport:
     """Прогнать tests/run_tests.py и вернуть отчёт.
 
     on_output — необязательный колбэк для потокового вывода (Консоль).
+    path — путь к файлу штампов; для тестов. По умолчанию None:
+    штампы в каталоге данных агента. Боевое поведение не меняется.
     Возвращает VerifyReport: error при падении/таймауте, warning если
     нет раннера. По завершённому прогону пишет штамп (успех или
     падение); выходы по таймауту, ошибке запуска и отсутствию раннера
@@ -150,5 +154,5 @@ def run_tests(
             'TESTS_FAILED',
             'tests/run_tests.py',
             'Тесты не пройдены. Хвост вывода:\n' + _tail(out)))
-    record_test_run(project_root, ok)
+    record_test_run(project_root, ok, path=path)
     return report

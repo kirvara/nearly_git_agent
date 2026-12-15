@@ -7,6 +7,9 @@ Git-операции чтения состояния рабочего дерев
 - git_status_porcelain() — git status --porcelain (для парсинга путей)
 - git_diff() — получить текущие изменения
 - detect_scope() — определить область коммита по изменённым файлам
+
+- changed_files_between() — файлы, изменившиеся между двумя ревизиями
+- touches_program_sources() — затронуты ли исходники программы
 """
 
 from core.git_ops._base import _git
@@ -60,11 +63,10 @@ def git_diff(cwd=None):
 def detect_scope(cwd=None):
     """
     Определить область коммита по изменённым файлам.
-
     Правила (первое совпадение по списку изменённых путей):
     - ui/*           → gui
     - core/agent.py  → agent
-    - core/git_ops.py→ git
+    - core/git_ops/ → git
     - core/file_ops.py → files
     - core/shell_ops.py → shell
     - core/*         → core
@@ -94,7 +96,7 @@ def detect_scope(cwd=None):
     rules = [
         ('ui/', 'gui'),
         ('core/agent.py', 'agent'),
-        ('core/git_ops.py', 'git'),
+        ('core/git_ops/', 'git'),      # было: ('core/git_ops.py', 'git')
         ('core/file_ops.py', 'files'),
         ('core/shell_ops.py', 'shell'),
         ('core/', 'core'),
@@ -116,3 +118,40 @@ def detect_scope(cwd=None):
                     return scope
 
     return ''
+
+
+def changed_files_between(rev_from, rev_to, cwd=None):
+    """
+    Список файлов, изменившихся между двумя ревизиями.
+
+    git diff --name-only rev_from rev_to — результат операции
+    (merge, pull, switch), а не грязь рабочей копии.
+
+    Возвращает:
+    - list[str] относительных путей (через '/'), [] при ошибке
+    """
+    result = _git(['diff', '--name-only', rev_from, rev_to], cwd=cwd)
+    if not result['success']:
+        return []
+    files = []
+    for line in (result['stdout'] or '').splitlines():
+        path = line.strip().strip('"').replace('\\', '/')
+        if path:
+            files.append(path)
+    return files
+
+
+def touches_program_sources(paths):
+    """
+    Затрагивает ли список путей исходники самой программы.
+
+    Исходники: ui/*, core/*, main.py. Их изменения требуют
+    перезапуска приложения.
+
+    Возвращает:
+    - True/False
+    """
+    return any(
+        p.startswith('ui/') or p.startswith('core/') or p == 'main.py'
+        for p in paths
+    )

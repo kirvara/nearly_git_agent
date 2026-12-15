@@ -20,9 +20,10 @@ import hashlib
 import os
 import subprocess
 import threading
+import time
 import tkinter as tk
 
-from core import git_ops
+from core import git_ops, logger
 from core.verify.tests_runner import record_test_run, should_run_tests
 from ui.git.git_output import clear_git_output
 from ui.spinner import start_spinner, stop_spinner
@@ -147,8 +148,13 @@ def ensure_tests(gui, enabled, command_name, on_ready, on_blocked,
     Кэш с провалом — сохранённый отчёт заново и on_blocked
     (тесты не перезапускаются). Иначе — прогон, запись в кэш и
     штамп (успех или падение — любой завершённый прогон).
+    Все четыре события журнала барьера пишутся здесь; источник —
+    command_name.
     """
     if not enabled:
+        logger.append_event('barrier_skip_other',
+                            detail={'command': command_name,
+                                    'reason': 'disabled'})
         on_ready()
         return
 
@@ -165,6 +171,8 @@ def ensure_tests(gui, enabled, command_name, on_ready, on_blocked,
     except Exception:
         need = True
     if not need:
+        logger.append_event('barrier_skip_stamp',
+                            detail={'command': command_name})
         on_ready()
         return
 
@@ -172,11 +180,17 @@ def ensure_tests(gui, enabled, command_name, on_ready, on_blocked,
     if _cache_hit(gui, snapshot):
         cache = gui._test_barrier_cache
         if cache['returncode'] == 0:
+            logger.append_event('barrier_skip_other',
+                                detail={'command': command_name,
+                                        'reason': 'cache_ok'})
             gui.status_bar.config(
                 text='Тесты уже пройдены для этого состояния дерева.',
             )
             on_ready()
         else:
+            logger.append_event('barrier_skip_other',
+                                detail={'command': command_name,
+                                        'reason': 'cache_fail'})
             _write_fail(gui, cache['output'], fail_message)
             on_blocked()
         return
@@ -191,6 +205,13 @@ def ensure_tests(gui, enabled, command_name, on_ready, on_blocked,
                 pass
         ok = returncode == 0
         record_test_run(_cwd(g), ok)
+        logger.append_event(
+            'barrier_run_end',
+            severity='info' if ok else 'warning',
+            result='ok' if ok else 'fail',
+            detail={'command': command_name,
+                    'duration_s': round(time.monotonic() - t0, 1)},
+        )
         stop_spinner(
             g.git_status,
             text='Тесты OK' if ok else 'Тесты упали',
@@ -210,5 +231,8 @@ def ensure_tests(gui, enabled, command_name, on_ready, on_blocked,
             _write_fail(g, output, fail_message)
             on_blocked()
 
+    t0 = time.monotonic()
+    logger.append_event('barrier_run_start',
+                        detail={'command': command_name})
     gui._test_barrier_running = True
     run_tests_background(gui, command_name, _result)

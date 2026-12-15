@@ -14,6 +14,7 @@ import sys
 # Добавить корень проекта в sys.path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from core import logger as session_logger
 from core.agent import Agent
 from core.ollama_client import DEFAULT_MODEL, ensure_ollama
 from core.single_instance import acquire_lock
@@ -109,6 +110,13 @@ def main():
         from core import settings as app_settings
         app_settings.set_default_root(project_root)
  
+        # Журнал сессий: событие session_start в проекте.
+        # session_id сохраняем на агенте — close_ui запишет
+        # session_close при выходе.
+        rec = session_logger.start_session()
+        agent.session_id = (rec or {}).get('detail', {}).get(
+            'session_id')
+
         if use_gui:
             if not acquire_lock(project_root):
                 print('Программа уже запущена.')

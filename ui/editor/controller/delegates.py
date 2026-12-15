@@ -35,6 +35,21 @@ class DelegatesMixin:
         from ui.editor.formatting.helpers import apply_code_block
         apply_code_block(self)
 
+    def apply_lists(self, kind):
+        """Маркированный/нумерованный список: выделенные строки или строка курсора."""
+        if not self._panel.get_full_path():
+            return
+        text = self._panel.text
+        if str(text.cget('state')) == 'disabled':
+            self._status.show_text('Редактор в режиме "Только чтение"')
+            return
+        if kind == 'bullet':
+            from ui.editor.formatting.lists import toggle_bullet_list
+            toggle_bullet_list(self)
+        else:
+            from ui.editor.formatting.lists import toggle_numbered_list
+            toggle_numbered_list(self)
+
     def format_80_chars(self):
         """Разбить выделенные строки по 80 символов (по пробелу)."""
         from ui.editor.formatting.helpers import format_80_chars

@@ -3,7 +3,8 @@
 
 Публичный API пакета:
 - базовая инфраструктура (GIT_PREFIX, _git, run_git_args) — из _base;
-- чтение состояния дерева (status, diff, detect_scope) — из status;
+- чтение состояния дерева (status, diff, detect_scope, файлы между
+  ревизиями, исходники программы) — из status;
 - история и ревизии — из log;
 - работа с ветками — из branch;
 - слияние веток (merge, конфликты) — из merge;
@@ -58,11 +59,13 @@ from core.git_ops.merge import (
     is_already_merged,
 )
 from core.git_ops.status import (
+    changed_files_between,
     detect_scope,
     git_diff,
     git_status,
     git_status_porcelain,
     has_commits,
+    touches_program_sources,
 )
 
 __all__ = [
@@ -70,6 +73,7 @@ __all__ = [
     '_git',
     'amend_commit_message',
     'branch_exists',
+    'changed_files_between',
     'check_working_tree_clean',
     'detect_scope',
     'get_all_branches',
@@ -102,4 +106,5 @@ __all__ = [
     'parse_commit_subject',
     'render_graph_ascii',
     'run_git_args',
+    'touches_program_sources',
 ]

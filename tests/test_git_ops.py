@@ -13,10 +13,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.git_ops import (
     amend_commit_message,
+    changed_files_between,
     detect_scope,
     get_last_commit_message,
     git_commit,
     has_commits,
+    touches_program_sources,
 )
 
 
@@ -47,12 +49,12 @@ class TestGitOps(unittest.TestCase):
         """Удалить временный репозиторий."""
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
-    def _make_commit(self, message='test commit'):
+    def _make_commit(self, message='test commit', content='test'):
         """Создать коммит в тестовом репозитории."""
-        # Создать файл
+        # Создать файл (содержимое можно варьировать между коммитами)
         test_file = os.path.join(self.temp_dir, 'test.txt')
         with open(test_file, 'w', encoding='utf-8') as f:
-            f.write('test')
+            f.write(content)
         # git add
         subprocess.run(['git', 'add', 'test.txt'], cwd=self.temp_dir, capture_output=True)
         # git commit
@@ -209,6 +211,36 @@ class TestGitOps(unittest.TestCase):
         scope = detect_scope(cwd=self.temp_dir)
         self.assertEqual(scope, 'gui')
 
+    def test_detect_scope_git_ops_package(self):
+        """detect_scope: изменение в core/git_ops/ → 'git'.
+
+        core/ делаем частично отслеживаемой (коммит-заглушка): если
+        каталог целиком неотслеживаемый, git status сворачивает его
+        в одну строку `?? core/` — и правило core/git_ops/ не видит
+        вложенный путь.
+        """
+        core_dir = os.path.join(self.temp_dir, 'core')
+        os.makedirs(core_dir, exist_ok=True)
+        with open(os.path.join(core_dir, 'placeholder.txt'), 'w',
+                  encoding='utf-8') as f:
+            f.write('x')
+        subprocess.run(
+            ['git', 'add', 'core/placeholder.txt'],
+            cwd=self.temp_dir, capture_output=True
+        )
+        subprocess.run(
+            ['git', 'commit', '-m', 'core placeholder'],
+            cwd=self.temp_dir, capture_output=True
+        )
+
+        ops_dir = os.path.join(self.temp_dir, 'core', 'git_ops')
+        os.makedirs(ops_dir, exist_ok=True)
+        with open(os.path.join(ops_dir, 'x.py'), 'w', encoding='utf-8') as f:
+            f.write('x')
+
+        scope = detect_scope(cwd=self.temp_dir)
+        self.assertEqual(scope, 'git')
+
     def test_detect_scope_tests(self):
         """detect_scope: изменение в tests/ → 'tests'."""
         tests_dir = os.path.join(self.temp_dir, 'tests')
@@ -232,6 +264,40 @@ class TestGitOps(unittest.TestCase):
         # Пустой репозиторий, ничего не менялось
         scope = detect_scope(cwd=self.temp_dir)
         self.assertEqual(scope, '')
+
+    def test_changed_files_between(self):
+        """Между двумя ревизиями возвращается список изменённых файлов."""
+        # Содержимое между коммитами должно отличаться, иначе diff пуст
+        self._make_commit('base')
+        self._make_commit('second', content='changed')
+        files = changed_files_between('HEAD~1', 'HEAD', cwd=self.temp_dir)
+        self.assertIn('test.txt', files)
+
+    def test_changed_files_between_same_rev(self):
+        """Одинаковые ревизии — пустой список."""
+        self._make_commit('base')
+        self.assertEqual(
+            changed_files_between('HEAD', 'HEAD', cwd=self.temp_dir), [])
+
+    def test_changed_files_between_bad_rev(self):
+        """Несуществующая ревизия — пустой список (тихая ошибка)."""
+        self._make_commit('base')
+        self.assertEqual(
+            changed_files_between('no_such_rev', 'HEAD', cwd=self.temp_dir),
+            [])
+
+    def test_touches_program_sources(self):
+        """ui/, core/, main.py — True; остальное — False."""
+        self.assertTrue(touches_program_sources(['ui/gui.py']))
+        self.assertTrue(touches_program_sources(['core/agent.py']))
+        self.assertTrue(touches_program_sources(['main.py']))
+        self.assertFalse(touches_program_sources(['docs/help/x.md']))
+        self.assertFalse(touches_program_sources(['tests/test_x.py']))
+        self.assertFalse(touches_program_sources([]))
+
+    def test_touches_program_sources_not_prefix(self):
+        """ui_extra/ — не исходник: префикс сравнивается с разделителем."""
+        self.assertFalse(touches_program_sources(['ui_extra/file.py']))
 
 
 if __name__ == '__main__':
