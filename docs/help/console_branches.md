@@ -6,7 +6,7 @@
 
 - [git branch](commands/git-branch.md) — посмотреть список веток, создать или удалить ветку.
 - [git switch](commands/git-switch.md) — перейти на другую ветку.
-- [git checkout](commands/git-checkout.md) — универсальная команда: и переключение ветки, и восстановление файлов.
+- [git checkout](commands/git-checkout.md) — команда удалена из консоли в 0.2.202; для переключения веток используйте [git switch](commands/git-switch.md).
 - [git merge](commands/git-merge.md) — влить изменения из одной ветки в другую.
 
 ## Что дальше

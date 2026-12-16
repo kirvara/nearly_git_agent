@@ -103,7 +103,7 @@ def build_commands():
             name='git',
             level=SAFE,
             section=SECTIONS[0],
-            hint='проброс read-only git',
+            hint='вызвать настоящий git (только чтение)',
             dynamic_git=True,
         ),
         Command(
