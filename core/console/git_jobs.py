@@ -9,14 +9,14 @@
 Уровни опасности:
     SAFE      — только чтение, без подтверждения (status, log, diff, fetch).
     CHANGING  — меняет рабочую копию/удалённый репозиторий, нужно
-                подтверждение (push, pull, checkout, stash, switch, merge).
+                подтверждение (push, pull, stash, switch, merge).
     DANGEROUS — необратимо/разрушительно, нужно подтверждение со словом
                 (push --force, restore; reset --hard/clean -fd — шаг 12).
 
 Поле background=True — команда выполняется фоново через
 ui.console_ui.background.run_job (сетевые операции: fetch, push, pull,
 push --force). Read-only (status, log, diff, ...) и локальные быстрые
-изменяющие (restore, checkout, stash, switch, merge) — синхронно.
+изменяющие (restore, stash, switch, merge) — синхронно.
 
 Поле barrier=True — команда идёт через барьер тестов
 (ui.git.test_barrier.ensure_tests) перед подтверждением и запуском.
@@ -27,8 +27,9 @@ core.console.jobs.
 
 Статус на шаг 12.6 (слияние веток merge включено):
 - SAFE:    status, log, diff, branch, show, blame, reflog, remote, fetch.
-- CHANGING enabled=True:  push, pull, checkout, stash, switch, merge.
-- CHANGING enabled=False: (нет).
+- CHANGING enabled=True:  push, pull, stash, switch, merge.
+- CHANGING enabled=False: (нет). checkout удалён, заменён на switch
+  (сообщение о замене — build_argv).
 - DANGEROUS enabled=True:  push --force, restore.
 - DANGEROUS enabled=False: reset --hard, clean -fd (шаг 12, бэклог).
 """
@@ -72,18 +73,17 @@ _READ_ONLY = {
 # Сетевые read-only: выполняются фоново.
 _READ_ONLY_BACKGROUND = {'fetch'}
 
-# Изменяющие подкоманды. На шаге 11 включены push/pull, на 12.3 — checkout,
+# Изменяющие подкоманды. На шаге 11 включены push/pull,
 # на 12.4 — stash, на 12.5 — switch, на 12.6 — merge.
 _CHANGING_PLANS = {
     'push': 'отправить коммиты в удалённый репозиторий',
     'pull': 'забрать и слить изменения из удалённого',
-    'checkout': 'переключить ветку/файлы',
     'stash': 'спрятать/вернуть изменения',
-    'switch': 'переключить ветку (современная замена checkout)',
+    'switch': 'переключить ветку',
     'merge': 'слить ветку в текущую (с разбором конфликтов)',
 }
 
-_CHANGING_ENABLED = {'push', 'pull', 'checkout', 'stash', 'switch', 'merge'}
+_CHANGING_ENABLED = {'push', 'pull', 'stash', 'switch', 'merge'}
 _CHANGING_BACKGROUND = {'push', 'pull'}
 
 # Опасные варианты. На шаге 12.2 включён restore.
@@ -223,6 +223,7 @@ def build_argv(subcmd, rest_args, registry=None):
     """Собрать argv для `git <subcmd> <rest_args>`.
 
     Возвращает (ok: bool, argv_or_message).
+    - Если подкоманда checkout — сообщение о замене на switch.
     - Если подкоманда не разрешена (disabled/неизвестна) — (False, текст).
     - Если remote с недопустимыми аргументами — (False, текст).
     - Иначе — (True, ['git', subcmd, ...rest]).
@@ -235,6 +236,13 @@ def build_argv(subcmd, rest_args, registry=None):
         registry = build_registry()
 
     sub = subcmd.lower()
+
+    if sub == 'checkout':
+        return False, (
+            'Команда `git checkout` заменена на `git switch` — '
+            'используйте его.'
+        )
+
     if not is_allowed(sub, registry):
         allowed = list_allowed(registry)
         return False, (

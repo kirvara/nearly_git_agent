@@ -1,7 +1,9 @@
+# ui/console_ui/dialogs.py
+
 """Диалоги подтверждения для изменяющих/опасных команд консоли.
 
 Два своих окна (tk.Toplevel), без messagebox.askyesno:
-- confirm_changing — для ⚠ (push/pull/checkout/stash): развёрнутый
+- confirm_changing — для ⚠ (push/pull/stash/switch/merge): развёрнутый
   текст + кнопки «Выполнить» / «Отмена».
 - confirm_dangerous — для ⛔ (push --force/restore/reset --hard):
   развёрнутый текст + поле ввода со словом-подтверждением

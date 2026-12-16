@@ -9,9 +9,9 @@ READ_ONLY_EXPECTED = [
     'status',
 ]
 
-# Изменяющие, включённые на шагах 11 (push/pull), 12.3 (checkout),
-# 12.4 (stash), 12.5 (switch) и 12.6 (merge).
-CHANGING_ENABLED = ['checkout', 'merge', 'pull', 'push', 'stash', 'switch']
+# Изменяющие, включённые на шагах 11 (push/pull), 12.4 (stash),
+# 12.5 (switch) и 12.6 (merge).
+CHANGING_ENABLED = ['merge', 'pull', 'push', 'stash', 'switch']
 
 # Изменяющие, пока выключенные (шаг 12) — все включены.
 CHANGING_DISABLED = []
@@ -43,8 +43,7 @@ class BuildRegistryTests(unittest.TestCase):
             self.assertTrue(entry.hint)
 
     def test_changing_enabled(self):
-        """push/pull/checkout/stash/switch/merge: CHANGING, enabled,
-        needs_confirm."""
+        """push/pull/stash/switch/merge: CHANGING, enabled, needs_confirm."""
         reg = git_jobs.build_registry()
         for name in CHANGING_ENABLED:
             self.assertIn(name, reg)
@@ -92,8 +91,8 @@ class BuildRegistryTests(unittest.TestCase):
             self.assertTrue(entry.confirm_word)
 
     def test_background_flags(self):
-        """background=True для сетевых; read-only, restore, checkout,
-        stash, switch, merge — False."""
+        """background=True для сетевых; read-only, restore, stash,
+        switch, merge — False."""
         reg = git_jobs.build_registry()
         # Сетевые — фоновые.
         for name in ['fetch', 'push', 'pull', 'push --force']:
@@ -102,16 +101,19 @@ class BuildRegistryTests(unittest.TestCase):
         for name in ['status', 'log', 'diff', 'branch', 'show', 'blame',
                      'reflog', 'remote']:
             self.assertFalse(reg[name].background, name)
-        # restore, checkout, stash, switch, merge — синхронные
-        # (локальные, быстрые).
+        # restore, stash, switch, merge — синхронные (локальные, быстрые).
         self.assertFalse(reg['restore'].background)
-        self.assertFalse(reg['checkout'].background)
         self.assertFalse(reg['stash'].background)
         self.assertFalse(reg['switch'].background)
         self.assertFalse(reg['merge'].background)
         # Disabled (бэклог) — пока не фоновые.
         for name in ['reset --hard', 'clean -fd']:
             self.assertFalse(reg[name].background, name)
+
+    def test_checkout_not_in_registry(self):
+        """checkout удалён из реестра (заменён на switch)."""
+        reg = git_jobs.build_registry()
+        self.assertNotIn('checkout', reg)
 
 
 class IsAllowedTests(unittest.TestCase):
@@ -123,7 +125,7 @@ class IsAllowedTests(unittest.TestCase):
             self.assertTrue(git_jobs.is_allowed(name), name)
 
     def test_changing_enabled_allowed(self):
-        """push/pull/checkout/stash/switch/merge разрешены."""
+        """push/pull/stash/switch/merge разрешены."""
         for name in CHANGING_ENABLED:
             self.assertTrue(git_jobs.is_allowed(name), name)
 
@@ -147,12 +149,17 @@ class IsAllowedTests(unittest.TestCase):
         self.assertFalse(git_jobs.is_allowed('rebase'))
         self.assertFalse(git_jobs.is_allowed('abrakadabra'))
 
+    def test_checkout_not_allowed(self):
+        """checkout не разрешён (заменён на switch)."""
+        self.assertFalse(git_jobs.is_allowed('checkout'))
+        self.assertFalse(git_jobs.is_allowed('CHECKOUT'))
+
     def test_case_insensitive(self):
         """Регистр не важен."""
         self.assertTrue(git_jobs.is_allowed('STATUS'))
         self.assertTrue(git_jobs.is_allowed('Log'))
         self.assertTrue(git_jobs.is_allowed('PUSH'))
-        self.assertTrue(git_jobs.is_allowed('CHECKOUT'))
+        self.assertTrue(git_jobs.is_allowed('SWITCH'))
         self.assertTrue(git_jobs.is_allowed('STASH'))
 
 
@@ -261,13 +268,10 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(cmd.level, git_jobs.DANGEROUS)
         self.assertEqual(cmd.confirm_word, 'RESTORE')
 
-    def test_checkout(self):
-        """`checkout` -> запись checkout (⚠)."""
-        cmd = git_jobs.classify('checkout', [])
-        self.assertIsNotNone(cmd)
-        self.assertEqual(cmd.name, 'checkout')
-        self.assertEqual(cmd.level, git_jobs.CHANGING)
-        self.assertIsNone(cmd.confirm_word)
+    def test_checkout_none(self):
+        """`checkout` -> None: записи в реестре больше нет."""
+        self.assertIsNone(git_jobs.classify('checkout', []))
+        self.assertIsNone(git_jobs.classify('checkout', ['main']))
 
     def test_stash(self):
         """`stash` -> запись stash (⚠)."""
@@ -365,17 +369,18 @@ class BuildArgvTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(argv, ['git', 'restore', 'file.txt'])
 
-    def test_checkout_enabled(self):
-        """`git checkout` разрешён (шаг 12.3, ⚠)."""
-        ok, argv = git_jobs.build_argv('checkout', [])
-        self.assertTrue(ok)
-        self.assertEqual(argv, ['git', 'checkout'])
+    def test_checkout_replaced(self):
+        """`git checkout` -> отказ с сообщением о замене на switch."""
+        ok, msg = git_jobs.build_argv('checkout', [])
+        self.assertFalse(ok)
+        self.assertIn('switch', msg)
+        self.assertIn('checkout', msg)
 
-    def test_checkout_with_branch(self):
-        """`git checkout main` -> [git, checkout, main]."""
-        ok, argv = git_jobs.build_argv('checkout', ['main'])
-        self.assertTrue(ok)
-        self.assertEqual(argv, ['git', 'checkout', 'main'])
+    def test_checkout_with_branch_replaced(self):
+        """`git checkout main` -> тот же отказ: аргументы не спасают."""
+        ok, msg = git_jobs.build_argv('checkout', ['main'])
+        self.assertFalse(ok)
+        self.assertIn('switch', msg)
 
     def test_stash_enabled(self):
         """`git stash` разрешён (шаг 12.4, ⚠)."""

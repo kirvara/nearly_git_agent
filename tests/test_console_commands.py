@@ -187,7 +187,7 @@ class BuildHelpTextTests(unittest.TestCase):
         self.assertIn('fetch', self.text)
 
     def test_git_dynamic_hint_shows_enabled_changing(self):
-        """`push`/`pull`/`checkout`/`stash` — в «С подтверждением»."""
+        """`push`/`pull`/`stash` — в «С подтверждением»."""
         self.assertIn('С подтверждением:', self.text)
         lines = [
             ln for ln in self.text.splitlines()
@@ -197,8 +197,9 @@ class BuildHelpTextTests(unittest.TestCase):
         joined = '\n'.join(lines)
         self.assertIn('push', joined)
         self.assertIn('pull', joined)
-        self.assertIn('checkout', joined)
         self.assertIn('stash', joined)
+        # checkout удалён из реестра — в справке его быть не должно.
+        self.assertNotIn('checkout', joined)
 
     def test_git_dynamic_hint_shows_enabled_dangerous(self):
         """`push --force` — в «С подтверждением словом»."""

@@ -90,7 +90,7 @@ def git_branch_switch(name, cwd=None):
     """
     Переключиться на существующую локальную ветку.
 
-    Использует `git checkout <name>`.
+    Использует `git switch <name>`.
 
     Параметры:
     - name: имя ветки для переключения
@@ -99,7 +99,7 @@ def git_branch_switch(name, cwd=None):
     Возвращает:
     - dict с ключами: 'success', 'stdout', 'stderr', 'returncode'
     """
-    return _git(['checkout', name], cwd=cwd)
+    return _git(['switch', name], cwd=cwd)
 
 def git_branch_origin(cwd=None, candidates=('master', 'main', 'develop')):
     """

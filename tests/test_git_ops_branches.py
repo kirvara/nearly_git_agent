@@ -27,7 +27,8 @@ class TestGitCurrentBranch(unittest.TestCase):
 
     def test_returns_branch_name(self):
         """Обычный случай — имя ветки без перевода строки."""
-        with patch('core.git_ops._base.run_command', return_value=_ok('feat/im-import\n')):
+        with patch('core.git_ops._base.run_command',
+                   return_value=_ok('feat/im-import\n')):
             self.assertEqual(git_current_branch(), 'feat/im-import')
 
     def test_strips_whitespace(self):
@@ -47,7 +48,8 @@ class TestGitCurrentBranch(unittest.TestCase):
 
     def test_git_failure_returns_none(self):
         """Ошибка git — None."""
-        with patch('core.git_ops._base.run_command', return_value=_fail('not a git repository')):
+        with patch('core.git_ops._base.run_command',
+                   return_value=_fail('not a git repository')):
             self.assertIsNone(git_current_branch())
 
     def test_passes_cwd_and_command(self):
@@ -55,7 +57,10 @@ class TestGitCurrentBranch(unittest.TestCase):
         with patch('core.git_ops._base.run_command', return_value=_ok('master\n')) as m:
             git_current_branch(cwd='D:/tmp/repo')
             args, kwargs = m.call_args
-            self.assertEqual(args[0], GIT_PREFIX + ['rev-parse', '--abbrev-ref', 'HEAD'])
+            self.assertEqual(
+                args[0],
+                [*GIT_PREFIX, 'rev-parse', '--abbrev-ref', 'HEAD'],
+            )
             self.assertEqual(kwargs.get('cwd'), 'D:/tmp/repo')
 
 
@@ -81,11 +86,15 @@ class TestGitBranchList(unittest.TestCase):
         """Пустые строки в выводе пропускаются."""
         out = '\n\nmaster|*\n\n'
         with patch('core.git_ops._base.run_command', return_value=_ok(out)):
-            self.assertEqual(git_branch_list(), [{'name': 'master', 'is_current': True}])
+            self.assertEqual(
+                git_branch_list(),
+                [{'name': 'master', 'is_current': True}],
+            )
 
     def test_git_failure_returns_empty_list(self):
         """Ошибка git — []."""
-        with patch('core.git_ops._base.run_command', return_value=_fail('not a git repository')):
+        with patch('core.git_ops._base.run_command',
+                   return_value=_fail('not a git repository')):
             self.assertEqual(git_branch_list(), [])
 
     def test_branch_name_with_slash(self):
@@ -99,12 +108,13 @@ class TestGitBranchList(unittest.TestCase):
 
     def test_passes_cwd_and_command(self):
         """Команда и cwd пробрасываются в run_command."""
-        with patch('core.git_ops._base.run_command', return_value=_ok('master|*\n')) as m:
+        with patch('core.git_ops._base.run_command',
+                   return_value=_ok('master|*\n')) as m:
             git_branch_list(cwd='D:/tmp/repo')
             args, kwargs = m.call_args
             self.assertEqual(
                 args[0],
-                GIT_PREFIX + ['branch', '--format=%(refname:short)|%(HEAD)'],
+                [*GIT_PREFIX, 'branch', '--format=%(refname:short)|%(HEAD)'],
             )
             self.assertEqual(kwargs.get('cwd'), 'D:/tmp/repo')
 
@@ -117,11 +127,15 @@ class TestGitBranchCreate(unittest.TestCase):
         with patch('core.git_ops._base.run_command', return_value=_ok()) as m:
             result = git_branch_create('feat/new')
         self.assertTrue(result['success'])
-        self.assertEqual(m.call_args[0][0], GIT_PREFIX + ['switch', '-c', 'feat/new'])
+        self.assertEqual(
+            m.call_args[0][0],
+            [*GIT_PREFIX, 'switch', '-c', 'feat/new'],
+        )
 
     def test_failure_propagated(self):
         """Ошибка git пробрасывается без искажений."""
-        with patch('core.git_ops._base.run_command', return_value=_fail('already exists')):
+        with patch('core.git_ops._base.run_command',
+                   return_value=_fail('already exists')):
             result = git_branch_create('master')
         self.assertFalse(result['success'])
         self.assertIn('already exists', result['stderr'])
@@ -138,14 +152,16 @@ class TestGitBranchSwitch(unittest.TestCase):
 
     def test_success_returns_run_command_result(self):
         """Успешное переключение — dict run_command как есть."""
-        with patch('core.git_ops._base.run_command', return_value=_ok("Switched to branch 'master'\n")) as m:
+        with patch('core.git_ops._base.run_command',
+                   return_value=_ok("Switched to branch 'master'\n")) as m:
             result = git_branch_switch('master')
         self.assertTrue(result['success'])
-        self.assertEqual(m.call_args[0][0], GIT_PREFIX + ['checkout', 'master'])
+        self.assertEqual(m.call_args[0][0], [*GIT_PREFIX, 'switch', 'master'])
 
     def test_failure_propagated(self):
         """Ошибка git (нет ветки) пробрасывается без искажений."""
-        with patch('core.git_ops._base.run_command', return_value=_fail("pathspec 'nope' did not match")):
+        with patch('core.git_ops._base.run_command',
+                   return_value=_fail("pathspec 'nope' did not match")):
             result = git_branch_switch('nope')
         self.assertFalse(result['success'])
         self.assertIn('did not match', result['stderr'])

@@ -22,7 +22,7 @@ import os
 from core.shell_ops import run_command
 
 # Служебные файлы NGA: не считаем «изменениями пользователя»
-# при проверке рабочего дерева (барьер switch/checkout/merge).
+# при проверке рабочего дерева (барьер switch/merge).
 _NOISE_PATHS = frozenset({
     'nga.lock',
     'settings.json',
@@ -59,7 +59,7 @@ def _git(args, cwd=None):
 def dirty_status(cwd=None):
     """Текст незакоммиченных изменений без шума NGA или '' — если чисто.
 
-    Единый источник для барьера switch/checkout/merge: консоль
+    Единый источник для барьера switch/merge: консоль
     (ui.console_ui.execute) и диалог веток (ui.git.git_branches).
 
     None — если git status не выполнился: вызывающий код обязан

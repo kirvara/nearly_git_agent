@@ -8,7 +8,7 @@
   read-only (status/log/diff/...) — синхронно, как раньше в agent.cmd_git;
   background=True (fetch/push/pull/push --force) — фоново через
   background.run_job, с подтверждением (⚠/⛔) или без (fetch);
-  needs_confirm=True, background=False (restore, checkout, stash, switch,
+  needs_confirm=True, background=False (restore, stash, switch,
   merge) — через background.run_job синхронно (с диалогом, без спиннера);
 - тесты — фоновый запуск через ui.console_ui.background.run_job;
 - очистить — clipboard.clear_output;
@@ -18,9 +18,9 @@
 перед подтверждением и запуском проходят прогон тестов
 (см. ui.git.test_barrier и _run_git_background).
 
-Политика переключения веток: при незакоммиченных изменениях switch и
-checkout блокируются без диалога подтверждения (строже, чем поведение
-самого git). Слияние merge — с той же политикой: чистое дерево
+Политика переключения веток: при незакоммиченных изменениях switch
+блокируется без диалога подтверждения (строже, чем поведение самого
+git). Слияние merge — с той же политикой: чистое дерево
 обязательно. Служебные файлы NGA (nga.lock, settings.json и др.)
 при проверке не считаются изменениями пользователя — см.
 core.git_state.dirty_status (единый источник с диалогом веток).
@@ -61,10 +61,6 @@ _GIT_CONFIRM_MESSAGES = {
     'pull': (
         'Будут забраны и слиты изменения из удалённого репозитория.\n\n'
         'Возможны merge-конфликты — их придётся разрешать вручную.'
-    ),
-    'checkout': (
-        'Произойдёт переключение ветки или восстановление файлов.\n\n'
-        'Убедитесь, что вы переключаетесь на нужную ветку.'
     ),
     'switch': (
         'Произойдёт переключение ветки.\n\n'
@@ -286,14 +282,14 @@ def _start_git_job(gui, cmd, git_args):
     """Запуск git-команды: подтверждение (если нужно) и выполнение.
 
     Сюда попадаем только ПОСЛЕ барьера тестов (см. _run_git_background)
-    или если команда вне барьера (fetch, switch, checkout).
+    или если команда вне барьера (fetch, switch).
 
     Фоновый git (fetch/push/pull/push --force) с подтверждением.
-    Также используется для restore, checkout, stash, switch и merge
+    Также используется для restore, stash, switch и merge
     (background=False, но needs_confirm=True): диалог ⚠/⛔, затем
     синхронный запуск через jobs.run_process.
 
-    Проверка незакоммиченных изменений для switch/checkout/merge
+    Проверка незакоммиченных изменений для switch/merge
     выполняется раньше, в _run_git: при грязной рабочей копии сюда
     попадать не должны.
     """
@@ -371,7 +367,7 @@ def _run_git_merge(gui, cmd, argv):
     """Команда merge: предпроверки, предпросмотр, подтверждение.
 
     Строже, чем сам git: при незакоммиченных изменениях слияние
-    блокируется без диалога (как switch/checkout).
+    блокируется без диалога (как switch).
     """
     cwd = getattr(gui, 'project_root', None)
     rest = argv[2:] if len(argv) > 2 else []
@@ -487,10 +483,10 @@ def _run_git(gui, argument):
         return
 
     # Политика проекта: при незакоммиченных изменениях переключение
-    # ветки (switch/checkout) заблокировано без диалога подтверждения —
+    # ветки (switch) заблокировано без диалога подтверждения —
     # строже, чем поведение самого git. Служебные файлы NGA не в счёт
     # (dirty_status). Восстановление файлов — restore.
-    if cmd is not None and cmd.name in ('switch', 'checkout'):
+    if cmd is not None and cmd.name == 'switch':
         dirty = dirty_status(cwd=getattr(gui, 'project_root', None))
         if dirty is None:
             _append(gui, 'ОШИБКА: не удалось получить git status.\n\n')
@@ -511,7 +507,7 @@ def _run_git(gui, argument):
         return
 
     # Любая команда с подтверждением (⚠/⛔) идёт через run_job —
-    # даже если синхронная (restore, checkout, stash, switch).
+    # даже если синхронная (restore, stash, switch).
     # Без подтверждения не выполняется.
     if cmd is not None and (cmd.background or cmd.needs_confirm):
         _run_git_background(gui, cmd, argv_or_msg)
