@@ -83,6 +83,7 @@ class ArchiveResult:
     path: Path | None = None
     error: str | None = None
     message: str | None = None
+    files_count: int | None = None   # число файлов в архиве (при успехе)
 
 
 # ---------------------------------------------------------------------------
@@ -203,7 +204,8 @@ class Archiver:
                 message=f'Не удалось создать архив: {exc}',
             )
 
-        return ArchiveResult(ok=True, path=archive_path)
+        return ArchiveResult(ok=True, path=archive_path,
+                             files_count=written)
 
     def create_full_archive(
         self,

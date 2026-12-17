@@ -38,6 +38,7 @@ from core.archive import (
 from core.archive_full import FullArchiver
 from core.files import ChangedFile
 from core.journal import JournalEntry, append_failure, mark_resolved
+from core.logger import append_event
 
 # ---------------------------------------------------------------------------
 # Результат
@@ -88,6 +89,11 @@ def run_archive_flow(
 
     # Шаг 1: есть ли что архивировать
     if files is None or not files:
+        if reason is ArchiveReason.MANUAL:
+            _log_archive_run(
+                project_root, reason, stage='empty',
+                error='empty_files', result='fail',
+            )
         return ArchiveFlowResult(
             ok=False,
             stage='empty',
@@ -103,6 +109,10 @@ def run_archive_flow(
         _journal_pc_failure(
             project_root, files, reason, settings, now_iso,
             archive_result.error, archive_result.message,
+        )
+        _log_archive_run(
+            project_root, reason, stage='delta',
+            error=archive_result.error, result='fail',
         )
         return ArchiveFlowResult(
             ok=False,
@@ -136,6 +146,12 @@ def run_archive_flow(
                 project_root, files, reason, settings, now_iso,
                 archive_path, cloud_error, cloud_message,
             )
+            _log_archive_run(
+                project_root, reason, stage='delta',
+                files_count=archive_result.files_count,
+                cloud_attempted=True, cloud_ok=False,
+                cloud_error=cloud_error,
+            )
             return ArchiveFlowResult(
                 ok=False,
                 stage='cloud',
@@ -156,6 +172,13 @@ def run_archive_flow(
 
     # Шаг 5: успех — закрыть предыдущие неудачи
     resolved_count = mark_resolved(project_root, now_iso)
+
+    _log_archive_run(
+        project_root, reason, stage='delta',
+        files_count=archive_result.files_count,
+        cloud_attempted=cloud_enabled,
+        cloud_ok=True if cloud_enabled else None,
+    )
 
     return ArchiveFlowResult(
         ok=True,
@@ -239,6 +262,47 @@ def _journal_cloud_failure(
         resolved=False,
     )
     append_failure(project_root, entry, _journal_max_entries(settings))
+
+
+def _log_archive_run(
+    project_root: str | os.PathLike,
+    reason: ArchiveReason,
+    stage: str,
+    files_count: int | None = None,
+    error: str | None = None,
+    cloud_attempted: bool = False,
+    cloud_ok: bool | None = None,
+    cloud_error: str | None = None,
+    severity: str = 'info',
+    result: str = 'ok',
+) -> None:
+    """Записать событие archive_run в сессионный журнал.
+
+    Ошибка записи в журнал не влияет на итог архивации.
+    """
+    detail: dict = {
+        'source': reason.value,
+        'stage': stage,
+    }
+    if files_count is not None:
+        detail['files_count'] = files_count
+    if error is not None:
+        detail['error'] = error
+    detail['cloud_attempted'] = cloud_attempted
+    if cloud_attempted:
+        detail['cloud_ok'] = cloud_ok
+        if cloud_ok is False and cloud_error is not None:
+            detail['cloud_error'] = cloud_error
+    try:
+        append_event(
+            'archive_run',
+            detail=detail,
+            severity=severity,
+            result=result,
+        )
+    except Exception:
+        # Журнал не должен ронять архивацию
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -354,6 +418,11 @@ def run_full_archive_flow(
     archive_result = archiver.create_full_archive(reason, now=now)
 
     if not archive_result.ok:
+        _log_archive_run(
+            project_root, reason, stage='full',
+            error=archive_result.error,
+            severity='warn', result='fail',
+        )
         return ArchiveFlowResult(
             ok=False,
             stage='pc',
@@ -381,6 +450,13 @@ def run_full_archive_flow(
                 cloud_message = copy_result.message
 
         if cloud_error is not None:
+            _log_archive_run(
+                project_root, reason, stage='full',
+                files_count=getattr(archive_result, 'files_count', None),
+                cloud_attempted=True, cloud_ok=False,
+                cloud_error=cloud_error,
+                severity='warn', result='ok',
+            )
             return ArchiveFlowResult(
                 ok=False,
                 stage='cloud',
@@ -391,6 +467,13 @@ def run_full_archive_flow(
             )
 
         cloud_path = copy_result.path
+
+    _log_archive_run(
+        project_root, reason, stage='full',
+        files_count=getattr(archive_result, 'files_count', None),
+        cloud_attempted=cloud_enabled,
+        cloud_ok=True if cloud_enabled else None,
+    )
 
     return ArchiveFlowResult(
         ok=True,
